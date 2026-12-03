@@ -1,0 +1,211 @@
+import { useEffect, useState, type ReactNode } from "react"
+import { Database, Layers, RefreshCw, Server } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { api, ApiError, type MonitorSnapshot } from "@/lib/api"
+import { cn } from "@/lib/utils"
+
+type Response = { revision: number; snapshot?: MonitorSnapshot; error?: string }
+const panelClass = "min-w-0 rounded-xl border bg-card p-5 shadow-xs"
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+
+function uptime(seconds: number) {
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor(seconds / 3600) % 24
+  const minutes = Math.floor(seconds / 60) % 60
+  if (days) return `${days} 天 ${hours} 小时 ${minutes} 分钟`
+  if (hours) return `${hours} 小时 ${minutes} 分钟`
+  if (minutes) return `${minutes} 分钟 ${seconds % 60} 秒`
+  return `${seconds} 秒`
+}
+
+function memory(bytes: number) {
+  return `${number.format(bytes / 1024 ** 2)} MiB`
+}
+
+function latency(milliseconds: number) {
+  return milliseconds ? `${number.format(milliseconds)} ms` : "<1 ms"
+}
+
+export function ServiceMonitor({
+  token,
+  onExpired,
+}: {
+  token: string
+  onExpired: (token: string) => void
+}) {
+  const [revision, setRevision] = useState(0)
+  const [response, setResponse] = useState<Response>()
+  const busy = response?.revision !== revision
+  const snapshot = response?.snapshot
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api
+      .monitor(token, controller.signal)
+      .then((snapshot) => {
+        if (!controller.signal.aborted) setResponse({ revision, snapshot })
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) onExpired(token)
+        else
+          setResponse({
+            revision,
+            error:
+              error instanceof ApiError ? error.message : "无法读取服务状态。",
+          })
+      })
+    return () => controller.abort()
+  }, [onExpired, revision, token])
+
+  return (
+    <section className="grid min-w-0 gap-4 sm:gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">服务监控</h1>
+          {snapshot && (
+            <p className="text-sm text-muted-foreground">
+              检查时间{" "}
+              <time dateTime={snapshot.checked_at}>
+                {new Date(snapshot.checked_at).toLocaleString()}
+              </time>
+            </p>
+          )}
+        </div>
+        <Button
+          variant="outline"
+          size="lg"
+          disabled={busy}
+          onClick={() => setRevision((value) => value + 1)}
+        >
+          {busy ? "检查中" : "刷新状态"}{" "}
+          <RefreshCw
+            className={cn(busy && "motion-safe:animate-spin")}
+            aria-hidden="true"
+          />
+        </Button>
+      </div>
+
+      {response?.error && !busy && (
+        <p
+          role="alert"
+          className="rounded-md border p-4 text-sm text-destructive"
+        >
+          {response.error}
+        </p>
+      )}
+      {busy && !snapshot && (
+        <div
+          aria-label="正在检查服务"
+          role="status"
+          className="grid gap-4 md:grid-cols-3"
+        >
+          <Skeleton className="h-44" />
+          <Skeleton className="h-44" />
+          <Skeleton className="h-44" />
+        </div>
+      )}
+      {snapshot && (
+        <div
+          className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3"
+          aria-busy={busy}
+        >
+          <Panel
+            title="应用进程"
+            icon={Server}
+            healthy={snapshot.status === "HEALTHY"}
+            warning="依赖异常"
+            fields={[
+              ["应用版本", snapshot.version],
+              ["Go 版本", snapshot.go_version],
+              ["运行时长", uptime(snapshot.uptime_seconds)],
+              ["启动时间", new Date(snapshot.started_at).toLocaleString()],
+              ["已分配堆内存", memory(snapshot.memory.heap_allocated_bytes)],
+              ["Go 运行时内存", memory(snapshot.memory.runtime_bytes)],
+              ["Goroutine", number.format(snapshot.memory.goroutines)],
+            ]}
+          />
+          <Panel
+            title="PostgreSQL"
+            icon={Database}
+            healthy={snapshot.postgresql.available}
+            warning="连接异常"
+            fields={[
+              ["探测耗时", latency(snapshot.postgresql.latency_ms)],
+              ["打开连接", snapshot.postgresql.open_connections],
+              ["使用中", snapshot.postgresql.in_use],
+              ["空闲", snapshot.postgresql.idle],
+              ["连接上限", snapshot.postgresql.max_open_connections || "不限"],
+              ["累计等待次数", number.format(snapshot.postgresql.wait_count)],
+              [
+                "累计等待耗时",
+                `${number.format(snapshot.postgresql.wait_duration_ms)} ms`,
+              ],
+            ]}
+          />
+          <Panel
+            title="Redis"
+            icon={Layers}
+            healthy={snapshot.redis.available}
+            warning="连接异常"
+            fields={[["探测耗时", latency(snapshot.redis.latency_ms)]]}
+          />
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Panel({
+  title,
+  icon: Icon,
+  healthy,
+  warning,
+  fields,
+}: {
+  title: string
+  icon: typeof Server
+  healthy: boolean
+  warning: string
+  fields: [string, ReactNode][]
+}) {
+  return (
+    <section className={panelClass}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+          {title}
+        </h2>
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium",
+            healthy
+              ? "border-emerald-300/80 bg-emerald-100/65 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-950/55 dark:text-emerald-300"
+              : "border-destructive/25 bg-destructive/10 text-destructive"
+          )}
+        >
+          <span
+            className="size-1.5 rounded-full bg-current"
+            aria-hidden="true"
+          />
+          {healthy ? "正常" : warning}
+        </span>
+      </div>
+      <dl className="divide-y text-sm">
+        {fields.map(([label, value]) => (
+          <div
+            key={label}
+            className="flex justify-between gap-3 py-2.5 last:pb-0"
+          >
+            <dt className="shrink-0 text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 text-right font-medium break-words tabular-nums">
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}

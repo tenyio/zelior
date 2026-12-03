@@ -1,0 +1,36 @@
+import {
+  AssignmentDialog,
+  type AssignmentCallbacks,
+} from "@/components/assignment-dialog"
+import { api, type User } from "@/lib/api"
+
+async function loadRoles(token: string, id: string, signal: AbortSignal) {
+  const { version, roles } = await api.userRoles(token, id, signal)
+  return {
+    version,
+    options: roles.map((role) => ({
+      id: role.id,
+      title: role.name,
+      description: role.code,
+      assigned: role.assigned,
+      inactive: role.status === "DISABLED",
+    })),
+  }
+}
+
+export function UserRolesDialog({
+  user,
+  ...props
+}: AssignmentCallbacks & { user: User }) {
+  return (
+    <AssignmentDialog
+      {...props}
+      id={user.id}
+      title="分配角色"
+      description={`选择用户「${user.username}」的角色`}
+      entity="角色"
+      load={loadRoles}
+      replace={api.replaceUserRoles}
+    />
+  )
+}

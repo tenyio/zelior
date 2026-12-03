@@ -1,0 +1,448 @@
+import { useEffect, useState, type FormEvent } from "react"
+import { UserPlus } from "lucide-react"
+
+import { AdminList, ListSearch, StatusBadge } from "@/components/admin-list"
+import {
+  DeleteRecordDialog,
+  RecordDetails,
+  RecordDialog,
+  RecordForm,
+} from "@/components/record-dialog"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { UserRolesDialog } from "@/components/user-roles-dialog"
+import { api, ApiError, type User } from "@/lib/api"
+import type { ListPage } from "@/lib/list-query"
+
+const emptyFilters = { username: "", status: "" }
+type UserForm =
+  | { kind: "create" }
+  | { kind: "edit" | "delete" | "roles" | "password"; user: User }
+
+export function Users({
+  token,
+  onExpired,
+  can,
+  isSuperAdmin,
+  onAccessChange,
+}: {
+  token: string
+  onExpired: (token: string) => void
+  can: (permission: string) => boolean
+  isSuperAdmin: boolean
+  onAccessChange: () => void
+}) {
+  const [filters, setFilters] = useState(emptyFilters)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [refresh, setRefresh] = useState(0)
+  const [result, setResult] = useState<ListPage<User>>()
+  const [error, setError] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [selected, setSelected] = useState<string>()
+  const [form, setForm] = useState<UserForm>()
+  const editing = form?.kind === "edit" ? form.user : undefined
+  const deleting = form?.kind === "delete" ? form.user : undefined
+  const resetting = form?.kind === "password" ? form.user : undefined
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<{
+    message: string
+    stale?: boolean
+  }>()
+  const [notice, setNotice] = useState("")
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const params = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+    })
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) params.set(key, value)
+    }
+    let correctingPage = false
+    api
+      .users(token, params, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return
+        const lastPage = Math.max(1, Math.ceil(data.total / data.page_size))
+        if (page > lastPage) {
+          correctingPage = true
+          setPage(lastPage)
+        } else {
+          setResult(data)
+        }
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return
+        if (reason instanceof ApiError && reason.status === 401)
+          onExpired(token)
+        else
+          setError(
+            reason instanceof ApiError ? reason.message : "无法加载用户列表。"
+          )
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && !correctingPage) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [token, filters, page, pageSize, refresh, onExpired])
+
+  function reload(nextPage: number) {
+    setPage(nextPage)
+    setError("")
+    setLoading(true)
+    setResult(undefined)
+    setSelected(undefined)
+    setRefresh((value) => value + 1)
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving || saveError?.stale) return
+    const fields = new FormData(event.currentTarget)
+    const password = String(fields.get("password") ?? "")
+    if (resetting && password !== fields.get("confirm_password")) {
+      setSaveError({ message: "两次输入的新密码不一致。" })
+      return
+    }
+    setSaving(true)
+    setSaveError(undefined)
+    setNotice("")
+    try {
+      if (resetting) {
+        await api.resetUserPassword(
+          token,
+          resetting.id,
+          resetting.version,
+          password
+        )
+        closeForm()
+        setNotice(`已重置用户「${resetting.username}」的密码。`)
+        reload(page)
+        return
+      }
+      const details = {
+        display_name: String(fields.get("display_name") ?? "").trim(),
+        status:
+          fields.get("status") === "DISABLED"
+            ? ("DISABLED" as const)
+            : ("ENABLED" as const),
+      }
+      const row = editing
+        ? await api.updateUser(token, editing.id, {
+            ...details,
+            version: editing.version,
+          })
+        : await api.createUser(token, {
+            ...details,
+            username: String(fields.get("username") ?? "").trim(),
+            password,
+          })
+      setForm(undefined)
+      setNotice(`已${editing ? "保存" : "新增"}用户「${row.username}」。`)
+      if (editing && details.status !== editing.status) onAccessChange()
+      reload(page)
+    } catch (reason) {
+      handleSaveError(reason, "无法确认保存结果，请刷新列表后重试。")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove() {
+    if (!deleting || saving || saveError?.stale) return
+    setSaving(true)
+    setSaveError(undefined)
+    setNotice("")
+    try {
+      await api.deleteUser(token, deleting.id, deleting.version)
+      setForm(undefined)
+      setNotice(`已删除用户「${deleting.username}」。`)
+      onAccessChange()
+      reload(page)
+    } catch (reason) {
+      handleSaveError(reason, "无法确认删除结果，请刷新列表后重试。")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function handleSaveError(reason: unknown, fallback: string) {
+    if (reason instanceof ApiError && reason.status === 401) onExpired(token)
+    else
+      setSaveError(
+        reason instanceof ApiError
+          ? {
+              message: reason.message,
+              stale: reason.code === "VERSION_CONFLICT",
+            }
+          : { message: fallback }
+      )
+  }
+
+  function closeForm() {
+    setForm(undefined)
+    setSaveError(undefined)
+  }
+
+  const feedback = saveError && (
+    <div className="grid gap-2">
+      <p role="alert" className="text-sm text-destructive">
+        {saveError.message}
+      </p>
+      {saveError.stale && (
+        <Button
+          type="button"
+          variant="outline"
+          className="justify-self-start"
+          onClick={() => {
+            closeForm()
+            reload(page)
+          }}
+        >
+          刷新列表
+        </Button>
+      )}
+    </div>
+  )
+
+  return (
+    <AdminList
+      title="用户管理"
+      description="管理用户账号、状态和角色。"
+      selectable
+      createIcon={<UserPlus aria-hidden="true" />}
+      entity="用户"
+      result={result}
+      loading={loading}
+      error={error}
+      notice={notice}
+      empty="没有符合条件的用户。"
+      rowKey={(row) => row.id}
+      onRefresh={() => reload(page)}
+      onPageChange={reload}
+      onPageSizeChange={(size) => {
+        setPageSize(size)
+        reload(1)
+      }}
+      onCreate={
+        can("system:user:create")
+          ? () => setForm({ kind: "create" })
+          : undefined
+      }
+      search={
+        <ListSearch
+          disabled={!!selected || !!form}
+          fields={[
+            {
+              name: "username",
+              label: "账号",
+              placeholder: "搜索账号",
+              maxLength: 64,
+            },
+          ]}
+          status
+          onSearch={(fields) => {
+            setFilters({
+              username: String(fields.get("username") ?? "").trim(),
+              status: String(fields.get("status") ?? ""),
+            })
+            reload(1)
+          }}
+          onReset={() => {
+            setFilters(emptyFilters)
+            reload(1)
+          }}
+        />
+      }
+      columns={[
+        {
+          id: "username",
+          title: "账号",
+          className: "font-medium",
+          render: (row) => row.username,
+        },
+        { id: "name", title: "显示名称", render: (row) => row.display_name },
+        {
+          id: "status",
+          title: "状态",
+          render: (row) => <StatusBadge status={row.status} />,
+        },
+      ]}
+      rowActions={(row) => ({
+        label: row.username,
+        onView: can("system:user:read") ? () => setSelected(row.id) : undefined,
+        onEdit:
+          can("system:user:update") && (!row.is_super_admin || isSuperAdmin)
+            ? () => setForm({ kind: "edit", user: row })
+            : undefined,
+        assignment:
+          !row.is_super_admin && can("system:user:grant")
+            ? {
+                label: "分配角色",
+                onSelect: () => setForm({ kind: "roles", user: row }),
+              }
+            : undefined,
+        onResetPassword:
+          can("system:user:reset-password") &&
+          (!row.is_super_admin || isSuperAdmin)
+            ? () => setForm({ kind: "password", user: row })
+            : undefined,
+        onDelete:
+          !row.is_super_admin && can("system:user:delete")
+            ? () => setForm({ kind: "delete", user: row })
+            : undefined,
+      })}
+      editor={
+        form?.kind === "roles" ? (
+          <UserRolesDialog
+            token={token}
+            user={form.user}
+            onExpired={onExpired}
+            onClose={closeForm}
+            onSaved={() => {
+              closeForm()
+              setNotice(`已保存用户「${form.user.username}」的角色。`)
+              reload(page)
+              onAccessChange()
+            }}
+          />
+        ) : resetting ? (
+          <RecordDialog
+            title="重置密码"
+            description={`重置用户「${resetting.username}」的密码。保存后，该用户需用新密码重新登录。`}
+            busy={saving}
+            onClose={closeForm}
+          >
+            <RecordForm
+              busy={saving}
+              onCancel={closeForm}
+              onSubmit={save}
+              submitDisabled={saveError?.stale}
+            >
+              <label className="grid gap-1.5 text-sm">
+                新密码
+                <Input
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={10}
+                  maxLength={128}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm">
+                确认新密码
+                <Input
+                  name="confirm_password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={10}
+                  maxLength={128}
+                />
+              </label>
+              {feedback}
+            </RecordForm>
+          </RecordDialog>
+        ) : deleting ? (
+          <DeleteRecordDialog
+            title="删除用户"
+            name={deleting.username}
+            busy={saving}
+            confirmDisabled={saveError?.stale}
+            feedback={feedback}
+            onCancel={closeForm}
+            onConfirm={() => void remove()}
+          />
+        ) : form ? (
+          <RecordDialog
+            title={editing ? "编辑用户" : "新增用户"}
+            busy={saving}
+            onClose={closeForm}
+          >
+            <RecordForm
+              busy={saving}
+              onCancel={closeForm}
+              onSubmit={save}
+              submitDisabled={saveError?.stale}
+            >
+              <label className="grid gap-1.5 text-sm">
+                账号
+                <Input
+                  name="username"
+                  defaultValue={editing?.username}
+                  disabled={!!editing}
+                  required={!editing}
+                  maxLength={64}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm">
+                显示名称
+                <Input
+                  name="display_name"
+                  defaultValue={editing?.display_name}
+                  required
+                  maxLength={100}
+                />
+              </label>
+
+              {!editing && (
+                <label className="grid gap-1.5 text-sm">
+                  初始密码
+                  <Input
+                    name="password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    minLength={10}
+                    maxLength={128}
+                  />
+                </label>
+              )}
+              <label className="grid gap-1.5 text-sm">
+                状态
+                <select
+                  name="status"
+                  defaultValue={editing?.status ?? "ENABLED"}
+                  className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm"
+                >
+                  <option value="ENABLED">启用</option>
+                  <option value="DISABLED">停用</option>
+                </select>
+              </label>
+              {feedback}
+            </RecordForm>
+          </RecordDialog>
+        ) : (
+          selected && (
+            <RecordDetails
+              key={selected}
+              title="用户详情"
+              token={token}
+              id={selected}
+              load={api.user}
+              onExpired={onExpired}
+              onClose={() => setSelected(undefined)}
+              fields={(row) => [
+                { label: "账号", value: row.username },
+                { label: "显示名称", value: row.display_name },
+                { label: "状态", value: <StatusBadge status={row.status} /> },
+                {
+                  label: "创建时间",
+                  value: new Date(row.created_at).toLocaleString(),
+                },
+                {
+                  label: "更新时间",
+                  value: new Date(row.updated_at).toLocaleString(),
+                },
+              ]}
+            />
+          )
+        )
+      }
+    />
+  )
+}

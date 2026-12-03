@@ -3,12 +3,33 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
-// https://vite.dev/config/
+const port = Number(process.env.ZELIOR_VITE_PORT || 5173)
+const developmentOrigin = `http://localhost:${port}`
+const backendOrigin = process.env.ZELIOR_API_ORIGIN || "http://localhost:8090"
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "./src"),
+    },
+  },
+  server: {
+    host: "localhost",
+    port,
+    strictPort: true,
+    proxy: {
+      "/api/v1": {
+        target: backendOrigin,
+        changeOrigin: true,
+        configure(proxy) {
+          proxy.on("proxyReq", (outgoing, incoming) => {
+            if (incoming.headers.origin === developmentOrigin) {
+              outgoing.setHeader("Origin", backendOrigin)
+            }
+          })
+        },
+      },
     },
   },
 })
