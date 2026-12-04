@@ -90,14 +90,8 @@ func (r Roles) Update(ctx context.Context, account auth.Account, requestID strin
 		statusChanged := patch.Status != nil && *patch.Status != row.Status
 		if statusChanged {
 			if *patch.Status == "ENABLED" {
-				permissions, err := auth.RolePermissions(tx, id)
-				if err != nil {
+				if err := checkRoleMenuGrants(tx, account, id); err != nil {
 					return err
-				}
-				for _, permission := range permissions {
-					if err := auth.Authorize(tx, account, permission); err != nil {
-						return err
-					}
 				}
 			}
 			changes["status"] = *patch.Status

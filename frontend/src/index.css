@@ -48,7 +48,7 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
+:root, [data-workspace-theme="light"] {
     --background: oklch(1 0 0);
     --foreground: var(--color-slate-950);
     --card: oklch(1 0 0);
@@ -83,7 +83,7 @@
     --sidebar-ring: var(--ring);
 }
 
-.dark {
+.dark, [data-workspace-theme="dark"] {
     --background: var(--color-slate-950);
     --foreground: var(--color-slate-50);
     --card: var(--color-slate-950);

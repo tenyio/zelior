@@ -4,9 +4,12 @@
 .env
 .env.*
 !.env.example
+/config.local.toml
+/configs/config.local.toml
 *.local
 *.log
 *.exe
 /zelior
 /bin/
+/logs/
 /coverage.out

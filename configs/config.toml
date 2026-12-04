@@ -1,0 +1,43 @@
+active = "prod"
+
+[http]
+address = "127.0.0.1:8090"
+public_origin = "http://localhost:8090"
+trusted_proxies = []
+
+[database]
+# Set url in configs/config.local.toml or through ZELIOR_DATABASE_URL.
+url = ""
+
+[redis]
+address = "127.0.0.1:6379"
+prefix = "zelior"
+# Set password in configs/config.local.toml or through ZELIOR_REDIS_PASSWORD.
+password = ""
+
+[cache]
+# An empty prefix uses redis.prefix.
+prefix = ""
+
+[log]
+# Daily files under logs/. Set to 0 to disable automatic deletion.
+retention_days = 7
+
+[audit]
+# Set a retention period to 0 to disable cleanup for that log.
+login_retention_days = 90
+operation_retention_days = 180
+
+[rate_limit]
+window = "1m"
+ip_limit = 600
+user_route_limit = 120
+
+[auth]
+# Set jwt_secret in configs/config.local.toml or through ZELIOR_JWT_SECRET.
+jwt_secret = ""
+session_idle = "30m"
+session_lifetime = "8h"
+login_window = "15m"
+login_account_limit = 5
+login_ip_limit = 30

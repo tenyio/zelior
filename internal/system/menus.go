@@ -301,7 +301,10 @@ func builtInMenu(code *string) bool {
 	switch *code {
 	case UserList, UserRead, UserCreate, UserUpdate, UserDelete, UserGrant, UserResetPassword,
 		RoleList, RoleRead, RoleCreate, RoleUpdate, RoleDelete, RoleGrant,
-		MenuList, MenuRead, MenuCreate, MenuUpdate, MenuDelete, OperationLogList, OperationLogRead, LoginLogList, LoginLogRead, monitor.Read:
+		ParameterList, ParameterRead, ParameterCreate, ParameterUpdate, ParameterDelete,
+		DictionaryList, DictionaryRead, DictionaryCreate, DictionaryUpdate, DictionaryDelete,
+		MenuList, MenuRead, MenuCreate, MenuUpdate, MenuDelete, OperationLogList, OperationLogRead, LoginLogList, LoginLogRead,
+		JobList, JobUpdate, JobExecute, JobRunList, monitor.Read:
 		return true
 	}
 	return false

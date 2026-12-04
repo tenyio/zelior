@@ -10,12 +10,16 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"zelior/internal/requestlog"
 )
 
 const loginAuditFailedKey = "login_audit_failed"
 
-// New exposes the liveness and readiness probes for the API process.
-func New(log *slog.Logger, checkReady func(context.Context) error) *gin.Engine {
+type healthStatus struct {
+	Status string `json:"status" enums:"ok,unavailable"`
+}
+
+func newEngine(log *slog.Logger, checkReady func(context.Context) error) *gin.Engine {
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Header("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
@@ -24,6 +28,8 @@ func New(log *slog.Logger, checkReady func(context.Context) error) *gin.Engine {
 		rand.Read(id[:])
 		requestID := hex.EncodeToString(id[:])
 		c.Header("X-Request-ID", requestID)
+		ctx, timings := requestlog.WithTimings(c.Request.Context())
+		c.Request = c.Request.WithContext(ctx)
 		start := time.Now()
 		c.Next()
 		if c.GetBool(operationAuditFailedKey) {
@@ -32,23 +38,44 @@ func New(log *slog.Logger, checkReady func(context.Context) error) *gin.Engine {
 		if c.GetBool(loginAuditFailedKey) {
 			log.Warn("login audit unavailable", "request_id", requestID, "status", c.Writer.Status())
 		}
-		log.Info("http request", "request_id", requestID, "method", c.Request.Method,
-			"route", c.FullPath(), "status", c.Writer.Status(), "duration_ms", time.Since(start).Milliseconds())
+		attrs := []slog.Attr{
+			slog.String("request_id", requestID),
+			slog.String("method", c.Request.Method),
+			slog.String("route", c.FullPath()),
+			slog.Int("status", c.Writer.Status()),
+			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+		}
+		level := slog.LevelInfo
+		if c.Writer.Status() >= http.StatusInternalServerError {
+			level = slog.LevelError
+		}
+		log.LogAttrs(ctx, level, "http request", append(attrs, timings.Attributes()...)...)
 	}, gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
 		log.Error("http panic", "request_id", c.Writer.Header().Get("X-Request-ID"), "route", c.FullPath())
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"status": "error"})
 	}))
+	// @Summary 存活检查
+	// @Tags 健康检查
+	// @Produce json
+	// @Success 200 {object} healthStatus "操作成功"
+	// @Router /health/live [get]
 	router.GET("/health/live", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		c.JSON(http.StatusOK, healthStatus{Status: "ok"})
 	})
+	// @Summary 检查迁移与依赖就绪状态
+	// @Tags 健康检查
+	// @Produce json
+	// @Success 200 {object} healthStatus "操作成功"
+	// @Failure 503 {object} healthStatus "服务暂不可用"
+	// @Router /health/ready [get]
 	router.GET("/health/ready", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
 		defer cancel()
 		if err := checkReady(ctx); err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
+			c.JSON(http.StatusServiceUnavailable, healthStatus{Status: "unavailable"})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		c.JSON(http.StatusOK, healthStatus{Status: "ok"})
 	})
 	return router
 }

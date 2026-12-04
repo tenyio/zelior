@@ -32,14 +32,15 @@ var (
 type Users struct{ DB *gorm.DB }
 
 type User struct {
-	ID           int64     `json:"id,string"`
-	Username     string    `json:"username"`
-	DisplayName  string    `json:"display_name"`
-	Status       string    `json:"status"`
-	IsSuperAdmin bool      `json:"is_super_admin"`
-	Version      int64     `json:"version"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID                 int64     `json:"id,string"`
+	Username           string    `json:"username"`
+	DisplayName        string    `json:"display_name"`
+	Status             string    `json:"status"`
+	IsSuperAdmin       bool      `json:"is_super_admin"`
+	ActivationRequired bool      `json:"activation_required"`
+	Version            int64     `json:"version"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 type UserListQuery struct {
@@ -54,7 +55,7 @@ type UserPatch struct {
 }
 
 const userColumns = "id, username, display_name, status, version, created_at, updated_at"
-const userDetails = userColumns + `, EXISTS (
+const userDetails = userColumns + `, activation_code_hash IS NOT NULL AS activation_required, EXISTS (
 	SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
 	WHERE ur.user_id = sys_user.id AND r.code = 'SUPER_ADMIN'
 ) AS is_super_admin`
@@ -86,8 +87,8 @@ func (u Users) Get(ctx context.Context, account auth.Account, id int64) (User, e
 	return row, err
 }
 
-func (u Users) Create(ctx context.Context, account auth.Account, requestID string, input User, password string) (User, error) {
-	var row User
+func (u Users) Create(ctx context.Context, account auth.Account, requestID string, input User) (CreatedUser, error) {
+	var row CreatedUser
 	start := time.Now()
 	err := u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockPolicyShared(tx); err != nil {
@@ -96,15 +97,22 @@ func (u Users) Create(ctx context.Context, account auth.Account, requestID strin
 		if err := auth.Authorize(tx, account, UserCreate); err != nil {
 			return err
 		}
-		insert := tx.Raw(`INSERT INTO sys_user (username, display_name, password_hash, status)
-			VALUES (?, ?, ?, ?) ON CONFLICT (username) DO NOTHING RETURNING `+userColumns,
-			input.Username, input.DisplayName, auth.HashPassword(password), input.Status).Scan(&row)
+		passwordHash, err := initialPasswordHash(tx)
+		if err != nil {
+			return err
+		}
+		row.Activation = newUserActivation()
+		insert := tx.Raw(`INSERT INTO sys_user (username, display_name, password_hash, status, activation_code_hash, activation_expires_at)
+			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO NOTHING RETURNING `+userColumns,
+			input.Username, input.DisplayName, auth.PendingPasswordHash(passwordHash), input.Status,
+			auth.ActivationCodeHash(row.Activation.Code), row.Activation.ExpiresAt).Scan(&row.User)
 		if insert.Error != nil {
 			return insert.Error
 		}
 		if insert.RowsAffected == 0 {
 			return ErrDuplicateUsername
 		}
+		row.ActivationRequired = true
 		return auditWrite(tx, requestID, account.ID, UserCreate, "USER", row.ID, start)
 	})
 	return row, err
@@ -173,9 +181,10 @@ func (u Users) Delete(ctx context.Context, account auth.Account, requestID strin
 	})
 }
 
-func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestID string, id, version int64, password string) error {
+func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestID string, id, version int64, password string) (*UserActivation, error) {
 	start := time.Now()
-	return u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var activation *UserActivation
+	err := u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := lockUserForWrite(tx, account, UserResetPassword, id, &user); err != nil {
 			return err
@@ -186,12 +195,34 @@ func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestI
 		if user.Version != version {
 			return ErrUserVersion
 		}
+		var passwordHash string
+		var codeHash *string
+		var expiresAt *time.Time
+		if user.IsSuperAdmin {
+			if password == "" {
+				return ErrPersonalAdminPassword
+			}
+			passwordHash = auth.HashPassword(password)
+		} else {
+			var err error
+			passwordHash, err = initialPasswordHash(tx)
+			if err != nil {
+				return err
+			}
+			passwordHash = auth.PendingPasswordHash(passwordHash)
+			issued := newUserActivation()
+			digest := auth.ActivationCodeHash(issued.Code)
+			codeHash, expiresAt = &digest, &issued.ExpiresAt
+			activation = &issued
+		}
 		if err := tx.Exec(`UPDATE sys_user SET password_hash = ?, session_version = session_version + 1,
-			version = version + 1, updated_at = now() WHERE id = ?`, auth.HashPassword(password), id).Error; err != nil {
+			activation_code_hash = ?, activation_expires_at = ?, version = version + 1, updated_at = now() WHERE id = ?`,
+			passwordHash, codeHash, expiresAt, id).Error; err != nil {
 			return err
 		}
 		return auditWrite(tx, requestID, account.ID, UserResetPassword, "USER", id, start)
 	})
+	return activation, err
 }
 
 func checkPasswordResetScope(tx *gorm.DB, actorID int64, target User) error {
@@ -203,11 +234,11 @@ func checkPasswordResetScope(tx *gorm.DB, actorID int64, target User) error {
 	var allowed bool
 	err := tx.Raw(auth.EnabledMenusCTE+`
 		SELECT NOT EXISTS (
-			SELECT m.permission_code FROM sys_user_role ur
+			SELECT m.id FROM sys_user_role ur
 			JOIN sys_role_menu rm ON rm.role_id = ur.role_id JOIN sys_menu m ON m.id = rm.menu_id
-			WHERE ur.user_id = ? AND m.permission_code IS NOT NULL
+			WHERE ur.user_id = ? AND (m.permission_code IS NOT NULL OR m.open_mode <> 'INTERNAL')
 			EXCEPT
-			SELECT e.permission_code FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+			SELECT e.id FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
 			JOIN sys_role_menu rm ON rm.role_id = r.id JOIN enabled_menu e ON e.id = rm.menu_id
 			WHERE ur.user_id = ? AND r.status = 'ENABLED'
 		)`, target.ID, actorID).Row().Scan(&allowed)

@@ -13,8 +13,42 @@ import (
 	"zelior/internal/system"
 )
 
+type roleCreateRequest struct {
+	Code   string `json:"code" binding:"required,max=64"`
+	Name   string `json:"name" binding:"required,max=100"`
+	Status string `json:"status" binding:"omitempty,oneof=ENABLED DISABLED" enums:"ENABLED,DISABLED"`
+}
+
+type roleUpdateRequest struct {
+	Version int64           `json:"version" binding:"required,min=1"`
+	Code    json.RawMessage `json:"code" swaggerignore:"true"`
+	Name    json.RawMessage `json:"name" swaggertype:"string"`
+	Status  json.RawMessage `json:"status" swaggertype:"string" enums:"ENABLED,DISABLED"`
+}
+
+type roleMenuAssignmentRequest struct {
+	Version int64 `json:"version" binding:"required,min=1"`
+	// An empty array removes all assignments.
+	MenuIDs []string `json:"menu_ids" binding:"required"`
+}
+
 func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles, origin string) {
 	routes := router.Group("/api/v1/roles")
+	// @Summary 查询角色列表
+	// @Tags 角色管理
+	// @Description 所需权限：system:role:list
+	// @Security BearerAuth
+	// @Produce json
+	// @Param page query integer false "页码" default(1) minimum(1) maximum(1000000)
+	// @Param page_size query integer false "每页记录数" default(20) minimum(1) maximum(100)
+	// @Param keyword query string false "搜索关键词"
+	// @Param status query string false "状态" Enums(ENABLED,DISABLED)
+	// @Success 200 {object} swaggerPage{data=[]system.Role} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/roles [get]
 	routes.GET("", protect(service, func(c *gin.Context, account auth.Account, _ string) {
 		page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
 		size, sizeErr := strconv.Atoi(c.DefaultQuery("page_size", "20"))
@@ -32,6 +66,19 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			c.JSON(http.StatusOK, gin.H{"data": rows, "total": total, "page": page, "page_size": size})
 		}
 	}))
+	// @Summary 获取角色详情
+	// @Tags 角色管理
+	// @Description 所需权限：system:role:read
+	// @Security BearerAuth
+	// @Produce json
+	// @Param id path string true "资源 ID"
+	// @Success 200 {object} swaggerData{data=system.Role} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 404 {object} apiErrorResponse "资源不存在"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/roles/{id} [get]
 	routes.GET("/:id", protect(service, func(c *gin.Context, account auth.Account, _ string) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id < 1 {
@@ -43,12 +90,24 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			c.JSON(http.StatusOK, gin.H{"data": row})
 		}
 	}))
+	// @Summary 新增角色
+	// @Tags 角色管理
+	// @Description 所需权限：system:role:create
+	// @Security BearerAuth
+	// @Accept json
+	// @Produce json
+	// @Param body body roleCreateRequest true "请求数据"
+	// @Success 201 {object} swaggerData{data=system.Role} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 409 {object} apiErrorResponse "资源冲突或版本冲突"
+	// @Failure 413 {object} apiErrorResponse "请求体超出限制"
+	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/roles [post]
 	routes.POST("", protectWrite(service, system.RoleCreate, "ROLE", func(c *gin.Context, account auth.Account, _ string) {
-		var input struct {
-			Code   string `json:"code" binding:"required,max=64"`
-			Name   string `json:"name" binding:"required,max=100"`
-			Status string `json:"status" binding:"omitempty,oneof=ENABLED DISABLED"`
-		}
+		var input roleCreateRequest
 		if !bindJSON(c, origin, &input) {
 			return
 		}
@@ -67,18 +126,31 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			c.JSON(http.StatusCreated, gin.H{"data": row})
 		}
 	}))
+	// @Summary 更新角色
+	// @Tags 角色管理
+	// @Description 所需权限：system:role:update
+	// @Security BearerAuth
+	// @Accept json
+	// @Produce json
+	// @Param id path string true "资源 ID"
+	// @Param body body roleUpdateRequest true "请求数据"
+	// @Success 200 {object} swaggerData{data=system.Role} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 404 {object} apiErrorResponse "资源不存在"
+	// @Failure 409 {object} apiErrorResponse "资源冲突或版本冲突"
+	// @Failure 413 {object} apiErrorResponse "请求体超出限制"
+	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/roles/{id} [patch]
 	routes.PATCH("/:id", protectWrite(service, system.RoleUpdate, "ROLE", func(c *gin.Context, account auth.Account, _ string) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id < 1 {
 			invalidRole(c)
 			return
 		}
-		var input struct {
-			Version int64           `json:"version" binding:"required,min=1"`
-			Code    json.RawMessage `json:"code"`
-			Name    json.RawMessage `json:"name"`
-			Status  json.RawMessage `json:"status"`
-		}
+		var input roleUpdateRequest
 		if !bindJSON(c, origin, &input) {
 			return
 		}
@@ -117,6 +189,20 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			c.JSON(http.StatusOK, gin.H{"data": row})
 		}
 	}))
+	// @Summary 删除角色
+	// @Tags 角色管理
+	// @Description 所需权限：system:role:delete
+	// @Security BearerAuth
+	// @Param id path string true "资源 ID"
+	// @Param version query integer true "当前记录版本" minimum(1)
+	// @Success 204 "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 404 {object} apiErrorResponse "资源不存在"
+	// @Failure 409 {object} apiErrorResponse "资源冲突或版本冲突"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/roles/{id} [delete]
 	routes.DELETE("/:id", protectWrite(service, system.RoleDelete, "ROLE", func(c *gin.Context, account auth.Account, _ string) {
 		id, idErr := strconv.ParseInt(c.Param("id"), 10, 64)
 		version, versionErr := strconv.ParseInt(c.Query("version"), 10, 64)
@@ -128,6 +214,19 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			c.Status(http.StatusNoContent)
 		}
 	}))
+	// @Summary 查询角色菜单授权
+	// @Tags 角色管理
+	// @Description 所需权限：system:role:grant
+	// @Security BearerAuth
+	// @Produce json
+	// @Param id path string true "资源 ID"
+	// @Success 200 {object} swaggerData{data=system.RoleMenuSelection} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 404 {object} apiErrorResponse "资源不存在"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/roles/{id}/menus [get]
 	routes.GET("/:id/menus", protect(service, func(c *gin.Context, account auth.Account, _ string) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id < 1 {
@@ -139,22 +238,36 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			c.JSON(http.StatusOK, gin.H{"data": selection})
 		}
 	}))
+	// @Summary 替换角色菜单授权
+	// @Tags 角色管理
+	// @Description 所需权限：system:role:grant
+	// @Security BearerAuth
+	// @Accept json
+	// @Produce json
+	// @Param id path string true "资源 ID"
+	// @Param body body roleMenuAssignmentRequest true "请求数据"
+	// @Success 200 {object} swaggerData{data=system.Role} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 404 {object} apiErrorResponse "资源不存在"
+	// @Failure 409 {object} apiErrorResponse "资源冲突或版本冲突"
+	// @Failure 413 {object} apiErrorResponse "请求体超出限制"
+	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/roles/{id}/menus [put]
 	routes.PUT("/:id/menus", protectWrite(service, system.RoleGrant, "ROLE", func(c *gin.Context, account auth.Account, _ string) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id < 1 {
 			invalidRole(c)
 			return
 		}
-		var input struct {
-			Version int64    `json:"version" binding:"required,min=1"`
-			MenuIDs []string `json:"menu_ids" binding:"required"`
-		}
-		if !bindJSON(c, origin, &input) {
+		var input roleMenuAssignmentRequest
+		if !bindJSONLimit(c, origin, &input, maxAssignmentBody) {
 			return
 		}
-		menuIDs, ok := parseDistinctIDs(input.MenuIDs)
+		menuIDs, ok := parseAssignmentIDs(c, input.MenuIDs, invalidRole)
 		if !ok {
-			invalidRole(c)
 			return
 		}
 		row, err := roles.ReplaceMenus(c.Request.Context(), account, c.Writer.Header().Get("X-Request-ID"), id, input.Version, menuIDs)

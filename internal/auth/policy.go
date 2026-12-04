@@ -3,10 +3,12 @@ package auth
 import (
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/casbin/casbin/v2"
 	"github.com/casbin/casbin/v2/model"
 	"gorm.io/gorm"
+	"zelior/internal/requestlog"
 )
 
 var ErrForbidden = errors.New("operation forbidden")
@@ -18,15 +20,6 @@ const EnabledMenusCTE = `WITH RECURSIVE enabled_menu(id, permission_code) AS (
 	SELECT child.id, child.permission_code FROM sys_menu child
 	JOIN enabled_menu parent ON child.parent_id = parent.id WHERE child.status = 'ENABLED'
 )`
-
-// RolePermissions returns menu permissions that take effect when the role is enabled.
-func RolePermissions(tx *gorm.DB, roleID int64) ([]string, error) {
-	var permissions []string
-	err := tx.Raw(EnabledMenusCTE+`
-		SELECT m.permission_code FROM sys_role_menu rm JOIN enabled_menu m ON m.id = rm.menu_id
-		WHERE rm.role_id = ? AND m.permission_code IS NOT NULL`, roleID).Scan(&permissions).Error
-	return permissions, err
-}
 
 type grantedRole struct {
 	ID       int64
@@ -51,6 +44,7 @@ func checkAccount(tx *gorm.DB, account Account) error {
 
 // Authorize checks active role and menu grants in the caller's transaction.
 func Authorize(tx *gorm.DB, account Account, operation string) error {
+	defer requestlog.Record(tx.Statement.Context, requestlog.Authorization, time.Now())
 	if err := checkAccount(tx, account); err != nil {
 		return err
 	}

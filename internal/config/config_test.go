@@ -1,0 +1,141 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLoadConfigurationPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, filepath.Join("configs", "config.toml"), `
+active = "dev"
+[http]
+address = "127.0.0.1:9000"
+trusted_proxies = ["127.0.0.1"]
+[redis]
+prefix = "file-prefix"
+[auth]
+session_idle = "45m"
+login_account_limit = 8
+[audit]
+login_retention_days = 60
+[log]
+retention_days = 45
+[rate_limit]
+window = "2m"
+ip_limit = 800
+`)
+	writeConfig(t, dir, filepath.Join("configs", "config.local.toml"), `
+active = "local"
+[database]
+url = "postgres://local"
+[redis]
+password = "local-fixture"
+[auth]
+jwt_secret = "abcdefghijklmnopqrstuvwxyz012345"
+login_account_limit = 9
+`)
+	c, err := load(dir, fromEnv(map[string]string{
+		"ZELIOR_HTTP_ADDR":                      "127.0.0.1:9100",
+		"ZELIOR_TRUSTED_PROXIES":                " 192.0.2.0/24, , 198.51.100.7 ",
+		"ZELIOR_REDIS_PASSWORD":                 "",
+		"ZELIOR_LOGIN_IP_LIMIT":                 "42",
+		"ZELIOR_ACTIVE":                         "prod",
+		"ZELIOR_AUDIT_OPERATION_RETENTION_DAYS": "0",
+		"ZELIOR_LOG_RETENTION_DAYS":             "15",
+		"ZELIOR_API_RATE_USER_ROUTE_LIMIT":      "240",
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.HTTP.Address != "127.0.0.1:9100" || !reflect.DeepEqual(c.HTTP.TrustedProxies, []string{"192.0.2.0/24", "198.51.100.7"}) ||
+		c.Active != "prod" || c.IsDevelopment() ||
+		c.Database.URL != "postgres://local" || c.Redis.Password != "" || c.Cache.Prefix != "file-prefix" ||
+		c.Audit.LoginRetentionDays != 60 || c.Audit.OperationRetentionDays != 0 ||
+		c.Log.RetentionDays != 15 ||
+		c.APIWindow != 2*time.Minute || c.RateLimit.IPLimit != 800 || c.RateLimit.UserRouteLimit != 240 ||
+		c.SessionIdle != 45*time.Minute || c.SessionLifetime != 8*time.Hour || c.Auth.LoginAccountLimit != 9 || c.Auth.LoginIPLimit != 42 {
+		t.Fatal("configuration precedence did not match defaults, TOML, local overrides and environment")
+	}
+
+	path := writeConfig(t, dir, "deployment.toml", `
+[database]
+url = "postgres://deployment"
+[auth]
+session_idle = "invalid"
+`)
+	env := fromEnv(map[string]string{"ZELIOR_CONFIG": path})
+	c, err = load(dir, env, true)
+	if err != nil || c.Database.URL != "postgres://deployment" || c.Redis.Prefix != "zelior" || c.Log.RetentionDays != 7 {
+		t.Fatalf("migration should use only explicit TOML and database settings: %v", err)
+	}
+	if _, err := load(dir, env, false); err == nil || !strings.Contains(err.Error(), "auth.jwt_secret") {
+		t.Fatalf("explicit configuration should not use the local JWT secret: %v", err)
+	}
+}
+
+func TestLoadActiveEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, filepath.Join("configs", "config.toml"), `
+[database]
+url = "postgres://fixture"
+[auth]
+jwt_secret = "abcdefghijklmnopqrstuvwxyz012345"
+`)
+	for _, tt := range []struct {
+		override    string
+		active      string
+		development bool
+	}{
+		{active: "prod"},
+		{override: "dev", active: "dev", development: true},
+		{override: "local", active: "local", development: true},
+		{override: "prod", active: "prod"},
+	} {
+		cfg, err := load(dir, fromEnv(map[string]string{"ZELIOR_ACTIVE": tt.override}), false)
+		if err != nil || cfg.Active != tt.active || cfg.IsDevelopment() != tt.development {
+			t.Errorf("ZELIOR_ACTIVE %q selected %q, development=%v: %v", tt.override, cfg.Active, cfg.IsDevelopment(), err)
+		}
+	}
+	if _, err := load(dir, fromEnv(map[string]string{"ZELIOR_ACTIVE": "invalid"}), false); err == nil {
+		t.Fatal("expected an invalid active environment to be rejected")
+	}
+}
+
+func TestLoadConfigurationErrorsDoNotIncludeValues(t *testing.T) {
+	dir := t.TempDir()
+	for _, tt := range []struct{ text, want string }{
+		{"[auth]\njwt_secert = \"credential-fixture\"", "unknown TOML setting"},
+		{"[auth]\nlogin_ip_limit = \"credential-fixture\"", "invalid TOML configuration"},
+		{"[auth]\njwt_secret = \"credential-fixture", "invalid TOML configuration"},
+	} {
+		path := writeConfig(t, dir, "invalid.toml", tt.text)
+		_, err := load(dir, fromEnv(map[string]string{"ZELIOR_CONFIG": path}), false)
+		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "credential-fixture") {
+			t.Fatalf("expected safe diagnostic %q", tt.want)
+		}
+	}
+}
+
+func fromEnv(env map[string]string) lookupEnv {
+	return func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	}
+}
+
+func writeConfig(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

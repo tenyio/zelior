@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 	"zelior/internal/rediskey"
+	"zelior/internal/requestlog"
 )
 
 var (
@@ -30,12 +31,15 @@ type Service struct {
 }
 
 type Account struct {
-	ID             int64  `json:"id,string"`
-	Username       string `json:"username"`
-	DisplayName    string `json:"display_name"`
-	PasswordHash   string `json:"-"`
-	Status         string `json:"-"`
-	SessionVersion int64  `json:"-"`
+	ID                 int64    `json:"id,string"`
+	Username           string   `json:"username"`
+	DisplayName        string   `json:"display_name"`
+	Bio                string   `json:"bio,omitempty"`
+	ProfileLinks       []string `json:"profile_links,omitempty" gorm:"serializer:json;type:jsonb"`
+	PasswordHash       string   `json:"-"`
+	Status             string   `json:"-"`
+	SessionVersion     int64    `json:"-"`
+	ActivationRequired bool     `json:"-"`
 }
 
 type SetupInput struct {
@@ -97,8 +101,10 @@ type session struct {
 }
 
 func (s *Service) Login(ctx context.Context, username, password string) (LoginResult, error) {
+	defer requestlog.Record(ctx, requestlog.Authentication, time.Now())
 	var user Account
-	query := s.DB.WithContext(ctx).Table("sys_user").Where("username = ?", username).Take(&user)
+	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, activation_code_hash IS NOT NULL AS activation_required").
+		Where("username = ?", username).Take(&user)
 	if errors.Is(query.Error, gorm.ErrRecordNotFound) {
 		// Keep the password work comparable for unknown and known usernames.
 		_ = HashPassword(password)
@@ -108,6 +114,14 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 		return LoginResult{}, query.Error
 	}
 	result := LoginResult{UserID: user.ID}
+	if user.ActivationRequired {
+		_ = HashPassword(password)
+		result.Reason = "ACTIVATION_REQUIRED"
+		if user.Status != "ENABLED" {
+			result.Reason = "ACCOUNT_DISABLED"
+		}
+		return result, ErrCredentials
+	}
 	if !passwordMatches(user.PasswordHash, password) {
 		result.Reason = "WRONG_PASSWORD"
 		return result, ErrCredentials
@@ -144,6 +158,7 @@ type browserClaims struct {
 }
 
 func (s *Service) Authenticate(ctx context.Context, raw string) (Account, string, error) {
+	defer requestlog.Record(ctx, requestlog.Authentication, time.Now())
 	claims := new(browserClaims)
 	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return s.Key, nil },
 		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("zelior"), jwt.WithAudience("zelior-admin"), jwt.WithExpirationRequired())
@@ -166,14 +181,16 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Account, string
 		return Account{}, "", ErrSession
 	}
 	var user Account
-	err = s.DB.WithContext(ctx).Table("sys_user").Select("id", "username", "display_name", "session_version", "status").Take(&user, stored.UserID).Error
+	err = s.DB.WithContext(ctx).Table("sys_user").
+		Select("id", "username", "display_name", "session_version", "status", "bio", "profile_links", "activation_code_hash IS NOT NULL AS activation_required").
+		Take(&user, stored.UserID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Account{}, "", ErrSession
 	}
 	if err != nil {
 		return Account{}, "", err
 	}
-	if user.Status != "ENABLED" || user.SessionVersion != stored.Version {
+	if user.Status != "ENABLED" || user.ActivationRequired || user.SessionVersion != stored.Version {
 		return Account{}, "", ErrSession
 	}
 	// EXPIRE only extends an existing session, so a concurrent logout cannot recreate it.

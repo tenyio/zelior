@@ -12,8 +12,9 @@ import (
 const UserGrant = "system:user:grant"
 
 var (
-	ErrDisabledRole = errors.New("disabled role cannot be assigned")
-	ErrAdminRoles   = errors.New("super administrator roles cannot be changed")
+	ErrDisabledRole        = errors.New("disabled role cannot be assigned")
+	ErrAdminRoles          = errors.New("super administrator roles cannot be changed")
+	ErrAdminRoleAssignment = errors.New("the super administrator role is reserved for setup")
 )
 
 type UserRoleOption struct {
@@ -39,15 +40,11 @@ func (u Users) RoleSelection(ctx context.Context, account auth.Account, id int64
 		if user.IsSuperAdmin {
 			return ErrAdminRoles
 		}
-		adminErr := protectAdministrator(tx, account.ID, id, false)
-		if adminErr != nil && !errors.Is(adminErr, auth.ErrForbidden) {
-			return adminErr
-		}
 		selection.Version = user.Version
 		return tx.Raw(`SELECT r.id, r.code, r.name, r.status, ur.role_id IS NOT NULL AS assigned
 			FROM sys_role r LEFT JOIN sys_user_role ur ON ur.role_id = r.id AND ur.user_id = ?
-			WHERE (? OR r.code <> 'SUPER_ADMIN') AND (r.status = 'ENABLED' OR ur.role_id IS NOT NULL)
-			ORDER BY r.id`, id, adminErr == nil).Scan(&selection.Roles).Error
+			WHERE r.code <> 'SUPER_ADMIN' AND (r.status = 'ENABLED' OR ur.role_id IS NOT NULL)
+			ORDER BY r.id`, id).Scan(&selection.Roles).Error
 	})
 	return selection, err
 }
@@ -76,7 +73,7 @@ func (u Users) ReplaceRoles(ctx context.Context, account auth.Account, requestID
 		}
 		links := make([]map[string]any, 0, len(added))
 		for _, roleID := range added {
-			if err := checkRoleGrant(tx, account, id, roleID); err != nil {
+			if err := checkRoleGrant(tx, account, roleID); err != nil {
 				return err
 			}
 			links = append(links, map[string]any{"user_id": id, "role_id": roleID})
@@ -102,35 +99,16 @@ func (u Users) ReplaceRoles(ctx context.Context, account auth.Account, requestID
 	return user, err
 }
 
-func checkRoleGrant(tx *gorm.DB, account auth.Account, userID, roleID int64) error {
+func checkRoleGrant(tx *gorm.DB, account auth.Account, roleID int64) error {
 	var role Role
 	if err := findRole(tx, roleID, &role); err != nil {
 		return err
 	}
+	if role.Code == "SUPER_ADMIN" {
+		return ErrAdminRoleAssignment
+	}
 	if role.Status != "ENABLED" {
 		return ErrDisabledRole
 	}
-	if role.Code == "SUPER_ADMIN" {
-		return protectAdministrator(tx, account.ID, userID, false)
-	}
-	permissions, err := auth.RolePermissions(tx, roleID)
-	if err != nil {
-		return err
-	}
-	for _, permission := range permissions {
-		if err := auth.Authorize(tx, account, permission); err != nil {
-			return err
-		}
-	}
-	var externalIDs []int64
-	if err := tx.Raw(auth.EnabledMenusCTE+`
-		SELECT m.id FROM sys_menu m JOIN enabled_menu e ON e.id = m.id
-		JOIN sys_role_menu rm ON rm.menu_id = m.id
-		WHERE rm.role_id = ? AND m.open_mode <> 'INTERNAL' AND m.permission_code IS NULL`, roleID).Scan(&externalIDs).Error; err != nil {
-		return err
-	}
-	if len(externalIDs) > 0 {
-		return checkMenuGrants(tx, account, externalIDs)
-	}
-	return nil
+	return checkRoleMenuGrants(tx, account, roleID)
 }

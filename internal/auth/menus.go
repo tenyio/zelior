@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
+	"zelior/internal/requestlog"
 )
 
 type Menu struct {
@@ -28,6 +30,7 @@ type MenuAccess struct {
 }
 
 func (s *Service) Menus(ctx context.Context, account Account) (MenuAccess, error) {
+	defer requestlog.Record(ctx, requestlog.Authorization, time.Now())
 	access := MenuAccess{Menus: []Menu{}, Permissions: []string{}}
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := checkAccount(tx, account); err != nil {

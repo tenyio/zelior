@@ -107,6 +107,20 @@ func (r Roles) ReplaceMenus(ctx context.Context, account auth.Account, requestID
 	return role, err
 }
 
+func checkRoleMenuGrants(tx *gorm.DB, account auth.Account, roleID int64) error {
+	var ids []int64
+	if err := tx.Raw(auth.EnabledMenusCTE+`
+		SELECT m.id FROM sys_menu m JOIN enabled_menu e ON e.id = m.id
+		JOIN sys_role_menu rm ON rm.menu_id = m.id
+		WHERE rm.role_id = ? AND (m.permission_code IS NOT NULL OR m.open_mode <> 'INTERNAL')`, roleID).Scan(&ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return checkMenuGrants(tx, account, ids)
+}
+
 func checkMenuGrants(tx *gorm.DB, account auth.Account, ids []int64) error {
 	var menus []struct {
 		ID             int64

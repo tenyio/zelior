@@ -6,9 +6,49 @@ export type Account = {
   id: string
   username: string
   display_name: string
+  bio?: string
+  profile_links?: string[]
 }
 
 type MonitorProbe = { available: boolean; latency_ms: number }
+
+export type MonitorJobRun = {
+  status: "SUCCEEDED" | "FAILED" | "SKIPPED"
+  finished_at: string
+  duration_ms: number
+}
+
+export type CleanupResult = {
+  retention_days: number
+  last_run_at: string | null
+  last_status: MonitorJobRun["status"] | null
+  last_deleted: number
+}
+
+export type ScheduledJob = CleanupResult & {
+  id: string
+  code: string
+  name: string
+  cron: string
+  enabled: boolean
+  version: number
+  next_run_at: string | null
+}
+
+export type JobRun = {
+  id: string
+  job_id: string
+  source: "MANUAL" | "SCHEDULED"
+  status: MonitorJobRun["status"]
+  actor_id: string | null
+  actor_username: string | null
+  request_id: string | null
+  started_at: string
+  finished_at: string
+  duration_ms: number
+  deleted_rows: number
+  result_code: string | null
+}
 
 export type MonitorSnapshot = {
   version: string
@@ -31,6 +71,16 @@ export type MonitorSnapshot = {
     wait_duration_ms: number
   }
   redis: MonitorProbe
+  audit_cleanup?: (CleanupResult & { name: string })[]
+  cache_jobs?: {
+    warmup: MonitorJobRun | null
+    sync: MonitorJobRun | null
+    queue?: {
+      parameters: number
+      dictionaries: number
+      waiting_retry: number
+    } | null
+  }
 }
 
 export type OperationLog = {
@@ -61,6 +111,22 @@ export type LoginLog = {
 
 export type MenuOpenMode = "INTERNAL" | "IFRAME" | "NEW_WINDOW"
 
+export type ParameterType = "STRING" | "INTEGER" | "BOOLEAN" | "JSON"
+
+export type Parameter = {
+  id: string
+  key: string
+  value_type: ParameterType
+  value: string
+  description: string
+  required: boolean
+  sensitive?: boolean
+  configured?: boolean
+  version: number
+  created_at: string
+  updated_at: string
+}
+
 export type MenuDestination = {
   route_path: string | null
   open_mode: MenuOpenMode
@@ -68,6 +134,7 @@ export type MenuDestination = {
 }
 
 export type MenuAccess = {
+  ui_settings?: { app_name: string; default_page_size: number }
   menus: ({
     id: string
     parent_id: string | null
@@ -88,6 +155,7 @@ export type Credentials = {
 }
 
 export type User = Account & {
+  activation_required: boolean
   status: "ENABLED" | "DISABLED"
   is_super_admin: boolean
   version: number
@@ -95,9 +163,11 @@ export type User = Account & {
   updated_at: string
 }
 
-export type NewUser = Pick<User, "username" | "display_name" | "status"> & {
-  password: string
-}
+export type UserActivation = { code: string; expires_at: string }
+
+export type NewUser = Pick<User, "username" | "display_name" | "status">
+
+export type DictionaryOption = { value: string; label: string }
 
 export type Role = Pick<
   User,
@@ -106,6 +176,39 @@ export type Role = Pick<
   code: string
   name: string
 }
+
+type DictionaryRecordBase = Pick<
+  Role,
+  "id" | "status" | "version" | "created_at" | "updated_at"
+>
+
+export type DictionaryType = DictionaryRecordBase & {
+  code: string
+  name: string
+}
+
+export type DictionaryItem = DictionaryRecordBase & {
+  type_id: string
+  value: string
+  label: string
+  sort_order: number
+}
+
+export type DictionaryRecord = DictionaryType | DictionaryItem
+
+export type DictionaryPage = ListPage<DictionaryRecord> & {
+  dictionary?: Pick<DictionaryType, "id" | "name">
+}
+
+type DictionaryInput =
+  | (Pick<DictionaryType, "name" | "status"> & { code: string })
+  | (Pick<DictionaryItem, "label" | "sort_order" | "status"> & {
+      value: string
+    })
+
+type DictionaryChanges =
+  | Pick<DictionaryType, "name" | "status" | "version">
+  | Pick<DictionaryItem, "label" | "sort_order" | "status" | "version">
 
 export type UserRoleSelection = {
   version: number
@@ -218,7 +321,103 @@ async function request<T>(
   return payload as T
 }
 
+function dictionaryPath(parentID?: string, id?: string) {
+  const collection = parentID ? `/dict-types/${parentID}/items` : "/dict-types"
+  return id ? `${collection}/${id}` : collection
+}
+
 export const api = {
+  async dictionaryOptions(token: string, code: string, signal?: AbortSignal) {
+    return (await request<{ data: DictionaryOption[] }>(`/dicts/${encodeURIComponent(code)}`, { token, signal })).data
+  },
+  async jobs(token: string, signal: AbortSignal) {
+    return (await request<{ data: ScheduledJob[] }>("/jobs", { token, signal })).data
+  },
+  async runJob(token: string, id: string) {
+    return (await request<{ data: JobRun }>(`/jobs/${id}/run`, {
+      token,
+      method: "POST",
+    })).data
+  },
+  jobRuns(token: string, id: string, params: URLSearchParams, signal: AbortSignal) {
+    return request<ListPage<JobRun>>(`/jobs/${id}/runs?${params}`, { token, signal })
+  },
+  async updateJob(
+    token: string,
+    id: string,
+    payload: Pick<ScheduledJob, "cron" | "enabled" | "version">,
+  ) {
+    return request<{ data: ScheduledJob }>(`/jobs/${id}`, {
+      token,
+      method: "PATCH",
+      body: payload,
+    })
+  },
+  dictionaries(
+    token: string,
+    parentID: string | undefined,
+    params: URLSearchParams,
+    signal: AbortSignal
+  ) {
+    return request<DictionaryPage>(
+      `${dictionaryPath(parentID)}?${params}`,
+      { token, signal }
+    )
+  },
+  async dictionary(
+    token: string,
+    parentID: string | undefined,
+    id: string,
+    signal: AbortSignal
+  ) {
+    return (
+      await request<{ data: DictionaryRecord }>(dictionaryPath(parentID, id), {
+        token,
+        signal,
+      })
+    ).data
+  },
+  createDictionary(
+    token: string,
+    parentID: string | undefined,
+    body: DictionaryInput
+  ) {
+    return request<{ data: DictionaryRecord }>(dictionaryPath(parentID), {
+      method: "POST",
+      token,
+      body,
+    })
+  },
+  updateDictionary(
+    token: string,
+    parentID: string | undefined,
+    id: string,
+    body: DictionaryChanges
+  ) {
+    return request<{ data: DictionaryRecord }>(dictionaryPath(parentID, id), {
+      method: "PATCH",
+      token,
+      body,
+    })
+  },
+  deleteDictionary(
+    token: string,
+    parentID: string | undefined,
+    id: string,
+    version: number
+  ) {
+    return request<void>(`${dictionaryPath(parentID, id)}?version=${version}`, {
+      method: "DELETE",
+      token,
+    })
+  },
+  deleteDictionaryItems(token: string, parentID: string, items: { id: string; version: number }[]) {
+    return request<void>(`${dictionaryPath(parentID)}/batch-delete`, {
+      method: "POST",
+      token,
+      body: { items },
+    })
+  },
   async monitor(token: string, signal: AbortSignal) {
     return (
       await request<{ data: MonitorSnapshot }>("/system/monitor", {
@@ -282,6 +481,44 @@ export const api = {
   },
   deleteMenu(token: string, id: string, version: number) {
     return request<void>(`/menus/${id}?version=${version}`, {
+      method: "DELETE",
+      token,
+    })
+  },
+  parameters(token: string, params: URLSearchParams, signal: AbortSignal) {
+    return request<ListPage<Parameter>>(`/parameters?${params}`, {
+      token,
+      signal,
+    })
+  },
+  async parameter(token: string, id: string, signal: AbortSignal) {
+    return (
+      await request<{ data: Parameter }>(`/parameters/${id}`, { token, signal })
+    ).data
+  },
+  createParameter(
+    token: string,
+    body: Pick<Parameter, "key" | "value_type" | "value" | "description">
+  ) {
+    return request<{ data: Parameter }>("/parameters", {
+      method: "POST",
+      token,
+      body,
+    })
+  },
+  updateParameter(
+    token: string,
+    id: string,
+    body: Pick<Parameter, "value" | "description" | "version">
+  ) {
+    return request<{ data: Parameter }>(`/parameters/${id}`, {
+      method: "PATCH",
+      token,
+      body,
+    })
+  },
+  deleteParameter(token: string, id: string, version: number) {
+    return request<void>(`/parameters/${id}?version=${version}`, {
       method: "DELETE",
       token,
     })
@@ -359,21 +596,22 @@ export const api = {
       })
     ).data
   },
-  resetUserPassword(
+  async resetUserPassword(
     token: string,
     id: string,
     version: number,
-    password: string
+    password?: string
   ) {
-    return request<void>(`/users/${id}/reset-password`, {
+    const result = await request<{ data: UserActivation } | undefined>(`/users/${id}/reset-password`, {
       method: "POST",
       token,
       body: { version, new_password: password },
     })
+    return result?.data
   },
   async createUser(token: string, body: NewUser) {
     return (
-      await request<{ data: User }>("/users", { method: "POST", token, body })
+      await request<{ data: User & { activation: UserActivation } }>("/users", { method: "POST", token, body })
     ).data
   },
   users(token: string, params: URLSearchParams, signal: AbortSignal) {
@@ -413,6 +651,9 @@ export const api = {
   setup(body: Record<string, FormDataEntryValue>) {
     return request("/setup", { method: "POST", body })
   },
+  activate(body: Record<string, FormDataEntryValue>) {
+    return request<void>("/auth/activate", { method: "POST", body })
+  },
   async login(body: Record<string, FormDataEntryValue>) {
     return (
       await request<{ data: Credentials }>("/auth/login", {
@@ -423,6 +664,13 @@ export const api = {
   },
   async account(token: string, signal?: AbortSignal) {
     return (await request<{ data: Account }>("/me", { token, signal })).data
+  },
+  async updateProfile(token: string, body: Pick<Account, "display_name" | "bio" | "profile_links">) {
+    return (await request<{ data: Account }>("/me", {
+      method: "PATCH",
+      token,
+      body,
+    })).data
   },
   async menuAccess(token: string, signal: AbortSignal) {
     return (await request<{ data: MenuAccess }>("/me/menus", { token, signal }))

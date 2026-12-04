@@ -1,0 +1,14 @@
+.git
+.idea
+.vscode
+**/.env
+**/.env.*
+**/config.local.toml
+**/node_modules
+**/dist
+**/*.local
+**/*.log
+**/*.exe
+bin
+logs
+coverage.out

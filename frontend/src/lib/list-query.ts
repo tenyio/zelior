@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback } from "react"
+
+import { usePageSearch } from "@/lib/page-location"
+
+export const pageSizeOptions = [10, 20, 30, 40, 50]
 
 export type ListPage<T> = {
   data: T[]
@@ -8,14 +12,7 @@ export type ListPage<T> = {
 }
 
 export function useListQuery() {
-  const [search, setSearch] = useState(() => window.location.search)
-  useEffect(() => {
-    const restore = () => setSearch(window.location.search)
-    window.addEventListener("popstate", restore)
-    return () => window.removeEventListener("popstate", restore)
-  }, [])
-
-  const params = new URLSearchParams(search)
+  const params = new URLSearchParams(usePageSearch())
   const page = Number(params.get("page"))
 
   const update = useCallback(
@@ -28,7 +25,7 @@ export function useListQuery() {
       if (url.search === window.location.search) return
       if (replace) window.history.replaceState(window.history.state, "", url)
       else window.history.pushState(window.history.state, "", url)
-      setSearch(url.search)
+      window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }))
     },
     []
   )

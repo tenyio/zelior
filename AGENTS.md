@@ -2,11 +2,11 @@
 
 ## Project Structure
 
-Use [`_docs/需求文档.md`](_docs/需求文档.md) as the product specification and [`_docs/详细设计.md`](_docs/详细设计.md) for the API and data model. `cmd/zelior/` starts the server and runs migrations. Authentication and HTTP routing live under `internal/`, SQL migrations under `migrations/`, and backend test pages under `web/`. Before developing the production frontend, wait for the user to create its framework scaffold.
+Use [`_docs/需求文档.md`](_docs/需求文档.md) as the product specification and [`_docs/详细设计.md`](_docs/详细设计.md) for the API and data model. `cmd/zelior/` dispatches to `internal/app/` to start the API or run migrations. Register HTTP routes in `internal/httpapi/router.go` and store SQL migrations in `migrations/`. Before developing the production frontend, wait for the user to create its framework scaffold.
 
 ## Development Commands and Go Style
 
-Run `go build ./...`, `go vet ./...`, and `go test ./...` from the module root. Set `ZELIOR_DATABASE_URL` to a database dedicated to Zelior and run `go run ./cmd/zelior migrate`. Set `ZELIOR_JWT_SECRET` to a randomly generated secret of at least 32 bytes. `ZELIOR_REDIS_ADDR` defaults to `127.0.0.1:6379`. Set `ZELIOR_REDIS_PASSWORD` if the Redis instance requires it. Run `go run ./cmd/zelior` to start the API and its test page on `http://localhost:8090/`.
+Run `go build ./...`, `go vet ./...`, and `go test ./...` from the module root. Set `ZELIOR_DATABASE_URL` to a database dedicated to Zelior and run `go run ./cmd/zelior migrate`. Set `ZELIOR_JWT_SECRET` to a randomly generated secret of at least 32 bytes. `ZELIOR_REDIS_ADDR` defaults to `127.0.0.1:6379`. Set `ZELIOR_REDIS_PASSWORD` if the Redis instance requires it. Run `go run ./cmd/zelior` to start the API on port 8090 and check readiness at `http://localhost:8090/health/ready`.
 
 Run `pnpm --dir frontend dev` and open `http://localhost:5173/` for the React frontend. Vite proxies `/api/v1` to the local Go server on port `8090`. Run `pnpm --dir frontend build` and `pnpm --dir frontend lint` before submitting frontend changes.
 

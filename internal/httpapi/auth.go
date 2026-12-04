@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -11,19 +12,82 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"zelior/internal/auth"
+	"zelior/internal/requestlog"
 	"zelior/internal/system"
 )
 
-func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginLimiter, origin string) {
+type setupState struct {
+	Initialized bool `json:"initialized"`
+}
+
+type accountMenus struct {
+	auth.MenuAccess
+	UISettings system.UISettings `json:"ui_settings"`
+}
+
+type apiError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type apiErrorResponse struct {
+	Error     apiError `json:"error"`
+	RequestID string   `json:"request_id"`
+}
+
+type loginRequest struct {
+	Username string `json:"username" binding:"required,max=64"`
+	Password string `json:"password" binding:"required,max=128"`
+}
+
+type activationRequest struct {
+	Username string `json:"username" binding:"required,max=64"`
+	Code     string `json:"code" binding:"required,min=26,max=128,alphanum"`
+	Initial  string `json:"initial_password" binding:"required,max=128"`
+	Next     string `json:"new_password" binding:"required,min=10,max=128"`
+}
+
+type changePasswordRequest struct {
+	Current string `json:"current_password" binding:"required,max=128"`
+	Next    string `json:"new_password" binding:"required,min=10,max=128"`
+}
+
+type profileRequest struct {
+	DisplayName string          `json:"display_name" binding:"required,max=100"`
+	Bio         *string         `json:"bio" binding:"omitempty,max=500"`
+	Links       *[]string       `json:"profile_links" binding:"omitempty,max=5"`
+	Username    json.RawMessage `json:"username" swaggerignore:"true"`
+}
+
+func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginLimiter, parameters system.Parameters, users system.Users, origin string) {
 	api := router.Group("/api/v1")
+	// @Summary 检查系统初始化状态
+	// @Tags 认证与会话
+	// @Produce json
+	// @Success 200 {object} swaggerData{data=setupState} "操作成功"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/setup/status [get]
 	api.GET("/setup/status", func(c *gin.Context) {
 		initialized, err := service.Initialized(c.Request.Context())
 		if err != nil {
 			unavailable(c)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"data": gin.H{"initialized": initialized}})
+		c.JSON(http.StatusOK, gin.H{"data": setupState{Initialized: initialized}})
 	})
+	// @Summary 初始化超级管理员
+	// @Tags 认证与会话
+	// @Accept json
+	// @Produce json
+	// @Param body body auth.SetupInput true "请求数据"
+	// @Success 201 {object} swaggerData{data=setupState} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 409 {object} apiErrorResponse "资源冲突或版本冲突"
+	// @Failure 413 {object} apiErrorResponse "请求体超出限制"
+	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/setup [post]
 	api.POST("/setup", func(c *gin.Context) {
 		var input auth.SetupInput
 		if !bindJSON(c, origin, &input) {
@@ -42,20 +106,33 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		case err != nil:
 			unavailable(c)
 		default:
-			c.JSON(http.StatusCreated, gin.H{"data": gin.H{"initialized": true}})
+			c.JSON(http.StatusCreated, gin.H{"data": setupState{Initialized: true}})
 		}
 	})
+	// @Summary 登录并获取令牌
+	// @Tags 认证与会话
+	// @Accept json
+	// @Produce json
+	// @Param body body loginRequest true "请求数据"
+	// @Success 200 {object} swaggerData{data=auth.LoginResult} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 413 {object} apiErrorResponse "请求体超出限制"
+	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
+	// @Failure 429 {object} apiErrorResponse "请求过于频繁"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Header 429 {integer} Retry-After "重试等待秒数"
+	// @Router /api/v1/auth/login [post]
 	api.POST("/auth/login", func(c *gin.Context) {
 		start := time.Now()
+		ctx := c.Request.Context()
+		defer requestlog.Record(ctx, requestlog.Handler, start)
 		c.Header("Cache-Control", "no-store")
-		var input struct {
-			Username string `json:"username" binding:"required,max=64"`
-			Password string `json:"password" binding:"required,max=128"`
-		}
+		var input loginRequest
 		if !bindJSON(c, origin, &input) {
 			return
 		}
-		ctx := c.Request.Context()
 		username := strings.TrimSpace(input.Username)
 		if username == "" || !validLogFilter(username, 64) {
 			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "账号不符合要求")
@@ -65,7 +142,9 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		reason := "SERVICE_UNAVAILABLE"
 		event := system.LoginLog{Username: username, IPAddress: normalizeLoginIP(ip), Result: "FAILURE", Reason: &reason}
 		defer func() { recordLoginAudit(c, service, event, start) }()
+		limitStart := time.Now()
 		key, retry, err := limiter.Reserve(ctx, ip, username)
+		requestlog.Record(ctx, requestlog.LoginLimit, limitStart)
 		if err != nil {
 			unavailable(c)
 			return
@@ -88,7 +167,10 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		if releaseErr := limiter.Release(cleanup, key); releaseErr != nil {
+		releaseStart := time.Now()
+		releaseErr := limiter.Release(cleanup, key)
+		requestlog.Record(ctx, requestlog.LoginLimit, releaseStart)
+		if releaseErr != nil {
 			_ = c.Error(releaseErr)
 		}
 		if err != nil {
@@ -98,9 +180,114 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		event.Result, event.Reason = "SUCCESS", nil
 		c.JSON(http.StatusOK, gin.H{"data": result})
 	})
+	// @Summary 使用一次性激活码设置个人密码
+	// @Tags 认证与会话
+	// @Accept json
+	// @Param body body activationRequest true "激活信息"
+	// @Success 204 "激活成功，请登录"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "激活信息无效或已过期"
+	// @Failure 429 {object} apiErrorResponse "请求过于频繁"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/auth/activate [post]
+	api.POST("/auth/activate", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		var input activationRequest
+		if !bindJSON(c, origin, &input) {
+			return
+		}
+		username := strings.TrimSpace(input.Username)
+		if username == "" || !validLogFilter(username, 64) {
+			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "账号不符合要求")
+			return
+		}
+		err := service.Activate(c.Request.Context(), username, input.Code, input.Initial, input.Next)
+		switch {
+		case errors.Is(err, auth.ErrActivation):
+			writeError(c, http.StatusUnauthorized, "INVALID_ACTIVATION", "激活信息不正确或已过期")
+		case errors.Is(err, auth.ErrPersonalPassword):
+			writeError(c, http.StatusBadRequest, "PERSONAL_PASSWORD_REQUIRED", "个人密码必须与系统初始密码不同")
+		case err != nil:
+			unavailable(c)
+		default:
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), time.Second)
+			defer cancel()
+			if err := limiter.ClearAccount(cleanup, username); err != nil {
+				_ = c.Error(err)
+			}
+			c.Status(http.StatusNoContent)
+		}
+	})
+	// @Summary 获取当前账号
+	// @Tags 认证与会话
+	// @Security BearerAuth
+	// @Produce json
+	// @Success 200 {object} swaggerData{data=auth.Account} "操作成功"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/me [get]
 	api.GET("/me", protect(service, func(c *gin.Context, user auth.Account, _ string) {
 		c.JSON(http.StatusOK, gin.H{"data": user})
 	}))
+	// @Summary 修改自己的个人资料
+	// @Tags 认证与会话
+	// @Security BearerAuth
+	// @Accept json
+	// @Produce json
+	// @Param body body profileRequest true "个人资料"
+	// @Success 200 {object} swaggerData{data=auth.Account}
+	// @Failure 400 {object} apiErrorResponse
+	// @Failure 401 {object} apiErrorResponse
+	// @Failure 403 {object} apiErrorResponse
+	// @Failure 503 {object} apiErrorResponse
+	// @Router /api/v1/me [patch]
+	api.PATCH("/me", protectWrite(service, system.ProfileUpdate, "USER", func(c *gin.Context, user auth.Account, _ string) {
+		var input profileRequest
+		if !bindJSON(c, origin, &input) {
+			return
+		}
+		name := strings.TrimSpace(input.DisplayName)
+		if len(input.Username) > 0 || name == "" || !validLogFilter(name, 100) {
+			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "请填写 1 到 100 个字符的显示名称，登录账号不可修改")
+			return
+		}
+		if input.Bio != nil {
+			*input.Bio = strings.TrimSpace(*input.Bio)
+			if !validLogFilter(*input.Bio, 500) {
+				writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "个人简介最多填写 500 个字符")
+				return
+			}
+		}
+		if input.Links != nil {
+			for i, link := range *input.Links {
+				link = strings.TrimSpace(link)
+				parsed, err := url.Parse(link)
+				if len(link) > 512 || err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
+					writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "个人链接必须是有效的 HTTP 或 HTTPS 地址，每条最多 512 字节")
+					return
+				}
+				(*input.Links)[i] = link
+			}
+		}
+		changes := system.ProfileChanges{DisplayName: name, Bio: input.Bio, Links: input.Links}
+		profile, err := users.UpdateOwnProfile(c.Request.Context(), user, c.Writer.Header().Get("X-Request-ID"), changes)
+		switch {
+		case errors.Is(err, auth.ErrSession):
+			unauthorized(c)
+		case err != nil:
+			unavailable(c)
+		default:
+			c.JSON(http.StatusOK, gin.H{"data": profile})
+		}
+	}))
+	// @Summary 获取当前账号菜单与权限
+	// @Tags 认证与会话
+	// @Security BearerAuth
+	// @Produce json
+	// @Success 200 {object} swaggerData{data=accountMenus} "操作成功"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/me/menus [get]
 	api.GET("/me/menus", protect(service, func(c *gin.Context, user auth.Account, _ string) {
 		access, err := service.Menus(c.Request.Context(), user)
 		switch {
@@ -109,9 +296,16 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		case err != nil:
 			unavailable(c)
 		default:
-			c.JSON(http.StatusOK, gin.H{"data": access})
+			c.JSON(http.StatusOK, gin.H{"data": accountMenus{access, parameters.UISettings(c.Request.Context())}})
 		}
 	}))
+	// @Summary 退出当前会话
+	// @Tags 认证与会话
+	// @Security BearerAuth
+	// @Success 204 "操作成功"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/auth/logout [post]
 	api.POST("/auth/logout", protect(service, func(c *gin.Context, _ auth.Account, sid string) {
 		if err := service.Logout(c.Request.Context(), sid); err != nil {
 			unavailable(c)
@@ -119,11 +313,21 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		}
 		c.Status(http.StatusNoContent)
 	}))
+	// @Summary 修改当前账号密码
+	// @Tags 认证与会话
+	// @Security BearerAuth
+	// @Accept json
+	// @Param body body changePasswordRequest true "请求数据"
+	// @Success 204 "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 413 {object} apiErrorResponse "请求体超出限制"
+	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/me/password [post]
 	api.POST("/me/password", protect(service, func(c *gin.Context, user auth.Account, _ string) {
-		var input struct {
-			Current string `json:"current_password" binding:"required,max=128"`
-			Next    string `json:"new_password" binding:"required,min=10,max=128"`
-		}
+		var input changePasswordRequest
 		if !bindJSON(c, origin, &input) {
 			return
 		}
@@ -143,13 +347,14 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 
 func protect(service *auth.Service, handler func(*gin.Context, auth.Account, string)) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		ctx := c.Request.Context()
 		c.Header("Cache-Control", "no-store")
 		parts := strings.Fields(c.GetHeader("Authorization"))
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
 			unauthorized(c)
 			return
 		}
-		user, sid, err := service.Authenticate(c.Request.Context(), parts[1])
+		user, sid, err := service.Authenticate(ctx, parts[1])
 		if errors.Is(err, auth.ErrSession) {
 			unauthorized(c)
 			return
@@ -158,11 +363,30 @@ func protect(service *auth.Service, handler func(*gin.Context, auth.Account, str
 			unavailable(c)
 			return
 		}
+		if value, ok := c.Get(apiLimiterContextKey); ok {
+			limiter := value.(auth.APILimiter)
+			start := time.Now()
+			wait, limitErr := limiter.CheckUserRoute(ctx, user.ID, c.Request.Method, c.FullPath())
+			requestlog.Record(ctx, requestlog.UserLimit, start)
+			if apiLimitDenied(c, wait, limitErr) {
+				return
+			}
+		}
+		defer requestlog.Record(ctx, requestlog.Handler, time.Now())
 		handler(c, user, sid)
 	}
 }
 
 func bindJSON(c *gin.Context, origin string, target any) bool {
+	return bindJSONLimit(c, origin, target, 8*1024)
+}
+
+const (
+	maxAssignmentBody = 256 * 1024
+	maxAssignmentIDs  = 10_000
+)
+
+func bindJSONLimit(c *gin.Context, origin string, target any, limit int64) bool {
 	if incoming := c.GetHeader("Origin"); incoming != "" && !sameOrigin(incoming, origin) {
 		writeError(c, http.StatusForbidden, "ORIGIN_DENIED", "请求来源不受信任")
 		return false
@@ -171,12 +395,33 @@ func bindJSON(c *gin.Context, origin string, target any) bool {
 		writeError(c, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "请求必须使用 JSON")
 		return false
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
+	if c.Request.ContentLength > limit {
+		writeError(c, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "请求内容超过大小限制")
+		return false
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	if err := c.ShouldBindJSON(target); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(c, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", "请求内容超过大小限制")
+			return false
+		}
 		writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "请求字段不符合要求")
 		return false
 	}
 	return true
+}
+
+func parseAssignmentIDs(c *gin.Context, values []string, invalid func(*gin.Context)) ([]int64, bool) {
+	if len(values) > maxAssignmentIDs {
+		writeError(c, http.StatusBadRequest, "TOO_MANY_ASSIGNMENTS", "单次授权最多提交 10000 个选项")
+		return nil, false
+	}
+	ids, ok := parseDistinctIDs(values)
+	if !ok {
+		invalid(c)
+	}
+	return ids, ok
 }
 
 func sameOrigin(incoming, expected string) bool {
@@ -209,5 +454,5 @@ func unavailable(c *gin.Context) {
 
 func writeError(c *gin.Context, status int, code, message string) {
 	c.Set(operationErrorCodeKey, code)
-	c.JSON(status, gin.H{"error": gin.H{"code": code, "message": message}, "request_id": c.Writer.Header().Get("X-Request-ID")})
+	c.JSON(status, apiErrorResponse{Error: apiError{Code: code, Message: message}, RequestID: c.Writer.Header().Get("X-Request-ID")})
 }

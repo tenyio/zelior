@@ -1,0 +1,54 @@
+name: zelior
+
+services:
+  migrate:
+    image: zelior:local
+    pull_policy: never
+    command: ["migrate"]
+    environment:
+      ZELIOR_DATABASE_URL: ${ZELIOR_DATABASE_URL:?Set ZELIOR_DATABASE_URL}
+      ZELIOR_LOG_RETENTION_DAYS: ${ZELIOR_LOG_RETENTION_DAYS:-7}
+    volumes:
+      - logs:/app/logs
+    networks: [data]
+
+  zelior:
+    image: zelior:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      ZELIOR_DATABASE_URL: ${ZELIOR_DATABASE_URL:?Set ZELIOR_DATABASE_URL}
+      ZELIOR_JWT_SECRET: ${ZELIOR_JWT_SECRET:?Set ZELIOR_JWT_SECRET}
+      ZELIOR_REDIS_ADDR: ${ZELIOR_REDIS_ADDR:?Set ZELIOR_REDIS_ADDR}
+      ZELIOR_REDIS_PASSWORD: ${ZELIOR_REDIS_PASSWORD:-}
+      ZELIOR_PUBLIC_ORIGIN: ${ZELIOR_PUBLIC_ORIGIN:?Set ZELIOR_PUBLIC_ORIGIN}
+      ZELIOR_TRUSTED_PROXIES: ${ZELIOR_TRUSTED_PROXIES:-}
+      ZELIOR_AUDIT_LOGIN_RETENTION_DAYS: ${ZELIOR_AUDIT_LOGIN_RETENTION_DAYS:-90}
+      ZELIOR_AUDIT_OPERATION_RETENTION_DAYS: ${ZELIOR_AUDIT_OPERATION_RETENTION_DAYS:-180}
+      ZELIOR_LOG_RETENTION_DAYS: ${ZELIOR_LOG_RETENTION_DAYS:-7}
+      ZELIOR_API_RATE_WINDOW: ${ZELIOR_API_RATE_WINDOW:-1m}
+      ZELIOR_API_RATE_IP_LIMIT: ${ZELIOR_API_RATE_IP_LIMIT:-600}
+      ZELIOR_API_RATE_USER_ROUTE_LIMIT: ${ZELIOR_API_RATE_USER_ROUTE_LIMIT:-120}
+    ports:
+      - "${ZELIOR_HTTP_BIND:-0.0.0.0}:${ZELIOR_HTTP_PORT:-8090}:8090"
+    volumes:
+      - logs:/app/logs
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  logs:
+
+networks:
+  data:
+    external: true
+    name: ${ZELIOR_DATA_NETWORK:?Set ZELIOR_DATA_NETWORK}

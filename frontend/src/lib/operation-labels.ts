@@ -1,4 +1,5 @@
 export const operationLabels: Record<string, string> = {
+  "account:profile:update": "修改个人资料",
   "system:user:create": "新增用户",
   "system:user:update": "编辑用户",
   "system:user:delete": "删除用户",
@@ -11,4 +12,12 @@ export const operationLabels: Record<string, string> = {
   "system:menu:create": "新增菜单",
   "system:menu:update": "编辑菜单",
   "system:menu:delete": "删除菜单",
+  "system:parameter:create": "新增参数",
+  "system:parameter:update": "编辑参数",
+  "system:parameter:delete": "删除参数",
+  "system:dict:create": "新增字典或明细",
+  "system:dict:update": "编辑字典或明细",
+  "system:dict:delete": "删除字典或明细",
+  "system:job:update": "编辑定时任务",
+  "system:job:run": "手动执行任务",
 }

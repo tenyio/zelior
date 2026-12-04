@@ -16,6 +16,25 @@ import (
 
 func RegisterLoginLogs(router *gin.Engine, service *auth.Service, logs system.LoginLogs) {
 	routes := router.Group("/api/v1/login-logs")
+	// @Summary 查询登录日志
+	// @Tags 登录日志
+	// @Description 所需权限：system:login-log:list
+	// @Security BearerAuth
+	// @Produce json
+	// @Param page query integer false "页码" default(1) minimum(1) maximum(1000000)
+	// @Param page_size query integer false "每页记录数" default(20) minimum(1) maximum(100)
+	// @Param username query string false "提交的账号"
+	// @Param ip_address query string false "完整 IP 地址"
+	// @Param result query string false "处理结果" Enums(SUCCESS,FAILURE,RATE_LIMITED)
+	// @Param from query string false "起始时间，RFC 3339"
+	// @Param to query string false "结束时间，RFC 3339"
+	// @Param request_id query string false "请求 ID"
+	// @Success 200 {object} swaggerPage{data=[]system.LoginLog} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/login-logs [get]
 	routes.GET("", protect(service, func(c *gin.Context, account auth.Account, _ string) {
 		page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
 		size, sizeErr := strconv.Atoi(c.DefaultQuery("page_size", "20"))
@@ -43,6 +62,19 @@ func RegisterLoginLogs(router *gin.Engine, service *auth.Service, logs system.Lo
 			c.JSON(http.StatusOK, gin.H{"data": rows, "total": total, "page": page, "page_size": size})
 		}
 	}))
+	// @Summary 获取登录日志详情
+	// @Tags 登录日志
+	// @Description 所需权限：system:login-log:read
+	// @Security BearerAuth
+	// @Produce json
+	// @Param id path string true "资源 ID"
+	// @Success 200 {object} swaggerData{data=system.LoginLog} "操作成功"
+	// @Failure 400 {object} apiErrorResponse "参数无效"
+	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
+	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
+	// @Failure 404 {object} apiErrorResponse "资源不存在"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/login-logs/{id} [get]
 	routes.GET("/:id", protect(service, func(c *gin.Context, account auth.Account, _ string) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id < 1 {

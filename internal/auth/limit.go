@@ -34,6 +34,12 @@ func (l LoginLimiter) Release(ctx context.Context, key string) error {
 	return releaseLogin.Run(ctx, l.Redis, []string{key}).Err()
 }
 
+// ClearAccount clears earlier failures after ownership has been verified.
+func (l LoginLimiter) ClearAccount(ctx context.Context, username string) error {
+	_, accountKey := rediskey.LoginLimit(l.Prefix, "", username, time.Now().Truncate(l.Window))
+	return l.Redis.Del(ctx, accountKey).Err()
+}
+
 var reserveLogin = redis.NewScript(`
 local ip = tonumber(redis.call('GET', KEYS[1]) or '0')
 if ip >= tonumber(ARGV[1]) then return 0 end

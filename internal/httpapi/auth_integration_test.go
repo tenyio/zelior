@@ -24,7 +24,10 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"zelior/internal/auth"
+	"zelior/internal/cache"
 	"zelior/internal/monitor"
+	"zelior/internal/rediskey"
+	"zelior/internal/requestlog"
 	"zelior/internal/system"
 	"zelior/migrations"
 )
@@ -47,6 +50,9 @@ func TestAuthenticationFlow(t *testing.T) {
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.Files)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := migrations.CheckApplied(t.Context(), sqlDB, provider); !errors.Is(err, migrations.ErrPending) {
+		t.Fatalf("empty database should have pending migrations: %v", err)
 	}
 	if _, err := provider.UpTo(t.Context(), 2); err != nil {
 		t.Fatal(err)
@@ -77,7 +83,29 @@ func TestAuthenticationFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := provider.UpTo(t.Context(), 15); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.CheckApplied(t.Context(), sqlDB, provider); !errors.Is(err, migrations.ErrPending) {
+		t.Fatalf("database without icon color migration should have pending migrations: %v", err)
+	}
+	if _, err := provider.UpTo(t.Context(), 26); err != nil {
+		t.Fatal(err)
+	}
+	legacySharedHash := auth.HashPassword(rand.Text())
+	if err := db.Exec(`INSERT INTO sys_user (username, display_name, password_hash) VALUES
+		('legacy-shared-one', '旧账号一', ?), ('legacy-shared-two', '旧账号二', ?)`, legacySharedHash, legacySharedHash).Error; err != nil {
+		t.Fatal(err)
+	}
 	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var pendingLegacy int64
+	if err := db.Table("sys_user").Where("username IN ? AND activation_code_hash = '' AND password_hash = ? AND session_version = 2",
+		[]string{"legacy-shared-one", "legacy-shared-two"}, auth.PendingPasswordHash(legacySharedHash)).Count(&pendingLegacy).Error; err != nil || pendingLegacy != 2 {
+		t.Fatalf("expected migration to revoke shared legacy credentials: matched=%d err=%v", pendingLegacy, err)
+	}
+	if err := db.Exec(`DELETE FROM sys_user WHERE username IN ('legacy-shared-one', 'legacy-shared-two')`).Error; err != nil {
 		t.Fatal(err)
 	}
 	var oldPolicyTableExists bool
@@ -88,26 +116,49 @@ func TestAuthenticationFlow(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	prefix := "zelior-test-" + strings.ToLower(rand.Text())
 	service := &auth.Service{DB: db, Redis: client, Key: []byte(rand.Text()), Prefix: prefix, Idle: 30 * time.Minute, Lifetime: 8 * time.Hour}
-	router := New(slog.New(slog.NewTextHandler(io.Discard, nil)), func(ctx context.Context) error { return client.Ping(ctx).Err() })
-	if err := router.SetTrustedProxies(nil); err != nil {
-		t.Fatal(err)
-	}
-	RegisterAuth(router, service, auth.LoginLimiter{Redis: client, Prefix: prefix, Window: 15 * time.Minute, AccountLimit: 1, IPLimit: 30}, "http://localhost:8090")
-	RegisterUsers(router, service, system.Users{DB: db}, "http://localhost:8090")
-	RegisterRoles(router, service, system.Roles{DB: db}, "http://localhost:8090")
-	RegisterMenus(router, service, system.Menus{DB: db}, "http://localhost:8090")
-	RegisterOperationLogs(router, service, system.OperationLogs{DB: db})
-	RegisterLoginLogs(router, service, system.LoginLogs{DB: db})
+	businessCache := cache.New(client, nil, prefix, cache.PersistentTTL)
+	parameterStore := system.Parameters{DB: db, Cache: businessCache, Prefix: prefix}
+	dictionaryStore := system.Dictionaries{DB: db, Cache: businessCache, Prefix: prefix}
+	cacheJobs := &monitor.CacheJobs{}
+	jobsStore := system.Jobs{DB: db, LoginRetentionDays: 90, OperationRetentionDays: 180}
 	redisProbeUnavailable := false
-	RegisterMonitor(router, service, monitor.Monitor{
-		Version: "test-build", StartedAt: time.Now().Add(-90 * time.Second), DB: sqlDB,
-		RedisPing: func(ctx context.Context) error {
-			if redisProbeUnavailable {
-				return errors.New("simulated redis probe failure")
+	router, err := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), RouterOptions{
+		PublicOrigin: "http://localhost:8090",
+		CheckReady: func(ctx context.Context) error {
+			if err := migrations.CheckApplied(ctx, sqlDB, provider); err != nil {
+				return err
 			}
 			return client.Ping(ctx).Err()
 		},
+	}, Services{
+		Auth:          service,
+		LoginLimiter:  auth.LoginLimiter{Redis: client, Prefix: prefix, Window: 15 * time.Minute, AccountLimit: 1, IPLimit: 30},
+		Users:         system.Users{DB: db},
+		Roles:         system.Roles{DB: db},
+		Menus:         system.Menus{DB: db},
+		Parameters:    parameterStore,
+		Dictionaries:  dictionaryStore,
+		OperationLogs: system.OperationLogs{DB: db},
+		LoginLogs:     system.LoginLogs{DB: db},
+		Jobs:          jobsStore,
+		Monitor: monitor.Monitor{
+			Version: "test-build", StartedAt: time.Now().Add(-90 * time.Second), DB: sqlDB,
+			CacheJobs:          cacheJobs,
+			ReadCleanupResults: jobsStore.CleanupResults,
+			ReadCacheQueue: func(ctx context.Context) (monitor.CacheQueue, error) {
+				return system.ReadCacheQueue(ctx, db)
+			},
+			RedisPing: func(ctx context.Context) error {
+				if redisProbeUnavailable {
+					return errors.New("simulated redis probe failure")
+				}
+				return client.Ping(ctx).Err()
+			},
+		},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	request := func(method, path string, body any, token string, expected int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -133,6 +184,9 @@ func TestAuthenticationFlow(t *testing.T) {
 	oldPassword := rand.Text()[:10]
 	newPassword := rand.Text()[:10]
 	setup := auth.SetupInput{Username: username, DisplayName: "管理员", Password: oldPassword}
+	request(http.MethodGet, "/", nil, "", http.StatusNotFound)
+	request(http.MethodGet, "/assets/app.js", nil, "", http.StatusNotFound)
+	request(http.MethodGet, "/assets/style.css", nil, "", http.StatusNotFound)
 	request(http.MethodGet, "/health/ready", nil, "", http.StatusOK)
 	shortSetup := setup
 	shortSetup.Password = oldPassword[:9]
@@ -190,17 +244,30 @@ func TestAuthenticationFlow(t *testing.T) {
 	if !access.IsSuperAdmin || catalogIndex < 0 || !slices.Contains(access.Permissions, system.RoleGrant) {
 		t.Fatalf("super administrator menu access: %+v", access)
 	}
-	catalogID := access.Menus[catalogIndex].ID
-	inManagement := func(menu auth.Menu) bool {
-		return menu.Kind == "PAGE" && menu.ParentID != nil && *menu.ParentID == catalogID
-	}
-	for _, route := range []string{"/users", "/roles", "/menus", "/login-logs", "/operation-logs", "/monitor"} {
-		if !slices.ContainsFunc(access.Menus, func(menu auth.Menu) bool {
-			return inManagement(menu) && menu.RoutePath != nil && *menu.RoutePath == route
-		}) {
-			t.Fatalf("expected %s under the system management catalog: %+v", route, access.Menus)
+	for _, group := range []struct {
+		title  string
+		routes []string
+	}{
+		{"系统管理", []string{"/users", "/roles", "/menus"}},
+		{"系统配置", []string{"/parameters", "/dict-types"}},
+		{"运维审计", []string{"/operation-logs", "/login-logs", "/monitor"}},
+	} {
+		index := slices.IndexFunc(access.Menus, func(menu auth.Menu) bool {
+			return menu.Kind == "CATALOG" && menu.ParentID == nil && menu.Title == group.title
+		})
+		if index < 0 {
+			t.Fatalf("missing catalog %s", group.title)
+		}
+		for _, route := range group.routes {
+			if !slices.ContainsFunc(access.Menus, func(menu auth.Menu) bool {
+				return menu.Kind == "PAGE" && menu.ParentID != nil && *menu.ParentID == access.Menus[index].ID &&
+					menu.RoutePath != nil && *menu.RoutePath == route
+			}) {
+				t.Fatalf("expected %s under %s", route, group.title)
+			}
 		}
 	}
+	catalogID := access.Menus[catalogIndex].ID
 	cookieOnly := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 	cookieOnly.AddCookie(&http.Cookie{Name: "Admin-Token", Value: token})
 	response := httptest.NewRecorder()
@@ -232,10 +299,67 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	operator := credentials.Data.Token
+	t.Run("API quotas shared across routers", func(t *testing.T) {
+		verifyAPILimits(t, service, client, prefix+"-api", token, operator)
+	})
+	t.Run("access logs include request timings", func(t *testing.T) {
+		var logBuffer bytes.Buffer
+		log := slog.New(slog.NewJSONHandler(&logBuffer, nil))
+		loggedDB := db.Session(&gorm.Session{Logger: requestlog.DatabaseLogger()})
+		loggedAuth := *service
+		loggedAuth.DB = loggedDB
+		loggedRouter, err := NewRouter(log, RouterOptions{}, Services{
+			Auth:  &loggedAuth,
+			Users: system.Users{DB: loggedDB},
+			APILimiter: auth.APILimiter{
+				Redis: client, Prefix: prefix + "-trace", Window: time.Minute, IPLimit: 10, UserRouteLimit: 10,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var operatorID int64
+		if err := db.Raw("SELECT id FROM sys_user WHERE username = ?", "operator").Scan(&operatorID).Error; err != nil {
+			t.Fatal(err)
+		}
+		requestPath := fmt.Sprintf("/api/v1/users/%d?private=trace-query-fixture", operatorID)
+		req := httptest.NewRequest(http.MethodGet, requestPath, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Request-ID", "trace-caller-fixture")
+		res := httptest.NewRecorder()
+		loggedRouter.ServeHTTP(res, req)
+		if res.Code != http.StatusOK {
+			t.Fatalf("expected protected user detail to succeed, got %d", res.Code)
+		}
+		for _, value := range []string{"trace-query-fixture", "trace-caller-fixture", token, "SELECT"} {
+			if strings.Contains(logBuffer.String(), value) {
+				t.Fatal("access log contains unapproved request or query data")
+			}
+		}
+		var event struct {
+			RequestID    string           `json:"request_id"`
+			Route        string           `json:"route"`
+			Status       int              `json:"status"`
+			DBStatements int              `json:"db_statements"`
+			DBErrors     *int             `json:"db_errors"`
+			Stages       map[string]int64 `json:"stages"`
+		}
+		if err := json.Unmarshal(logBuffer.Bytes(), &event); err != nil || event.RequestID == "" ||
+			event.RequestID != res.Header().Get("X-Request-ID") || event.Route != "/api/v1/users/:id" ||
+			event.Status != http.StatusOK || event.DBStatements < 3 || event.DBErrors == nil || *event.DBErrors != 0 {
+			t.Fatalf("unexpected access log timing event: %+v, err=%v", event, err)
+		}
+		for _, stage := range []string{"ingress_limit_ms", "authentication_ms", "user_limit_ms", "authorization_ms", "handler_ms"} {
+			if _, ok := event.Stages[stage]; !ok {
+				t.Errorf("missing timing stage %s", stage)
+			}
+		}
+	})
 	if access := readMenus(operator); access.IsSuperAdmin || len(access.Menus) != 2 ||
 		!slices.ContainsFunc(access.Menus, managementCatalog) ||
 		!slices.ContainsFunc(access.Menus, func(menu auth.Menu) bool {
-			return inManagement(menu) && menu.PermissionCode != nil && *menu.PermissionCode == system.UserList
+			return menu.Kind == "PAGE" && menu.ParentID != nil && *menu.ParentID == catalogID &&
+				menu.PermissionCode != nil && *menu.PermissionCode == system.UserList
 		}) || !slices.Equal(access.Permissions, []string{system.UserList}) {
 		t.Fatalf("legacy list grant should expose the migrated page and its catalog: %+v", access)
 	}
@@ -261,7 +385,7 @@ func TestAuthenticationFlow(t *testing.T) {
 		}
 	}
 
-	newUser := map[string]string{"username": "new-user", "display_name": "新用户", "password": newPassword}
+	newUser := map[string]string{"username": "new-user", "display_name": "新用户"}
 	request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusForbidden)
 	grantCreator := func(codes ...string) {
 		t.Helper()
@@ -272,9 +396,49 @@ func TestAuthenticationFlow(t *testing.T) {
 		}
 	}
 	grantCreator(system.UserCreate)
-	invalid := map[string]string{"username": "invalid", "display_name": "新用户", "password": "short"}
+	invalid := map[string]string{"username": " ", "display_name": "新用户"}
 	request(http.MethodPost, "/api/v1/users", invalid, operator, http.StatusBadRequest)
+	if unset := request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusConflict); !strings.Contains(unset.Body.String(), "INITIAL_PASSWORD_UNSET") {
+		t.Fatalf("expected missing initial password error: %s", unset.Body)
+	}
+	var initialParameter system.Parameter
+	if err := db.Table("sys_parameter").Where("key = ?", system.InitialPasswordKey).Take(&initialParameter).Error; err != nil || !initialParameter.Required {
+		t.Fatalf("expected required initial password parameter: %v", err)
+	}
+	initialParameterPath := fmt.Sprintf("/api/v1/parameters/%d", initialParameter.ID)
+	setInitialPassword := func(version int, password string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return request(http.MethodPatch, initialParameterPath, map[string]any{"version": version, "value": password}, token, status)
+	}
+	assertInitialPasswordRedacted := func(response *httptest.ResponseRecorder) {
+		t.Helper()
+		var result struct{ Data system.Parameter }
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || !result.Data.Sensitive || !result.Data.Configured || result.Data.Value != "" {
+			t.Fatal("initial password response must include only configuration state")
+		}
+	}
+	setInitialPassword(1, "short", http.StatusBadRequest)
+	firstInitial := rand.Text()[:12]
+	assertInitialPasswordRedacted(setInitialPassword(1, firstInitial, http.StatusOK))
+	assertInitialPasswordRedacted(request(http.MethodGet, initialParameterPath, nil, token, http.StatusOK))
+	if err := parameterStore.Warm(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Get(t.Context(), rediskey.CacheParameter(prefix, system.InitialPasswordKey)).Err(); !errors.Is(err, redis.Nil) {
+		t.Fatalf("initial password must stay outside Redis: %v", err)
+	}
+	yesNo := request(http.MethodGet, "/api/v1/dicts/sys_yes_no", nil, operator, http.StatusOK)
+	var yesNoOptions struct{ Data []system.DictionaryOption }
+	if err := json.Unmarshal(yesNo.Body.Bytes(), &yesNoOptions); err != nil || !slices.Equal(yesNoOptions.Data, []system.DictionaryOption{{Value: "true", Label: "是"}, {Value: "false", Label: "否"}}) {
+		t.Fatalf("unexpected yes/no options: %s", yesNo.Body)
+	}
 	created := request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusCreated)
+	var createdAccount struct{ Data system.CreatedUser }
+	if err := json.Unmarshal(created.Body.Bytes(), &createdAccount); err != nil ||
+		createdAccount.Data.Activation.Code == "" || !createdAccount.Data.ActivationRequired ||
+		created.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("creation did not return a private activation code")
+	}
 	var result struct{ Data system.User }
 	if err := json.Unmarshal(created.Body.Bytes(), &result); err != nil || result.Data.ID < 1 ||
 		result.Data.Username != "new-user" || result.Data.Status != "ENABLED" || result.Data.Version != 1 ||
@@ -283,7 +447,22 @@ func TestAuthenticationFlow(t *testing.T) {
 	}
 	request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusConflict)
 	request(http.MethodGet, "/api/v1/users?username=new-user", nil, operator, http.StatusOK)
-	newLogin := map[string]string{"username": "new-user", "password": newPassword}
+	activate := func(code, initial, next string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return request(http.MethodPost, "/api/v1/auth/activate", map[string]string{
+			"username": "new-user", "code": code, "initial_password": initial, "new_password": next,
+		}, "", status)
+	}
+	newLogin := map[string]string{"username": "new-user", "password": firstInitial}
+	request(http.MethodPost, "/api/v1/auth/login", newLogin, "", http.StatusUnauthorized)
+	personal := rand.Text()
+	firstCode := createdAccount.Data.Activation.Code
+	activate(rand.Text(), firstInitial, personal, http.StatusUnauthorized)
+	activate(firstCode, personal, personal, http.StatusUnauthorized)
+	activate(firstCode, firstInitial, firstInitial, http.StatusBadRequest)
+	activate(firstCode, firstInitial, personal, http.StatusNoContent)
+	activate(firstCode, firstInitial, personal, http.StatusUnauthorized)
+	newLogin["password"] = personal
 	newSession := request(http.MethodPost, "/api/v1/auth/login", newLogin, "", http.StatusOK)
 	var newCredentials struct{ Data auth.LoginResult }
 	if err := json.Unmarshal(newSession.Body.Bytes(), &newCredentials); err != nil || newCredentials.Data.Token == "" {
@@ -303,7 +482,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	}
 	request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusForbidden)
 	newUserPath := fmt.Sprintf("/api/v1/users/%d", result.Data.ID)
-	rename := map[string]any{"version": 1, "display_name": "已更新"}
+	rename := map[string]any{"version": 2, "display_name": "已更新"}
 	request(http.MethodPatch, newUserPath, rename, operator, http.StatusForbidden)
 	for _, path := range []string{detailPath, newUserPath} {
 		rejected := request(http.MethodPatch, path, map[string]any{"version": 1, "username": "renamed", "display_name": "新名称"}, token, http.StatusBadRequest)
@@ -321,7 +500,7 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatalf("expected last administrator protection: %s", conflict.Body)
 	}
 	updated := request(http.MethodPatch, newUserPath, rename, operator, http.StatusOK)
-	if err := json.Unmarshal(updated.Body.Bytes(), &result); err != nil || result.Data.DisplayName != "已更新" || result.Data.Version != 2 {
+	if err := json.Unmarshal(updated.Body.Bytes(), &result); err != nil || result.Data.DisplayName != "已更新" || result.Data.Version != 3 {
 		t.Fatalf("unexpected user patch response: %s", updated.Body)
 	}
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusOK)
@@ -329,10 +508,10 @@ func TestAuthenticationFlow(t *testing.T) {
 	if !strings.Contains(conflict.Body.String(), "VERSION_CONFLICT") {
 		t.Fatalf("expected stale version rejection: %s", conflict.Body)
 	}
-	disable["version"] = 2
+	disable["version"] = 3
 	request(http.MethodPatch, newUserPath, disable, operator, http.StatusOK)
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusUnauthorized)
-	request(http.MethodPatch, newUserPath, map[string]any{"version": 3, "status": "ENABLED"}, operator, http.StatusOK)
+	request(http.MethodPatch, newUserPath, map[string]any{"version": 4, "status": "ENABLED"}, operator, http.StatusOK)
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusUnauthorized)
 	newSession = request(http.MethodPost, "/api/v1/auth/login", newLogin, "", http.StatusOK)
 	if err := json.Unmarshal(newSession.Body.Bytes(), &newCredentials); err != nil {
@@ -348,30 +527,46 @@ func TestAuthenticationFlow(t *testing.T) {
 	request(http.MethodDelete, newUserPath+"?version=4", nil, operator, http.StatusForbidden)
 
 	resetPassword := rand.Text()[:12]
-	savePassword := func(path string, version int, password, actor string, status int) *httptest.ResponseRecorder {
+	assertInitialPasswordRedacted(setInitialPassword(2, resetPassword, http.StatusOK))
+	savePassword := func(path string, version int64, actor string, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		return request(http.MethodPost, path+"/reset-password", map[string]any{"version": version, "new_password": password}, actor, status)
+		return request(http.MethodPost, path+"/reset-password", map[string]any{"version": version}, actor, status)
 	}
-	savePassword(newUserPath, 4, resetPassword, "", http.StatusUnauthorized)
-	savePassword(newUserPath, 4, resetPassword, operator, http.StatusForbidden)
+	savePassword(newUserPath, 5, "", http.StatusUnauthorized)
+	savePassword(newUserPath, 5, operator, http.StatusForbidden)
 	grantCreator(system.UserResetPassword)
-	savePassword(detailPath, 1, resetPassword, operator, http.StatusForbidden)
-	savePassword(newUserPath, 4, "short", operator, http.StatusBadRequest)
-	resetConflict := savePassword(newUserPath, 3, resetPassword, operator, http.StatusConflict)
+	savePassword(detailPath, adminDetail.Data.Version, operator, http.StatusForbidden)
+	savePassword(detailPath, adminDetail.Data.Version, token, http.StatusBadRequest)
+	resetConflict := savePassword(newUserPath, 3, operator, http.StatusConflict)
 	if !strings.Contains(resetConflict.Body.String(), "VERSION_CONFLICT") {
 		t.Fatalf("expected stale reset version rejection: %s", resetConflict.Body)
 	}
 	if err := db.Exec(`INSERT INTO sys_user_role (user_id, role_id) SELECT ?, id FROM sys_role WHERE code = 'reader'`, result.Data.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	savePassword(newUserPath, 4, resetPassword, operator, http.StatusForbidden)
+	savePassword(newUserPath, 5, operator, http.StatusForbidden)
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusOK)
 	if err := db.Exec(`DELETE FROM sys_user_role WHERE user_id = ?`, result.Data.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	savePassword(newUserPath, 4, resetPassword, operator, http.StatusNoContent)
+	reset := savePassword(newUserPath, 5, operator, http.StatusOK)
+	var issued struct{ Data system.UserActivation }
+	if err := json.Unmarshal(reset.Body.Bytes(), &issued); err != nil || issued.Data.Code == "" || issued.Data.Code == firstCode {
+		t.Fatal("reset did not return a distinct activation code")
+	}
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusUnauthorized)
-	newSession = request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "new-user", "password": resetPassword}, "", http.StatusOK)
+	request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "new-user", "password": resetPassword}, "", http.StatusUnauthorized)
+	nextPersonal := rand.Text()
+	activate(firstCode, resetPassword, nextPersonal, http.StatusUnauthorized)
+	if err := db.Exec(`UPDATE sys_user SET activation_expires_at = now() - interval '1 second' WHERE id = ?`, result.Data.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	activate(issued.Data.Code, resetPassword, nextPersonal, http.StatusUnauthorized)
+	if err := db.Exec(`UPDATE sys_user SET activation_expires_at = now() + interval '1 hour' WHERE id = ?`, result.Data.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	activate(issued.Data.Code, resetPassword, nextPersonal, http.StatusNoContent)
+	newSession = request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "new-user", "password": nextPersonal}, "", http.StatusOK)
 	if err := json.Unmarshal(newSession.Body.Bytes(), &newCredentials); err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +591,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	if !strings.Contains(conflict.Body.String(), "VERSION_CONFLICT") {
 		t.Fatalf("expected stale delete version rejection: %s", conflict.Body)
 	}
-	request(http.MethodDelete, newUserPath+"?version=5", nil, operator, http.StatusNoContent)
+	request(http.MethodDelete, newUserPath+"?version=7", nil, operator, http.StatusNoContent)
 	request(http.MethodGet, newUserPath, nil, token, http.StatusNotFound)
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusUnauthorized)
 	var remainingRoles, deletedLogs int64
@@ -820,12 +1015,203 @@ func TestAuthenticationFlow(t *testing.T) {
 		monitorResult.Data.Memory.HeapAllocatedBytes == 0 || monitorResult.Data.PostgreSQL.OpenConnections < 1 {
 		t.Fatalf("unexpected monitor snapshot: %s", monitorResponse.Body)
 	}
+	if jobs := monitorResult.Data.CacheJobs; jobs == nil || jobs.Warmup != nil || jobs.Sync != nil {
+		t.Fatalf("expected no completed cache jobs at startup: %s", monitorResponse.Body)
+	}
+	if monitorResult.Data.CacheJobs.Queue == nil {
+		t.Fatalf("expected available cache queue counts: %s", monitorResponse.Body)
+	}
+	expectedQueue := *monitorResult.Data.CacheJobs.Queue
+	expectedQueue.Parameters++
+	expectedQueue.Dictionaries++
+	expectedQueue.WaitingRetry++
+	const queueFixture = "monitor-queue-fixture"
+	if err := db.Exec(`INSERT INTO sys_business_cache_pending (kind, key, retry_at)
+		VALUES ('parameter', ?, now()), ('dict', ?, now() + interval '1 hour')`, queueFixture, queueFixture).Error; err != nil {
+		t.Fatal(err)
+	}
+	cacheJobs.Warmup.Record(time.Now().Add(-10*time.Millisecond), monitor.JobSucceeded)
+	cacheJobs.Sync.Record(time.Now(), monitor.JobSkipped)
 	redisProbeUnavailable = true
 	monitorResponse = request(http.MethodGet, monitorAPI, nil, operator, http.StatusOK)
 	if err := json.Unmarshal(monitorResponse.Body.Bytes(), &monitorResult); err != nil ||
 		monitorResult.Data.Status != "DEGRADED" || !monitorResult.Data.PostgreSQL.Available || monitorResult.Data.Redis.Available ||
 		strings.Contains(monitorResponse.Body.String(), "simulated") {
 		t.Fatalf("expected a redacted degraded snapshot: %s", monitorResponse.Body)
+	}
+	jobs := monitorResult.Data.CacheJobs
+	if jobs == nil || jobs.Warmup == nil || jobs.Warmup.Status != monitor.JobSucceeded ||
+		jobs.Warmup.FinishedAt.IsZero() || jobs.Warmup.DurationMS < 10 ||
+		jobs.Sync == nil || jobs.Sync.Status != monitor.JobSkipped {
+		t.Fatalf("unexpected cache job results: %s", monitorResponse.Body)
+	}
+	if jobs.Queue == nil || *jobs.Queue != expectedQueue || strings.Contains(monitorResponse.Body.String(), queueFixture) {
+		t.Fatalf("expected queue counts without individual keys: %s", monitorResponse.Body)
+	}
+	if err := db.Exec("DELETE FROM sys_business_cache_pending WHERE key = ?", queueFixture).Error; err != nil {
+		t.Fatal(err)
+	}
+	const jobsAPI = "/api/v1/jobs"
+	request(http.MethodGet, jobsAPI, nil, operator, http.StatusForbidden)
+	grantCreator(system.JobList)
+	listedJobs := request(http.MethodGet, jobsAPI, nil, operator, http.StatusOK)
+	var jobList struct{ Data []system.ScheduledJob }
+	if err := json.Unmarshal(listedJobs.Body.Bytes(), &jobList); err != nil || len(jobList.Data) != 2 {
+		t.Fatalf("expected two scheduled tasks: %s", listedJobs.Body)
+	}
+	loginJob := jobList.Data[0]
+	if loginJob.Code != "audit.login.cleanup" || loginJob.Name == "" || loginJob.RetentionDays != 90 || loginJob.NextRunAt == nil {
+		t.Fatalf("unexpected login task: %+v", loginJob)
+	}
+	jobPath := fmt.Sprintf("%s/%d", jobsAPI, loginJob.ID)
+	patch := map[string]any{"enabled": false, "version": loginJob.Version, "cron": "0 3 * * *"}
+	request(http.MethodPatch, jobPath, patch, operator, http.StatusForbidden)
+	grantCreator(system.JobUpdate)
+	patch["cron"] = "0 3 31 2 *"
+	request(http.MethodPatch, jobPath, patch, operator, http.StatusBadRequest)
+	patch["cron"] = "0 3 * * *"
+	updatedJob := request(http.MethodPatch, jobPath, patch, operator, http.StatusOK)
+	var jobResult struct{ Data system.ScheduledJob }
+	if err := json.Unmarshal(updatedJob.Body.Bytes(), &jobResult); err != nil ||
+		jobResult.Data.Enabled || jobResult.Data.NextRunAt != nil ||
+		jobResult.Data.Cron != "0 3 * * *" || jobResult.Data.Version != loginJob.Version+1 {
+		t.Fatalf("unexpected disabled task: %s", updatedJob.Body)
+	}
+	request(http.MethodPatch, jobPath, patch, operator, http.StatusConflict)
+	patch["enabled"], patch["version"] = true, jobResult.Data.Version
+	updatedJob = request(http.MethodPatch, jobPath, patch, operator, http.StatusOK)
+	if err := json.Unmarshal(updatedJob.Body.Bytes(), &jobResult); err != nil || jobResult.Data.NextRunAt == nil ||
+		jobResult.Data.NextRunAt.In(time.FixedZone("UTC+08:00", 8*60*60)).Hour() != 3 {
+		t.Fatalf("expected next run at 03:00 UTC+08:00: %s", updatedJob.Body)
+	}
+	if err := db.Exec(`INSERT INTO sys_login_log (request_id, username, result, duration_ms, created_at)
+		SELECT 'retention-fixture', 'retention-fixture', 'SUCCESS', 0, now() - interval '100 days'
+		FROM generate_series(1, 1001)
+		UNION ALL SELECT 'retention-fixture', 'retention-fixture', 'SUCCESS', 0, now()`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO sys_operation_log (request_id, actor_id, operation_code, target_type, result, duration_ms, created_at)
+		VALUES ('retention-fixture', 1, 'retention-fixture', 'JOB', 'SUCCESS', 0, now() - interval '181 days'),
+		       ('retention-fixture', 1, 'retention-fixture', 'JOB', 'SUCCESS', 0, now() - interval '100 days')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE sys_job SET next_run_at = now() - interval '1 minute'").Error; err != nil {
+		t.Fatal(err)
+	}
+	type jobAttempt struct {
+		ran bool
+		err error
+	}
+	attempts := make(chan jobAttempt, 2)
+	for range 2 {
+		go func() {
+			ran, err := jobsStore.RunNext(t.Context())
+			attempts <- jobAttempt{ran: ran, err: err}
+		}()
+	}
+	for range 2 {
+		attempt := <-attempts
+		if attempt.err != nil || !attempt.ran {
+			t.Fatalf("expected each concurrent worker to claim a different job: %+v", attempt)
+		}
+	}
+	if ran, err := jobsStore.RunNext(t.Context()); err != nil || ran {
+		t.Fatalf("expected completed schedules to advance: %t, %v", ran, err)
+	}
+	for table, want := range map[string]int64{"sys_login_log": 2, "sys_operation_log": 1} {
+		var count int64
+		if err := db.Table(table).Where("request_id = ?", "retention-fixture").Count(&count).Error; err != nil || count != want {
+			t.Fatalf("%s retained %d records, expected %d: %v", table, count, want, err)
+		}
+	}
+	cleanupResponse := request(http.MethodGet, monitorAPI, nil, operator, http.StatusOK)
+	if err := json.Unmarshal(cleanupResponse.Body.Bytes(), &monitorResult); err != nil {
+		t.Fatal(err)
+	}
+	cleanup := monitorResult.Data.AuditCleanup
+	if len(cleanup) != 2 || cleanup[0].LastStatus == nil || *cleanup[0].LastStatus != monitor.JobSucceeded ||
+		cleanup[0].LastRunAt == nil || cleanup[0].LastDeleted != 1000 || cleanup[1].LastDeleted != 1 {
+		t.Fatalf("unexpected cleanup results: %s", cleanupResponse.Body)
+	}
+	runAPI, runsAPI := jobPath+"/run", jobPath+"/runs"
+	request(http.MethodPost, runAPI, nil, operator, http.StatusForbidden)
+	request(http.MethodGet, runsAPI, nil, operator, http.StatusForbidden)
+	grantCreator(system.JobExecute)
+	grantCreator(system.JobRunList)
+
+	var nextBefore, nextAfter time.Time
+	if err := db.Raw("SELECT next_run_at FROM sys_job WHERE id = ?", loginJob.ID).Scan(&nextBefore).Error; err != nil {
+		t.Fatal(err)
+	}
+	dbLock := db.Begin()
+	if dbLock.Error != nil {
+		t.Fatal(dbLock.Error)
+	}
+	defer dbLock.Rollback()
+	if err := dbLock.Exec("SELECT id FROM sys_job WHERE id = ? FOR UPDATE", loginJob.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	busyRun := request(http.MethodPost, runAPI, nil, operator, http.StatusConflict)
+	if !strings.Contains(busyRun.Body.String(), "JOB_BUSY") {
+		t.Fatalf("expected job lock conflict: %s", busyRun.Body)
+	}
+	if err := dbLock.Rollback().Error; err != nil {
+		t.Fatal(err)
+	}
+	manual := request(http.MethodPost, runAPI, nil, operator, http.StatusCreated)
+	var manuallyRun struct{ Data system.JobRun }
+	if err := json.Unmarshal(manual.Body.Bytes(), &manuallyRun); err != nil ||
+		manuallyRun.Data.ID < 1 || manuallyRun.Data.Source != system.JobManual ||
+		manuallyRun.Data.Status != monitor.JobSucceeded || manuallyRun.Data.DeletedRows != 1 ||
+		manuallyRun.Data.ActorUsername == nil || *manuallyRun.Data.ActorUsername != "operator" ||
+		manuallyRun.Data.RequestID == nil || *manuallyRun.Data.RequestID != manual.Header().Get("X-Request-ID") {
+		t.Fatalf("unexpected manual execution: %s", manual.Body)
+	}
+	if err := db.Raw("SELECT next_run_at FROM sys_job WHERE id = ?", loginJob.ID).Scan(&nextAfter).Error; err != nil || !nextAfter.Equal(nextBefore) {
+		t.Fatalf("manual trigger changed the scheduled time: %v -> %v, %v", nextBefore, nextAfter, err)
+	}
+	runs := request(http.MethodGet, runsAPI+"?page_size=1", nil, operator, http.StatusOK)
+	var runHistory struct {
+		Data  []system.JobRun
+		Total int
+	}
+	if err := json.Unmarshal(runs.Body.Bytes(), &runHistory); err != nil || runHistory.Total != 2 ||
+		len(runHistory.Data) != 1 || runHistory.Data[0].ID != manuallyRun.Data.ID {
+		t.Fatalf("expected newest execution on first page: %s", runs.Body)
+	}
+	runs = request(http.MethodGet, runsAPI+"?source=SCHEDULED&status=SUCCEEDED", nil, operator, http.StatusOK)
+	if err := json.Unmarshal(runs.Body.Bytes(), &runHistory); err != nil || runHistory.Total != 1 ||
+		len(runHistory.Data) != 1 || runHistory.Data[0].Source != system.JobScheduled ||
+		runHistory.Data[0].ActorID != nil || runHistory.Data[0].DeletedRows != 1000 {
+		t.Fatalf("unexpected scheduled execution history: %s", runs.Body)
+	}
+	request(http.MethodGet, runsAPI+"?source=other", nil, operator, http.StatusBadRequest)
+	// A failed cleanup must roll back its deletes and still record the outcome.
+	if err := db.Exec(`CREATE FUNCTION fail_test_login_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'cleanup test failure'; END; $$`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`CREATE TRIGGER fail_test_login_cleanup BEFORE DELETE ON sys_login_log
+		FOR EACH STATEMENT EXECUTE FUNCTION fail_test_login_cleanup()`).Error; err != nil {
+		t.Fatal(err)
+	}
+	failedRun := request(http.MethodPost, runAPI, nil, operator, http.StatusCreated)
+	if err := db.Exec("DROP TRIGGER fail_test_login_cleanup ON sys_login_log").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("DROP FUNCTION fail_test_login_cleanup()").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(failedRun.Body.Bytes(), &manuallyRun); err != nil ||
+		manuallyRun.Data.Status != monitor.JobFailed || manuallyRun.Data.DeletedRows != 0 ||
+		manuallyRun.Data.ResultCode == nil || *manuallyRun.Data.ResultCode != "CLEANUP_FAILED" ||
+		strings.Contains(failedRun.Body.String(), "cleanup test failure") {
+		t.Fatalf("expected redacted execution failure: %s", failedRun.Body)
+	}
+	runs = request(http.MethodGet, runsAPI+"?source=MANUAL&status=FAILED", nil, operator, http.StatusOK)
+	if err := json.Unmarshal(runs.Body.Bytes(), &runHistory); err != nil || runHistory.Total != 1 ||
+		len(runHistory.Data) != 1 || runHistory.Data[0].ID != manuallyRun.Data.ID {
+		t.Fatalf("expected a durable failure record: %s", runs.Body)
 	}
 	for _, target := range []string{"//example.com", "javascript:alert(1)", "https://user:secret@example.com", "https://"} {
 		request(http.MethodPost, menusAPI, map[string]any{"kind": "PAGE", "title": "非法地址", "open_mode": "IFRAME", "target_url": target}, token, http.StatusBadRequest)
@@ -841,8 +1227,33 @@ func TestAuthenticationFlow(t *testing.T) {
 	if slices.ContainsFunc(readMenus(operator).Menus, frameVisible) {
 		t.Fatal("ungranted embedded page was visible")
 	}
+	scopedRoleResponse := request(http.MethodPost, "/api/v1/roles",
+		map[string]string{"code": "FRAME_SCOPE", "name": "外部入口授权"}, token, http.StatusCreated)
+	var scopedRole struct{ Data system.Role }
+	if err := json.Unmarshal(scopedRoleResponse.Body.Bytes(), &scopedRole); err != nil || scopedRole.Data.ID < 1 {
+		t.Fatalf("unexpected scoped role: %s", scopedRoleResponse.Body)
+	}
+	scopedRoleID := strconv.FormatInt(scopedRole.Data.ID, 10)
+	scopedRolePath := "/api/v1/roles/" + scopedRoleID
+	saveMenus(scopedRolePath+"/menus", 1, []string{idString(frame)}, token, http.StatusOK)
+	scopedUserResponse := request(http.MethodPost, "/api/v1/users",
+		map[string]string{"username": "frame-user", "display_name": "外部入口用户"}, token, http.StatusCreated)
+	var scopedUser struct{ Data system.User }
+	if err := json.Unmarshal(scopedUserResponse.Body.Bytes(), &scopedUser); err != nil || scopedUser.Data.ID < 1 {
+		t.Fatalf("unexpected scoped user: %s", scopedUserResponse.Body)
+	}
+	scopedUserPath := fmt.Sprintf("/api/v1/users/%d", scopedUser.Data.ID)
+	saveRoles(scopedUserPath+"/roles", 1, []string{scopedRoleID}, token, http.StatusOK)
+	savePassword(scopedUserPath, 2, operator, http.StatusForbidden)
+	request(http.MethodPatch, scopedRolePath, map[string]any{"version": 2, "status": "DISABLED"}, token, http.StatusOK)
+	savePassword(scopedUserPath, 2, operator, http.StatusForbidden)
+	enableScopedRole := map[string]any{"version": 3, "status": "ENABLED"}
+	request(http.MethodPatch, scopedRolePath, enableScopedRole, operator, http.StatusForbidden)
+
 	saveMenus(menusPath, 6, []string{idString(frame)}, operator, http.StatusForbidden)
 	saveMenus(menusPath, 6, []string{idString(frame)}, token, http.StatusOK)
+	request(http.MethodPatch, scopedRolePath, enableScopedRole, operator, http.StatusOK)
+	savePassword(scopedUserPath, 2, operator, http.StatusOK)
 	if !slices.ContainsFunc(readMenus(operator).Menus, func(menu auth.Menu) bool {
 		return frameVisible(menu) && menu.OpenMode == "IFRAME" && menu.TargetURL != nil && *menu.TargetURL == *frame.TargetURL
 	}) {
@@ -880,22 +1291,356 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatal("resetting the icon did not restore the default")
 	}
 	request(http.MethodPatch, menuPath(catalog), map[string]any{"version": 3, "icon_color": "#16A34A"}, token, http.StatusBadRequest)
-	// Both accounts remain protected even when a second enabled administrator exists.
-	saveRoles(rolesPath, afterCascade+4, []string{strconv.FormatInt(superRoleID, 10)}, token, http.StatusOK)
-	if promoted := readMenus(operator); !promoted.IsSuperAdmin {
-		t.Fatal("promoted user did not receive the built-in administrator permissions")
+	bulkMenus := make([]string, 0, 1600)
+	if err := db.Raw(`INSERT INTO sys_menu (kind, title)
+		SELECT 'CATALOG', '批量授权 ' || n FROM generate_series(1, 1600) n RETURNING id::text`).Scan(&bulkMenus).Error; err != nil {
+		t.Fatal(err)
 	}
-	assertAdminRolesProtected(saveRoles(adminRolesPath, 1, []string{}, operator, http.StatusForbidden))
-	assertAdminRolesProtected(saveRoles(rolesPath, afterCascade+5, []string{}, token, http.StatusForbidden))
-	if !readMenus(token).IsSuperAdmin || !readMenus(operator).IsSuperAdmin {
-		t.Fatal("role updates changed protected administrator membership")
+	saveMenus(scopedRolePath+"/menus", 4, bulkMenus, token, http.StatusOK)
+	var bulkCount int64
+	if err := db.Table("sys_role_menu").Where("role_id = ?", scopedRole.Data.ID).Count(&bulkCount).Error; err != nil || bulkCount != int64(len(bulkMenus)) {
+		t.Fatalf("bulk assignment count = %d, want %d: %v", bulkCount, len(bulkMenus), err)
+	}
+	oversized := request(http.MethodPut, scopedRolePath+"/menus",
+		map[string]any{"version": 5, "menu_ids": []string{strings.Repeat("1", maxAssignmentBody)}}, token, http.StatusRequestEntityTooLarge)
+	if !strings.Contains(oversized.Body.String(), "REQUEST_TOO_LARGE") {
+		t.Fatalf("unexpected oversized response: %s", oversized.Body)
+	}
+	tooMany := make([]string, maxAssignmentIDs+1)
+	for n := range tooMany {
+		tooMany[n] = strconv.Itoa(n + 1)
+	}
+	countExceeded := saveRoles(scopedUserPath+"/roles", 3, tooMany, token, http.StatusBadRequest)
+	if !strings.Contains(countExceeded.Body.String(), "TOO_MANY_ASSIGNMENTS") {
+		t.Fatalf("unexpected assignment limit response: %s", countExceeded.Body)
+	}
+
+	const parameterAPI = "/api/v1/parameters"
+	const menuAPI = "/api/v1/me/menus"
+	checkUISettings := func(want system.UISettings) {
+		t.Helper()
+		response := request(http.MethodGet, menuAPI, nil, operator, http.StatusOK)
+		var payload struct {
+			Data struct {
+				UISettings system.UISettings `json:"ui_settings"`
+			}
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil || payload.Data.UISettings != want {
+			t.Fatalf("menu UI settings = %+v, want %+v: %v", payload.Data.UISettings, want, err)
+		}
+	}
+	request(http.MethodGet, menuAPI, nil, "", http.StatusUnauthorized)
+	checkUISettings(system.UISettings{AppName: "Zelior", DefaultPageSize: 10})
+	for _, setting := range []struct{ key, invalid, value string }{
+		{system.UIAppNameKey, "\n", "研发管理平台"},
+		{system.UIDefaultPageSizeKey, "15", "30"},
+	} {
+		var row system.Parameter
+		if err := db.Table("sys_parameter").Where("key = ?", setting.key).Take(&row).Error; err != nil || !row.Required {
+			t.Fatalf("required seed %s missing: %v", setting.key, err)
+		}
+		path := fmt.Sprintf("%s/%d", parameterAPI, row.ID)
+		request(http.MethodPatch, path, map[string]any{"version": 1, "value": setting.value}, operator, http.StatusForbidden)
+		request(http.MethodPatch, path, map[string]any{"version": 1, "value": setting.invalid}, token, http.StatusBadRequest)
+		request(http.MethodDelete, path+"?version=1", nil, token, http.StatusConflict)
+		request(http.MethodPatch, path, map[string]any{"version": 1, "value": setting.value}, token, http.StatusOK)
+	}
+	checkUISettings(system.UISettings{AppName: "研发管理平台", DefaultPageSize: 30})
+	request(http.MethodGet, parameterAPI, nil, "", http.StatusUnauthorized)
+	request(http.MethodGet, parameterAPI, nil, operator, http.StatusForbidden)
+	request(http.MethodGet, parameterAPI+"?value_type=UNKNOWN", nil, token, http.StatusBadRequest)
+	for _, input := range []map[string]string{
+		{"key": "Bad.Key", "value_type": "STRING", "value": ""},
+		{"key": "app.invalid", "value_type": "INTEGER", "value": "9223372036854775808"},
+		{"key": "app.invalid", "value_type": "BOOLEAN", "value": "yes"},
+		{"key": "app.invalid", "value_type": "JSON", "value": "{broken}"},
+	} {
+		request(http.MethodPost, parameterAPI, input, token, http.StatusBadRequest)
+	}
+	createParameter := map[string]string{"key": "app.page_size", "value_type": "INTEGER", "value": "20", "description": "分页大小"}
+	request(http.MethodPost, parameterAPI, createParameter, operator, http.StatusForbidden)
+	createdParameter := request(http.MethodPost, parameterAPI, createParameter, token, http.StatusCreated)
+	var parameter struct{ Data system.Parameter }
+	if err := json.Unmarshal(createdParameter.Body.Bytes(), &parameter); err != nil || parameter.Data.ID < 1 ||
+		parameter.Data.Version != 1 || parameter.Data.Value != "20" || parameter.Data.ValueType != "INTEGER" {
+		t.Fatalf("unexpected created parameter: %s", createdParameter.Body)
+	}
+	request(http.MethodPost, parameterAPI, createParameter, token, http.StatusConflict)
+	request(http.MethodPost, parameterAPI, map[string]string{"key": "app.empty", "value_type": "STRING", "value": ""}, token, http.StatusCreated)
+	grantCreator(system.ParameterList)
+	if !slices.ContainsFunc(readMenus(operator).Menus, func(row auth.Menu) bool {
+		return row.PermissionCode != nil && *row.PermissionCode == system.ParameterList && row.RoutePath != nil && *row.RoutePath == "/parameters"
+	}) {
+		t.Fatal("granted parameters page was missing")
+	}
+	parameterList := request(http.MethodGet, parameterAPI+"?keyword=app.page_size&value_type=INTEGER&page_size=1", nil, operator, http.StatusOK)
+	if !strings.Contains(parameterList.Body.String(), `"total":1`) {
+		t.Fatalf("expected filtered parameter: %s", parameterList.Body)
+	}
+	parameterPath := fmt.Sprintf("%s/%d", parameterAPI, parameter.Data.ID)
+	request(http.MethodGet, parameterPath, nil, operator, http.StatusForbidden)
+	updateParameter := map[string]any{"version": 1, "value": "30"}
+	request(http.MethodPatch, parameterPath, updateParameter, operator, http.StatusForbidden)
+	request(http.MethodDelete, parameterPath+"?version=1", nil, operator, http.StatusForbidden)
+	grantCreator(system.ParameterRead, system.ParameterUpdate)
+	request(http.MethodGet, parameterPath, nil, operator, http.StatusOK)
+	paramCacheKey := rediskey.CacheParameter(prefix, "app.page_size")
+	if raw := client.Get(t.Context(), paramCacheKey).Val(); !strings.Contains(raw, `"value":"20"`) {
+		t.Fatal("parameter creation did not fill Redis")
+	}
+	businessCache.Invalidate(t.Context(), paramCacheKey)
+	if err := parameterStore.Warm(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if raw := client.Get(t.Context(), paramCacheKey).Val(); !strings.Contains(raw, `"value":"20"`) {
+		t.Fatalf("parameter warmup did not cache the stored value")
+	}
+	request(http.MethodPatch, parameterPath, map[string]any{"version": 1, "value": nil}, operator, http.StatusBadRequest)
+	request(http.MethodPatch, parameterPath, map[string]any{"version": 1, "value_type": "JSON"}, operator, http.StatusBadRequest)
+	request(http.MethodPatch, parameterPath, updateParameter, operator, http.StatusOK)
+	request(http.MethodPatch, parameterPath, updateParameter, operator, http.StatusConflict)
+	if raw := client.Get(t.Context(), paramCacheKey).Val(); !strings.Contains(raw, `"value":"30"`) {
+		t.Fatal("parameter update did not refresh Redis")
+	}
+	if value, kind, err := parameterStore.Value(t.Context(), "app.page_size"); err != nil || value != "30" || kind != "INTEGER" {
+		t.Fatalf("runtime did not read the current parameter, value=%q type=%q: %v", value, kind, err)
+	}
+	request(http.MethodDelete, parameterPath+"?version=1", nil, token, http.StatusConflict)
+	if err := db.Exec("UPDATE sys_parameter SET required = true WHERE id = ?", parameter.Data.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	requiredParameter := request(http.MethodDelete, parameterPath+"?version=2", nil, token, http.StatusConflict)
+	if !strings.Contains(requiredParameter.Body.String(), "PARAMETER_REQUIRED") {
+		t.Fatalf("expected required parameter protection: %s", requiredParameter.Body)
+	}
+	if err := db.Exec("UPDATE sys_parameter SET required = false WHERE id = ?", parameter.Data.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodDelete, parameterPath+"?version=2", nil, token, http.StatusNoContent)
+	if err := client.Get(t.Context(), paramCacheKey).Err(); !errors.Is(err, redis.Nil) {
+		t.Fatalf("parameter deletion left a Redis value: %v", err)
+	}
+	request(http.MethodGet, parameterPath, nil, token, http.StatusNotFound)
+	if _, _, err := parameterStore.Value(t.Context(), "app.page_size"); !errors.Is(err, system.ErrParameterNotFound) {
+		t.Fatalf("deleted parameter was still available: %v", err)
+	}
+	var parameterAudits int64
+	if err := db.Table("sys_operation_log").Where("target_type = 'PARAMETER' AND target_id = ? AND result = 'SUCCESS'", parameter.Data.ID).
+		Count(&parameterAudits).Error; err != nil || parameterAudits != 3 {
+		t.Fatalf("want three parameter mutation audits, got %d: %v", parameterAudits, err)
+	}
+
+	const dictTypes = "/api/v1/dict-types"
+	const dictRead = "/api/v1/dicts/order_status"
+	dictInput := map[string]string{"code": "order_status", "name": "订单状态"}
+	request(http.MethodPost, dictTypes, dictInput, operator, http.StatusForbidden)
+	request(http.MethodGet, dictRead, nil, "", http.StatusUnauthorized)
+	request(http.MethodGet, dictRead, nil, operator, http.StatusNotFound)
+	typeResponse := request(http.MethodPost, dictTypes, dictInput, token, http.StatusCreated)
+	var dictType struct{ Data system.DictionaryType }
+	if err := json.Unmarshal(typeResponse.Body.Bytes(), &dictType); err != nil || dictType.Data.ID < 1 || dictType.Data.Version != 1 {
+		t.Fatalf("unexpected dictionary type: %s", typeResponse.Body)
+	}
+	request(http.MethodPost, dictTypes, dictInput, token, http.StatusConflict)
+	request(http.MethodGet, dictTypes+"?keyword=order", nil, token, http.StatusOK)
+	typePath := fmt.Sprintf("%s/%d", dictTypes, dictType.Data.ID)
+	itemsPath := typePath + "/items"
+	request(http.MethodGet, typePath, nil, token, http.StatusOK)
+	doneItem := request(http.MethodPost, itemsPath, map[string]any{"value": "done", "label": "完成", "sort_order": 20}, token, http.StatusCreated)
+	itemResponse := request(http.MethodPost, itemsPath, map[string]any{"value": "open", "label": "待处理", "sort_order": 10}, token, http.StatusCreated)
+	hiddenItem := request(http.MethodPost, itemsPath, map[string]any{"value": "hidden", "label": "停用", "status": "DISABLED"}, token, http.StatusCreated)
+	request(http.MethodGet, itemsPath+"?status=ENABLED", nil, token, http.StatusOK)
+	grantCreator(system.DictionaryList)
+	request(http.MethodGet, typePath, nil, operator, http.StatusForbidden)
+	filteredItems := request(http.MethodGet, itemsPath+"?keyword=not-found&status=ENABLED&page_size=20", nil, operator, http.StatusOK)
+	var itemList dictionaryItemsPage
+	if err := json.Unmarshal(filteredItems.Body.Bytes(), &itemList); err != nil ||
+		itemList.Dictionary.ID != dictType.Data.ID || itemList.Dictionary.Name != dictType.Data.Name ||
+		itemList.Data == nil || len(itemList.Data) != 0 || itemList.Total != 0 || itemList.PageSize != 20 {
+		t.Fatalf("list-only viewer should see the dictionary name even on an empty filtered page: %s", filteredItems.Body)
+	}
+	dictCacheKey := rediskey.CacheDictionary(prefix, "order_status")
+	if raw := client.Get(t.Context(), dictCacheKey).Val(); !strings.Contains(raw, `"value":"open"`) || strings.Contains(raw, `"value":"hidden"`) {
+		t.Fatal("dictionary write did not fill Redis with enabled items")
+	}
+	businessCache.Invalidate(t.Context(), dictCacheKey)
+	if err := dictionaryStore.Warm(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if cached := client.Get(t.Context(), dictCacheKey).Val(); !strings.Contains(cached, `"value":"open"`) {
+		t.Fatal("dictionary warmup did not cache enabled items")
+	}
+	if ttl := client.TTL(t.Context(), dictCacheKey).Val(); ttl != -1 {
+		t.Fatalf("warm dictionary expiration = %v, want no expiration", ttl)
+	}
+	readOptions := func(want []system.DictionaryOption) {
+		t.Helper()
+		response := request(http.MethodGet, dictRead, nil, operator, http.StatusOK)
+		var payload struct{ Data []system.DictionaryOption }
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil || !slices.Equal(payload.Data, want) {
+			t.Fatalf("unexpected dictionary options: %s", response.Body)
+		}
+	}
+	readOptions([]system.DictionaryOption{{Value: "open", Label: "待处理"}, {Value: "done", Label: "完成"}})
+	var dictItem struct{ Data system.DictionaryItem }
+	if err := json.Unmarshal(itemResponse.Body.Bytes(), &dictItem); err != nil || dictItem.Data.ID < 1 {
+		t.Fatalf("unexpected dictionary item: %s", itemResponse.Body)
+	}
+	itemPath := fmt.Sprintf("%s/%d", itemsPath, dictItem.Data.ID)
+	request(http.MethodGet, itemPath, nil, token, http.StatusOK)
+	itemUpdate := map[string]any{"version": 1, "label": "处理中"}
+	request(http.MethodPatch, itemPath, itemUpdate, token, http.StatusOK)
+	request(http.MethodPatch, itemPath, itemUpdate, token, http.StatusConflict)
+	if raw := client.Get(t.Context(), dictCacheKey).Val(); !strings.Contains(raw, `"label":"处理中"`) {
+		t.Fatal("dictionary update did not refresh Redis")
+	}
+	readOptions([]system.DictionaryOption{{Value: "open", Label: "处理中"}, {Value: "done", Label: "完成"}})
+	admin, _, err := service.Authenticate(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offline := redis.NewClient(&redis.Options{Addr: redisAddr})
+	_ = offline.Close()
+	offlineCache := cache.New(offline, nil, prefix, cache.PersistentTTL)
+	offlineParameters, offlineDictionaries := parameterStore, dictionaryStore
+	offlineParameters.Cache, offlineDictionaries.Cache = offlineCache, offlineCache
+	var pageSize system.Parameter
+	if err := db.Table("sys_parameter").Where("key = ?", system.UIDefaultPageSizeKey).Take(&pageSize).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, value := range []string{"40", "50"} {
+		if _, err := offlineParameters.Update(t.Context(), admin, rand.Text(), pageSize.ID, system.ParameterPatch{
+			Version: pageSize.Version + int64(i), Value: &value,
+		}); err != nil {
+			t.Fatalf("parameter update during cache outage: %v", err)
+		}
+	}
+	status := "DISABLED"
+	if _, err := offlineDictionaries.UpdateType(t.Context(), admin, rand.Text(), dictType.Data.ID, system.DictionaryPatch{
+		Version: 1, Status: &status,
+	}); err != nil {
+		t.Fatalf("dictionary disable during cache outage: %v", err)
+	}
+	pageSizeCacheKey := rediskey.CacheParameter(prefix, system.UIDefaultPageSizeKey)
+	if raw := client.Get(t.Context(), pageSizeCacheKey).Val(); !strings.Contains(raw, `"value":"30"`) {
+		t.Fatal("expected the old value until the cache can be synchronized")
+	}
+	var queued int64
+	if err := db.Table("sys_business_cache_pending").Where("key IN ?", []string{system.UIDefaultPageSizeKey, "order_status"}).
+		Count(&queued).Error; err != nil || queued != 2 {
+		t.Fatalf("want two pending changes after outage, got %d: %v", queued, err)
+	}
+	syncCtx, stopSync := context.WithTimeout(t.Context(), 12*time.Second)
+	defer stopSync()
+	syncDone := make(chan struct{})
+	go func() {
+		defer close(syncDone)
+		system.CacheSync{Parameters: parameterStore, Dictionaries: dictionaryStore}.Run(syncCtx, slog.New(slog.NewTextHandler(io.Discard, nil)),
+			func(context.Context) error { return nil }, nil)
+	}()
+	for syncCtx.Err() == nil {
+		if err := db.Table("sys_business_cache_pending").Count(&queued).Error; err != nil {
+			t.Fatal(err)
+		}
+		if queued == 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	stopSync()
+	<-syncDone
+	if queued != 0 {
+		t.Fatal("cache synchronization did not clear pending changes after recovery")
+	}
+	if raw := client.Get(t.Context(), pageSizeCacheKey).Val(); !strings.Contains(raw, `"value":"50"`) {
+		t.Fatal("cache synchronization did not publish the latest parameter")
+	}
+	if ttl := client.TTL(t.Context(), pageSizeCacheKey).Val(); ttl != -1 {
+		t.Fatalf("updated parameter expiration = %v, want no expiration", ttl)
+	}
+	if err := client.Get(t.Context(), dictCacheKey).Err(); !errors.Is(err, redis.Nil) {
+		t.Fatalf("disabled dictionary left a Redis value: %v", err)
+	}
+	request(http.MethodGet, dictRead, nil, operator, http.StatusNotFound)
+	request(http.MethodDelete, typePath+"?version=2", nil, token, http.StatusConflict)
+	request(http.MethodDelete, itemPath+"?version=2", nil, token, http.StatusNoContent)
+	request(http.MethodPatch, typePath, map[string]any{"version": 2, "status": "ENABLED"}, token, http.StatusOK)
+	readOptions([]system.DictionaryOption{{Value: "done", Label: "完成"}})
+	var targets []dictionaryBatchDeleteItem
+	for _, created := range []*httptest.ResponseRecorder{doneItem, hiddenItem} {
+		var row struct{ Data system.DictionaryItem }
+		if err := json.Unmarshal(created.Body.Bytes(), &row); err != nil || row.Data.ID < 1 {
+			t.Fatal("invalid batch deletion test item")
+		}
+		targets = append(targets, dictionaryBatchDeleteItem{ID: strconv.FormatInt(row.Data.ID, 10), Version: row.Data.Version})
+	}
+	batchPath := itemsPath + "/batch-delete"
+	batch := dictionaryBatchDeleteRequest{Items: targets}
+	request(http.MethodPost, batchPath, batch, operator, http.StatusForbidden)
+	request(http.MethodPost, batchPath, dictionaryBatchDeleteRequest{Items: []dictionaryBatchDeleteItem{targets[0], targets[0]}}, token, http.StatusBadRequest)
+	stale := targets[1]
+	stale.Version++
+	request(http.MethodPost, batchPath, dictionaryBatchDeleteRequest{Items: []dictionaryBatchDeleteItem{targets[0], stale}}, token, http.StatusConflict)
+	readOptions([]system.DictionaryOption{{Value: "done", Label: "完成"}})
+	deletedBatch := request(http.MethodPost, batchPath, batch, token, http.StatusNoContent)
+	readOptions(nil)
+	if cached := client.Get(t.Context(), dictCacheKey).Val(); cached != "[]" {
+		t.Fatalf("cached dictionary options after batch delete = %q", cached)
+	}
+	var batchAudits int64
+	if err := db.Table("sys_operation_log").Where("request_id = ? AND target_type = 'DICT_TYPE' AND target_id = ? AND result = 'SUCCESS'",
+		deletedBatch.Header().Get("X-Request-ID"), dictType.Data.ID).Count(&batchAudits).Error; err != nil || batchAudits != 1 {
+		t.Fatalf("expected one batch deletion audit, got %d: %v", batchAudits, err)
+	}
+
+	profileInput := map[string]string{"display_name": "  值班操作员  "}
+	request(http.MethodPatch, "/api/v1/me", profileInput, "", http.StatusUnauthorized)
+	request(http.MethodPatch, "/api/v1/me", map[string]string{"display_name": "  "}, operator, http.StatusBadRequest)
+	request(http.MethodPatch, "/api/v1/me", map[string]string{"display_name": "测试", "username": "renamed"}, operator, http.StatusBadRequest)
+	request(http.MethodPatch, "/api/v1/me", map[string]any{"display_name": "测试", "profile_links": []string{"javascript:alert(1)"}}, operator, http.StatusBadRequest)
+	profileUpdate := request(http.MethodPatch, "/api/v1/me", map[string]any{
+		"display_name":  profileInput["display_name"],
+		"bio":           "  值班及交接  ",
+		"profile_links": []string{"https://example.com/notes"},
+	}, operator, http.StatusOK)
+	profileGet := request(http.MethodGet, "/api/v1/me", nil, operator, http.StatusOK)
+	for _, result := range []*httptest.ResponseRecorder{profileUpdate, profileGet} {
+		var profile struct{ Data auth.Account }
+		if err := json.Unmarshal(result.Body.Bytes(), &profile); err != nil ||
+			profile.Data.Username != "operator" || profile.Data.DisplayName != "值班操作员" ||
+			profile.Data.Bio != "值班及交接" || !slices.Equal(profile.Data.ProfileLinks, []string{"https://example.com/notes"}) {
+			t.Fatalf("unexpected self-service profile: %s", result.Body)
+		}
+	}
+	var profileAudits int64
+	if err := db.Table("sys_operation_log").Where("request_id = ? AND operation_code = ? AND actor_id = target_id AND result = 'SUCCESS'",
+		profileUpdate.Header().Get("X-Request-ID"), system.ProfileUpdate).Count(&profileAudits).Error; err != nil || profileAudits != 1 {
+		t.Fatalf("expected one self-service profile audit, got %d: %v", profileAudits, err)
+	}
+	if unchanged := request(http.MethodPatch, "/api/v1/me", profileInput, operator, http.StatusOK); !bytes.Equal(unchanged.Body.Bytes(), profileGet.Body.Bytes()) {
+		t.Fatalf("name-only updates must preserve existing profile fields: %s", unchanged.Body)
+	}
+
+	available := request(http.MethodGet, rolesPath, nil, token, http.StatusOK)
+	if strings.Contains(available.Body.String(), "SUPER_ADMIN") {
+		t.Fatal("reserved role appeared in the setup administrator's assignment list")
+	}
+	rejected := saveRoles(rolesPath, afterCascade+5, []string{strconv.FormatInt(superRoleID, 10), creatorID}, token, http.StatusForbidden)
+	if !strings.Contains(rejected.Body.String(), "ADMIN_ROLE_RESERVED") {
+		t.Fatalf("expected reserved role error: %s", rejected.Body)
+	}
+	if !readMenus(token).IsSuperAdmin || readMenus(operator).IsSuperAdmin {
+		t.Fatal("the setup account must remain the only super administrator")
+	}
+	if err := db.Exec(`INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)`, operatorID, superRoleID).Error; err == nil {
+		t.Fatal("the database accepted a second super administrator")
 	}
 	wrong := map[string]string{"username": username, "password": oldPassword}
 	wrongResponse := request(http.MethodPost, "/api/v1/auth/login", wrong, "", http.StatusUnauthorized)
 	throttled := request(http.MethodPost, "/api/v1/auth/login", wrong, "", http.StatusTooManyRequests)
 	unknown := request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "absent-account", "password": oldPassword}, "", http.StatusUnauthorized)
-	request(http.MethodPost, "/api/v1/users", map[string]string{"username": "disabled-account", "display_name": "停用账号", "password": oldPassword, "status": "DISABLED"}, token, http.StatusCreated)
-	disabled := request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "disabled-account", "password": oldPassword}, "", http.StatusUnauthorized)
+	request(http.MethodPost, "/api/v1/users", map[string]string{"username": "disabled-account", "display_name": "停用账号", "status": "DISABLED"}, token, http.StatusCreated)
+	disabled := request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "disabled-account", "password": resetPassword}, "", http.StatusUnauthorized)
 	for _, item := range []struct {
 		response                 *httptest.ResponseRecorder
 		username, result, reason string

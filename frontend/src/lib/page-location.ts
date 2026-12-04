@@ -16,6 +16,10 @@ export function usePageLocation() {
   )
 }
 
+export function usePageSearch() {
+  return useSyncExternalStore(subscribe, () => window.location.search)
+}
+
 export function navigateToPage(href: string, replace = false) {
   const { pathname, search, hash } = window.location
   if (href === pathname + search + hash) return
