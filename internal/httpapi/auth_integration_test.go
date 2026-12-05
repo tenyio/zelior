@@ -54,63 +54,17 @@ func TestAuthenticationFlow(t *testing.T) {
 	if err := migrations.CheckApplied(t.Context(), sqlDB, provider); !errors.Is(err, migrations.ErrPending) {
 		t.Fatalf("empty database should have pending migrations: %v", err)
 	}
-	if _, err := provider.UpTo(t.Context(), 2); err != nil {
-		t.Fatal(err)
+	applied, err := provider.Up(t.Context())
+	if err != nil || len(applied) != 1 {
+		t.Fatalf("expected a single release baseline, applied=%d: %v", len(applied), err)
 	}
-	legacyPassword := rand.Text()[:10]
-	fixture := []string{
-		`INSERT INTO sys_org (code, name) VALUES ('legacy', '原部门')`,
-		`INSERT INTO sys_user (org_id, username, display_name, password_hash)
-		 SELECT id, 'operator', '操作员', ? FROM sys_org WHERE code = 'legacy'`,
-		`INSERT INTO sys_role (code, name, scope_type) VALUES
-		 ('reader', '查询角色', 'ORG'), ('creator', '新增角色', 'CUSTOM')`,
-		`INSERT INTO sys_role_org (role_id, org_id) SELECT r.id, o.id FROM sys_role r CROSS JOIN sys_org o WHERE r.code = 'creator'`,
-		`INSERT INTO sys_user_role (user_id, role_id)
-		 SELECT u.id, r.id FROM sys_user u CROSS JOIN sys_role r WHERE u.username = 'operator' AND r.code IN ('reader', 'creator')`,
-		`INSERT INTO sys_menu (kind, title, permission_code) VALUES
-		 ('BUTTON', '用户列表', 'system:user:list'), ('BUTTON', '旧部门入口', 'system:org:list')`,
-		`INSERT INTO sys_role_menu (role_id, menu_id)
-		 SELECT r.id, m.id FROM sys_role r CROSS JOIN sys_menu m WHERE r.code = 'reader'`,
-		`INSERT INTO sys_operation_log (request_id, actor_id, org_id, operation_code, target_type, target_id, result, duration_ms)
-		 SELECT 'legacy-audit', id, org_id, 'system:org:list', 'DEPARTMENT', org_id, 'SUCCESS', 0 FROM sys_user WHERE username = 'operator'`,
-	}
-	for index, query := range fixture {
-		var args []any
-		if index == 1 {
-			args = append(args, auth.HashPassword(legacyPassword))
-		}
-		if err := db.Exec(query, args...).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := provider.UpTo(t.Context(), 15); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrations.CheckApplied(t.Context(), sqlDB, provider); !errors.Is(err, migrations.ErrPending) {
-		t.Fatalf("database without icon color migration should have pending migrations: %v", err)
-	}
-	if _, err := provider.UpTo(t.Context(), 26); err != nil {
-		t.Fatal(err)
-	}
-	legacySharedHash := auth.HashPassword(rand.Text())
-	if err := db.Exec(`INSERT INTO sys_user (username, display_name, password_hash) VALUES
-		('legacy-shared-one', '旧账号一', ?), ('legacy-shared-two', '旧账号二', ?)`, legacySharedHash, legacySharedHash).Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.Up(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	var pendingLegacy int64
-	if err := db.Table("sys_user").Where("username IN ? AND activation_code_hash = '' AND password_hash = ? AND session_version = 2",
-		[]string{"legacy-shared-one", "legacy-shared-two"}, auth.PendingPasswordHash(legacySharedHash)).Count(&pendingLegacy).Error; err != nil || pendingLegacy != 2 {
-		t.Fatalf("expected migration to revoke shared legacy credentials: matched=%d err=%v", pendingLegacy, err)
-	}
-	if err := db.Exec(`DELETE FROM sys_user WHERE username IN ('legacy-shared-one', 'legacy-shared-two')`).Error; err != nil {
-		t.Fatal(err)
+	applied, err = provider.Up(t.Context())
+	if err != nil || len(applied) != 0 {
+		t.Fatalf("repeated migration should be a no-op, applied=%d: %v", len(applied), err)
 	}
 	var oldPolicyTableExists bool
 	if err := sqlDB.QueryRowContext(t.Context(), `SELECT to_regclass('auth_policy_revision') IS NOT NULL`).Scan(&oldPolicyTableExists); err != nil || oldPolicyTableExists {
-		t.Fatalf("expected retired policy table to be removed: exists=%t, err=%v", oldPolicyTableExists, err)
+		t.Fatalf("expected no retired policy table: exists=%t, err=%v", oldPolicyTableExists, err)
 	}
 	client := redis.NewClient(&redis.Options{Addr: redisAddr, Password: os.Getenv("ZELIOR_TEST_REDIS_PASSWORD")})
 	t.Cleanup(func() { _ = client.Close() })
@@ -285,15 +239,26 @@ func TestAuthenticationFlow(t *testing.T) {
 	token = login(newPassword)
 	request(http.MethodGet, "/api/v1/me", nil, token, http.StatusOK)
 	request(http.MethodGet, "/api/v1/orgs", nil, token, http.StatusNotFound)
-	var archived int64
-	if err := db.Table("sys_operation_log").Where("request_id = ?", "legacy-audit").Count(&archived).Error; err != nil || archived != 1 {
-		t.Fatalf("expected migrated audit row, count %d: %v", archived, err)
+	operatorPassword := rand.Text()[:10]
+	if err := db.Exec(`INSERT INTO sys_user (username, display_name, password_hash)
+		 VALUES ('operator', '操作员', ?)`, auth.HashPassword(operatorPassword)).Error; err != nil {
+		t.Fatal(err)
 	}
-	var retired int64
-	if err := db.Table("sys_menu").Where("title = ? AND status = 'DISABLED' AND permission_code IS NULL", "旧部门入口").Count(&retired).Error; err != nil || retired != 1 {
-		t.Fatalf("expected retired department menu, count %d: %v", retired, err)
+	fixtures := []string{
+		`INSERT INTO sys_role (code, name) VALUES ('reader', '查询角色'), ('creator', '新增角色')`,
+		`INSERT INTO sys_user_role (user_id, role_id)
+		 SELECT u.id, r.id FROM sys_user u CROSS JOIN sys_role r
+		 WHERE u.username = 'operator' AND r.code IN ('reader', 'creator')`,
+		`INSERT INTO sys_role_menu (role_id, menu_id)
+		 SELECT r.id, m.id FROM sys_role r CROSS JOIN sys_menu m
+		 WHERE r.code = 'reader' AND m.permission_code = 'system:user:list'`,
 	}
-	response = request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "operator", "password": legacyPassword}, "", http.StatusOK)
+	for _, query := range fixtures {
+		if err := db.Exec(query).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	response = request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "operator", "password": operatorPassword}, "", http.StatusOK)
 	var credentials struct{ Data auth.LoginResult }
 	if err := json.Unmarshal(response.Body.Bytes(), &credentials); err != nil {
 		t.Fatal(err)
@@ -361,7 +326,7 @@ func TestAuthenticationFlow(t *testing.T) {
 			return menu.Kind == "PAGE" && menu.ParentID != nil && *menu.ParentID == catalogID &&
 				menu.PermissionCode != nil && *menu.PermissionCode == system.UserList
 		}) || !slices.Equal(access.Permissions, []string{system.UserList}) {
-		t.Fatalf("legacy list grant should expose the migrated page and its catalog: %+v", access)
+		t.Fatalf("list grant should expose the seeded page and its catalog: %+v", access)
 	}
 	request(http.MethodGet, "/api/v1/users", nil, "", http.StatusUnauthorized)
 	list := request(http.MethodGet, "/api/v1/users?username=ADMIN&status=ENABLED", nil, operator, http.StatusOK)
@@ -369,8 +334,8 @@ func TestAuthenticationFlow(t *testing.T) {
 		Data  []system.User
 		Total int
 	}
-	if err := json.Unmarshal(list.Body.Bytes(), &page); err != nil || page.Total != 1 || len(page.Data) != 1 || page.Data[0].Username != username || !page.Data[0].IsSuperAdmin {
-		t.Fatalf("unexpected migrated RBAC list: %s", list.Body)
+	if err := json.Unmarshal(list.Body.Bytes(), &page); err != nil || page.Total != 1 || len(page.Data) != 1 || page.Data[0].Username != username || page.Data[0].ID != 1 || !page.Data[0].IsSuperAdmin {
+		t.Fatalf("unexpected seeded RBAC list: %s", list.Body)
 	}
 	detailPath := fmt.Sprintf("/api/v1/users/%d", page.Data[0].ID)
 	request(http.MethodGet, detailPath, nil, operator, http.StatusForbidden)
@@ -1459,6 +1424,14 @@ func TestAuthenticationFlow(t *testing.T) {
 		itemList.Data == nil || len(itemList.Data) != 0 || itemList.Total != 0 || itemList.PageSize != 20 {
 		t.Fatalf("list-only viewer should see the dictionary name even on an empty filtered page: %s", filteredItems.Body)
 	}
+	hierarchy := request(http.MethodGet, itemsPath+"?view=tree&page_size=1", nil, operator, http.StatusOK)
+	var treeItems dictionaryItemsPage
+	if err := json.Unmarshal(hierarchy.Body.Bytes(), &treeItems); err != nil ||
+		treeItems.Dictionary.ID != dictType.Data.ID || treeItems.Total != 3 || treeItems.Page != 1 ||
+		treeItems.PageSize != 3 || len(treeItems.Data) != 3 || treeItems.Data[0].Value != "hidden" ||
+		treeItems.Data[0].Status != "DISABLED" {
+		t.Fatalf("hierarchy should return all items in the same dictionary, including disabled items: %s", hierarchy.Body)
+	}
 	dictCacheKey := rediskey.CacheDictionary(prefix, "order_status")
 	if raw := client.Get(t.Context(), dictCacheKey).Val(); !strings.Contains(raw, `"value":"open"`) || strings.Contains(raw, `"value":"hidden"`) {
 		t.Fatal("dictionary write did not fill Redis with enabled items")
@@ -1607,7 +1580,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	for _, result := range []*httptest.ResponseRecorder{profileUpdate, profileGet} {
 		var profile struct{ Data auth.Account }
 		if err := json.Unmarshal(result.Body.Bytes(), &profile); err != nil ||
-			profile.Data.Username != "operator" || profile.Data.DisplayName != "值班操作员" ||
+			profile.Data.Version < 1 || profile.Data.Username != "operator" || profile.Data.DisplayName != "值班操作员" ||
 			profile.Data.Bio != "值班及交接" || !slices.Equal(profile.Data.ProfileLinks, []string{"https://example.com/notes"}) {
 			t.Fatalf("unexpected self-service profile: %s", result.Body)
 		}
@@ -1620,12 +1593,128 @@ func TestAuthenticationFlow(t *testing.T) {
 	if unchanged := request(http.MethodPatch, "/api/v1/me", profileInput, operator, http.StatusOK); !bytes.Equal(unchanged.Body.Bytes(), profileGet.Body.Bytes()) {
 		t.Fatalf("name-only updates must preserve existing profile fields: %s", unchanged.Body)
 	}
+	for _, invalid := range []map[string]string{
+		{"email": "Test <person@example.com>"},
+		{"birthday": "2001-02-29"},
+		{"birthday": "9999-01-01"},
+		{"phone_number": "123-abcd"},
+	} {
+		request(http.MethodPatch, "/api/v1/me", invalid, operator, http.StatusBadRequest)
+	}
+	for code, want := range map[string]system.DictionaryOption{
+		system.ProfileEmailDomainDictionary: {Value: "qq.com", Label: "@qq.com"},
+		system.ProfileLocationDictionary:    {Value: "32/3205/320583", Label: "昆山市"},
+	} {
+		response := request(http.MethodGet, "/api/v1/dicts/"+code, nil, operator, http.StatusOK)
+		var options struct{ Data []system.DictionaryOption }
+		if err := json.Unmarshal(response.Body.Bytes(), &options); err != nil || !slices.Contains(options.Data, want) {
+			t.Fatalf("expected initialized choices for %s: %s", code, response.Body)
+		}
+	}
+	if err := client.Get(t.Context(), rediskey.CacheDictionary(prefix, system.ProfileLocationDictionary)).Err(); err != nil {
+		t.Fatalf("the seeded location tree must fit in the existing dictionary cache: %v", err)
+	}
+	invalidEmail := request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "operator@example.com"}, operator, http.StatusBadRequest)
+	var rejectedProfileAudits int64
+	if err := db.Table("sys_operation_log").Where(`request_id = ? AND operation_code = ? AND actor_id = ?
+		AND target_type = 'USER' AND target_id = ? AND result = 'FAILURE' AND error_code = 'PROFILE_EMAIL_DOMAIN_INVALID'`,
+		invalidEmail.Header().Get("X-Request-ID"), system.ProfileUpdate, operatorID, operatorID).
+		Count(&rejectedProfileAudits).Error; err != nil || rejectedProfileAudits != 1 {
+		t.Fatalf("expected one failed profile audit targeting the operator, got %d: %v", rejectedProfileAudits, err)
+	}
+	for _, incomplete := range []string{"unknown-location", "31", "32/3205", "32/3205/110101"} {
+		request(http.MethodPatch, "/api/v1/me", map[string]string{"location": incomplete}, operator, http.StatusBadRequest)
+	}
+	if err := db.Exec(`UPDATE sys_user SET location = '31' WHERE id = ?`, operatorID).Error; err != nil {
+		t.Fatal(err)
+	}
+	legacy := request(http.MethodPatch, "/api/v1/me", profileInput, operator, http.StatusOK)
+	if !strings.Contains(legacy.Body.String(), `"location":"31"`) {
+		t.Fatal("changing unrelated fields must retain the previous province-level selection")
+	}
+	const legacyLocation = "jiangsu/3205/320583"
+	if err := db.Exec(`INSERT INTO sys_dict_item (type_id, value, label)
+		SELECT d.id, path.value, path.value FROM sys_dict_type d
+		CROSS JOIN (VALUES ('jiangsu'), ('jiangsu/3205'), (?)) AS path(value)
+		WHERE d.code = ?`, legacyLocation, system.ProfileLocationDictionary).Error; err != nil {
+		t.Fatal(err)
+	}
+	rejection := request(http.MethodPatch, "/api/v1/me", map[string]string{"location": legacyLocation}, operator, http.StatusBadRequest)
+	if !strings.Contains(rejection.Body.String(), "PROFILE_LOCATION_INVALID") {
+		t.Fatalf("expected an enabled location with a nonnumeric province to be rejected: %s", rejection.Body)
+	}
+	if err := db.Exec(`UPDATE sys_user SET location = ? WHERE id = ?`, legacyLocation, operatorID).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, kept := range []*httptest.ResponseRecorder{
+		request(http.MethodGet, "/api/v1/me", nil, operator, http.StatusOK),
+		request(http.MethodPatch, "/api/v1/me", map[string]string{"location": legacyLocation}, operator, http.StatusOK),
+	} {
+		if !strings.Contains(kept.Body.String(), `"location":"`+legacyLocation+`"`) {
+			t.Fatalf("expected an existing location to remain readable and unchanged: %s", kept.Body)
+		}
+	}
+	firstUpdate := request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "  operator@QQ.COM  ", "location": "32/3205/320583"}, operator, http.StatusOK)
+	secondUpdate := request(http.MethodPatch, "/api/v1/me", map[string]string{
+		"birthday": "2000-02-29", "phone_number": "+86 138-0000-0000",
+	}, operator, http.StatusOK)
+	var first, second struct{ Data auth.Account }
+	if err := json.Unmarshal(firstUpdate.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(secondUpdate.Body.Bytes(), &second); err != nil ||
+		second.Data.Version != first.Data.Version+1 || second.Data.Email != first.Data.Email ||
+		second.Data.Location != first.Data.Location || second.Data.PhoneNumber != "+86 138-0000-0000" {
+		t.Fatalf("newer profile response must include both saves: %s: %v", secondUpdate.Body, err)
+	}
+	var contact struct{ Data auth.Account }
+	contactGet := request(http.MethodGet, "/api/v1/me", nil, operator, http.StatusOK)
+	if err := json.Unmarshal(contactGet.Body.Bytes(), &contact); err != nil || contact.Data.Email != "operator@qq.com" ||
+		contact.Data.Location != "32/3205/320583" || contact.Data.Birthday != "2000-02-29" ||
+		contact.Data.PhoneNumber != "+86 138-0000-0000" || contact.Data.DisplayName != "值班操作员" ||
+		contact.Data.Version != second.Data.Version {
+		t.Fatalf("contact updates must persist without changing unrelated fields: %s", contactGet.Body)
+	}
+	otherProfile := request(http.MethodGet, "/api/v1/me", nil, token, http.StatusOK)
+	adminView := request(http.MethodGet, "/api/v1/users/"+strconv.FormatInt(operatorID, 10), nil, token, http.StatusOK)
+	for _, response := range []*httptest.ResponseRecorder{otherProfile, adminView} {
+		if strings.Contains(response.Body.String(), "operator@qq.com") || strings.Contains(response.Body.String(), "2000-02-29") ||
+			strings.Contains(response.Body.String(), "+86 138-0000-0000") || strings.Contains(response.Body.String(), "32/3205/320583") {
+			t.Fatal("account contact details leaked outside the owner's profile")
+		}
+	}
+	if err := db.Exec(`UPDATE sys_dict_item i SET status = 'DISABLED'
+		FROM sys_dict_type d WHERE d.id = i.type_id AND ((d.code = ? AND i.value = 'qq.com') OR
+		(d.code = ? AND i.value = '11'))`, system.ProfileEmailDomainDictionary, system.ProfileLocationDictionary).Error; err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "new@qq.com"}, operator, http.StatusBadRequest)
+	request(http.MethodPatch, "/api/v1/me", map[string]string{"location": "11/1101/110101"}, operator, http.StatusBadRequest)
+	preserved := request(http.MethodPatch, "/api/v1/me", profileInput, operator, http.StatusOK)
+	if !bytes.Equal(preserved.Body.Bytes(), contactGet.Body.Bytes()) {
+		t.Fatal("saving unrelated fields must preserve an existing address with a disabled domain")
+	}
+	cleared := request(http.MethodPatch, "/api/v1/me", map[string]string{
+		"email": "", "birthday": "", "phone_number": "", "location": "",
+	}, operator, http.StatusOK)
+	var clearedProfile struct{ Data auth.Account }
+	if err := json.Unmarshal(cleared.Body.Bytes(), &clearedProfile); err != nil ||
+		clearedProfile.Data.Version != contact.Data.Version+1 || clearedProfile.Data.ID != contact.Data.ID ||
+		clearedProfile.Data.Username != contact.Data.Username || clearedProfile.Data.DisplayName != contact.Data.DisplayName ||
+		clearedProfile.Data.Bio != contact.Data.Bio || !slices.Equal(clearedProfile.Data.ProfileLinks, contact.Data.ProfileLinks) ||
+		clearedProfile.Data.Email != "" || clearedProfile.Data.Birthday != "" || clearedProfile.Data.PhoneNumber != "" || clearedProfile.Data.Location != "" {
+		t.Fatalf("clearing optional contact information must preserve unrelated fields: %s", cleared.Body)
+	}
 
 	available := request(http.MethodGet, rolesPath, nil, token, http.StatusOK)
 	if strings.Contains(available.Body.String(), "SUPER_ADMIN") {
 		t.Fatal("reserved role appeared in the setup administrator's assignment list")
 	}
-	rejected := saveRoles(rolesPath, afterCascade+5, []string{strconv.FormatInt(superRoleID, 10), creatorID}, token, http.StatusForbidden)
+	var assignment struct{ Data system.UserRoleSelection }
+	if err := json.Unmarshal(available.Body.Bytes(), &assignment); err != nil {
+		t.Fatal(err)
+	}
+	rejected := saveRoles(rolesPath, int(assignment.Data.Version), []string{strconv.FormatInt(superRoleID, 10), creatorID}, token, http.StatusForbidden)
 	if !strings.Contains(rejected.Body.String(), "ADMIN_ROLE_RESERVED") {
 		t.Fatalf("expected reserved role error: %s", rejected.Body)
 	}

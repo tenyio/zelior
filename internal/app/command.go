@@ -16,8 +16,9 @@ import (
 func Execute(args []string, version string) int {
 	console := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	migrate := len(args) == 1 && args[0] == "migrate"
-	if len(args) != 0 && !migrate {
-		console.Error("zelior stopped", "error", "usage: zelior [migrate]")
+	serve := len(args) == 1 && args[0] == "serve"
+	if len(args) != 0 && !migrate && !serve {
+		console.Error("zelior stopped", "error", "usage: zelior [migrate|serve]")
 		return 1
 	}
 	cfg, err := config.Load(migrate)
@@ -39,9 +40,10 @@ func Execute(args []string, version string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if migrate {
+	if migrate || serve {
 		err = runMigrations(ctx, log, cfg)
-	} else {
+	}
+	if err == nil && !migrate {
 		err = runServer(ctx, log, cfg, version)
 	}
 	if err != nil {

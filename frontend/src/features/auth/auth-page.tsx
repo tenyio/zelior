@@ -1,6 +1,6 @@
 import type { FormEvent } from "react"
-import { Network } from "lucide-react"
 
+import { BrandIcon } from "@/components/shared/brand-icon"
 import { Button } from "@/components/ui/button"
 import { AuthField } from "./auth-field"
 
@@ -32,11 +32,11 @@ export function AuthPage({
         className="w-full max-w-md rounded-2xl border bg-card p-7 shadow-sm sm:p-9"
       >
         <div className="mb-5 flex items-center gap-2 text-sm font-semibold">
-          <Network className="size-5" aria-hidden="true" />
+          <BrandIcon />
           Zelior
         </div>
         <h1 id="title" className="mb-5 text-2xl font-semibold">
-          {setup ? "初始化系统" : activate ? "激活账号" : "管理后台"}
+          {setup ? "初始化系统" : activate ? "激活账号" : "开放平台"}
         </h1>
         {notice && (
           <p role="status" className="mb-4 text-sm text-muted-foreground">

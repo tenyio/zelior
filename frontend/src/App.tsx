@@ -262,7 +262,7 @@ export function App() {
             token={screen.token}
             onProfileChanged={(account) => {
               setScreen((current) =>
-                current.kind === "account" && current.token === screen.token
+                current.kind === "account" && current.token === screen.token && account.version >= current.account.version
                   ? { ...current, account }
                   : current
               )

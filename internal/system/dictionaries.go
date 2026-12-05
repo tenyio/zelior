@@ -145,6 +145,7 @@ type DictionaryQuery struct {
 	Page, Size int
 	Keyword    string
 	Status     string
+	Hierarchy  bool
 }
 
 func (d Dictionaries) Types(ctx context.Context, actor auth.Account, filters DictionaryQuery) ([]DictionaryType, int64, error) {
@@ -168,7 +169,13 @@ func (d Dictionaries) Items(ctx context.Context, actor auth.Account, parentID in
 		if err := dictionaryRow(tx.Table("sys_dict_type").Where("id = ?", parentID), &page.Dictionary); err != nil {
 			return err
 		}
-		return dictionaryPage(tx.Table("sys_dict_item").Where("type_id = ?", parentID), filters, "value", "label", "sort_order, id", &page.Rows, &page.Total)
+		items := tx.Table("sys_dict_item").Where("type_id = ?", parentID)
+		if filters.Hierarchy {
+			err := items.Order("sort_order, id").Find(&page.Rows).Error
+			page.Total = int64(len(page.Rows))
+			return err
+		}
+		return dictionaryPage(items, filters, "value", "label", "sort_order, id", &page.Rows, &page.Total)
 	})
 	return page, err
 }

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/mail"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -53,10 +55,56 @@ type changePasswordRequest struct {
 }
 
 type profileRequest struct {
-	DisplayName string          `json:"display_name" binding:"required,max=100"`
+	DisplayName *string         `json:"display_name" binding:"omitempty,max=100"`
 	Bio         *string         `json:"bio" binding:"omitempty,max=500"`
 	Links       *[]string       `json:"profile_links" binding:"omitempty,max=5"`
+	Email       *string         `json:"email" binding:"omitempty,max=254"`
+	Birthday    *string         `json:"birthday" binding:"omitempty,max=10" format:"date"`
+	PhoneNumber *string         `json:"phone_number" binding:"omitempty,max=32"`
+	Location    *string         `json:"location" binding:"omitempty,max=100"`
 	Username    json.RawMessage `json:"username" swaggerignore:"true"`
+}
+
+var phoneNumberPattern = regexp.MustCompile(`^\+?[0-9][0-9 ()-]*[0-9]$`)
+
+func (p profileRequest) validateContactDetails() string {
+	if p.Email != nil {
+		value := strings.TrimSpace(*p.Email)
+		if value != "" {
+			address, err := mail.ParseAddress(value)
+			if len(value) > 254 || err != nil || address.Address != value {
+				return "请输入有效的邮箱地址"
+			}
+		}
+		*p.Email = value
+	}
+	if p.Birthday != nil {
+		value := strings.TrimSpace(*p.Birthday)
+		if value != "" {
+			date, err := time.Parse(time.DateOnly, value)
+			today := time.Now().UTC().Add(8 * time.Hour).Format(time.DateOnly)
+			if err != nil || date.Year() < 1 || value > today {
+				return "生日须为有效日期，且不能晚于今天"
+			}
+		}
+		*p.Birthday = value
+	}
+	if p.PhoneNumber != nil {
+		value := strings.TrimSpace(*p.PhoneNumber)
+		if value != "" {
+			digits := 0
+			for _, character := range value {
+				if character >= '0' && character <= '9' {
+					digits++
+				}
+			}
+			if !phoneNumberPattern.MatchString(value) || digits < 7 || digits > 15 {
+				return "请输入有效的手机号，可包含国际区号"
+			}
+		}
+		*p.PhoneNumber = value
+	}
+	return ""
 }
 
 func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginLimiter, parameters system.Parameters, users system.Users, origin string) {
@@ -246,10 +294,33 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		if !bindJSON(c, origin, &input) {
 			return
 		}
-		name := strings.TrimSpace(input.DisplayName)
-		if len(input.Username) > 0 || name == "" || !validLogFilter(name, 100) {
-			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "请填写 1 到 100 个字符的显示名称，登录账号不可修改")
+		if len(input.Username) > 0 {
+			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "登录账号不可修改")
 			return
+		}
+		if input.DisplayName == nil && input.Bio == nil && input.Links == nil &&
+			input.Email == nil && input.Birthday == nil && input.PhoneNumber == nil && input.Location == nil {
+			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "请选择要更新的资料字段")
+			return
+		}
+		if input.DisplayName != nil {
+			name := strings.TrimSpace(*input.DisplayName)
+			if name == "" || !validLogFilter(name, 100) {
+				writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "请填写 1 到 100 个字符的显示名称")
+				return
+			}
+			input.DisplayName = &name
+		}
+		if message := input.validateContactDetails(); message != "" {
+			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", message)
+			return
+		}
+		if input.Location != nil {
+			*input.Location = strings.TrimSpace(*input.Location)
+			if !validLogFilter(*input.Location, 100) {
+				writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "所在地不符合要求")
+				return
+			}
 		}
 		if input.Bio != nil {
 			*input.Bio = strings.TrimSpace(*input.Bio)
@@ -269,11 +340,18 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 				(*input.Links)[i] = link
 			}
 		}
-		changes := system.ProfileChanges{DisplayName: name, Bio: input.Bio, Links: input.Links}
+		changes := system.ProfileChanges{
+			DisplayName: input.DisplayName, Bio: input.Bio, Links: input.Links,
+			Email: input.Email, Birthday: input.Birthday, PhoneNumber: input.PhoneNumber, Location: input.Location,
+		}
 		profile, err := users.UpdateOwnProfile(c.Request.Context(), user, c.Writer.Header().Get("X-Request-ID"), changes)
 		switch {
 		case errors.Is(err, auth.ErrSession):
 			unauthorized(c)
+		case errors.Is(err, system.ErrProfileEmailDomain):
+			writeError(c, http.StatusBadRequest, "PROFILE_EMAIL_DOMAIN_INVALID", "请选择数据字典中已启用的邮箱后缀")
+		case errors.Is(err, system.ErrProfileLocation):
+			writeError(c, http.StatusBadRequest, "PROFILE_LOCATION_INVALID", "请选择已启用的区县或县级市")
 		case err != nil:
 			unavailable(c)
 		default:

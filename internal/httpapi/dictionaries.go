@@ -225,6 +225,7 @@ func RegisterDictionaries(router *gin.Engine, service *auth.Service, store syste
 	// @Param page_size query integer false "每页记录数" default(20) minimum(1) maximum(100)
 	// @Param keyword query string false "搜索关键词"
 	// @Param status query string false "状态" Enums(ENABLED,DISABLED)
+	// @Param view query string false "tree 返回完整明细供层级视图使用，此模式由客户端筛选和分页" Enums(tree)
 	// @Success 200 {object} dictionaryItemsPage "操作成功"
 	// @Failure 400 {object} apiErrorResponse "参数无效"
 	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
@@ -241,8 +242,19 @@ func RegisterDictionaries(router *gin.Engine, service *auth.Service, store syste
 		if !ok {
 			return
 		}
+		switch c.Query("view") {
+		case "":
+		case "tree":
+			query.Hierarchy = true
+		default:
+			invalidDictionary(c)
+			return
+		}
 		page, err := store.Items(c.Request.Context(), actor, parent, query)
 		if dictionaryError(c, err) {
+			if query.Hierarchy {
+				query.Page, query.Size = 1, max(1, len(page.Rows))
+			}
 			c.JSON(http.StatusOK, dictionaryItemsPage{
 				Dictionary: page.Dictionary, Data: page.Rows, Total: page.Total, Page: query.Page, PageSize: query.Size,
 			})

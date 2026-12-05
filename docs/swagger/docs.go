@@ -686,6 +686,15 @@ const docTemplate = `{
                         "description": "状态",
                         "name": "status",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "tree"
+                        ],
+                        "type": "string",
+                        "description": "tree 返回完整明细供层级视图使用，此模式由客户端筛选和分页",
+                        "name": "view",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4713,12 +4722,25 @@ const docTemplate = `{
                 "bio": {
                     "type": "string"
                 },
+                "birthday": {
+                    "type": "string",
+                    "format": "date"
+                },
                 "display_name": {
+                    "type": "string"
+                },
+                "email": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string",
                     "example": "0"
+                },
+                "location": {
+                    "type": "string"
+                },
+                "phone_number": {
+                    "type": "string"
                 },
                 "profile_links": {
                     "type": "array",
@@ -4728,6 +4750,9 @@ const docTemplate = `{
                 },
                 "username": {
                     "type": "string"
+                },
+                "version": {
+                    "type": "integer"
                 }
             }
         },
@@ -5193,17 +5218,31 @@ const docTemplate = `{
         },
         "httpapi.profileRequest": {
             "type": "object",
-            "required": [
-                "display_name"
-            ],
             "properties": {
                 "bio": {
                     "type": "string",
                     "maxLength": 500
                 },
+                "birthday": {
+                    "type": "string",
+                    "format": "date",
+                    "maxLength": 10
+                },
                 "display_name": {
                     "type": "string",
                     "maxLength": 100
+                },
+                "email": {
+                    "type": "string",
+                    "maxLength": 254
+                },
+                "location": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "phone_number": {
+                    "type": "string",
+                    "maxLength": 32
                 },
                 "profile_links": {
                     "type": "array",

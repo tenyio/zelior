@@ -1,5 +1,5 @@
-import { ArrowLeft, ChevronRight } from "lucide-react"
-import { useCallback, useEffect, useState, type FormEvent } from "react"
+import { ArrowLeft, ChevronDown, ChevronRight, List, ListTree } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 
 import { AdminList, ListSearch, StatusBadge } from "@/components/shared/admin-list"
@@ -19,8 +19,10 @@ import {
   type DictionaryType,
 } from "@/lib/api"
 import { pageSizeOptions, useListQuery } from "@/lib/list-query"
+import { buildItemTree, itemPath, parentLabels, visibleItems } from "./dictionary-tree"
 
 type Props = {
+  accountID: string
   token: string
   onExpired: (token: string) => void
   can: (permission: string) => boolean
@@ -49,6 +51,7 @@ const clearItemQuery = {
   [itemQueryKeys.status]: "",
   [itemQueryKeys.page]: "",
   [itemQueryKeys.pageSize]: "",
+  item_view: "",
 }
 
 function recordKey(row: DictionaryRecord) {
@@ -82,7 +85,7 @@ export function Dictionaries(props: Props) {
         </Button>
       )}
       <DictionaryTable
-        key={parentID ?? "types"}
+        key={`${props.accountID}:${parentID ?? "types"}`}
         {...props}
         parentID={parentID}
         initialParentName={parentName}
@@ -98,6 +101,7 @@ export function Dictionaries(props: Props) {
 }
 
 function DictionaryTable({
+  accountID,
   token,
   onExpired,
   can,
@@ -112,6 +116,18 @@ function DictionaryTable({
   onOpenItems: (row: DictionaryType) => void
 }) {
   const itemMode = parentID !== undefined
+  const viewStorageKey = `zelior.dictionary.view.${accountID}.${parentID}`
+  const [savedView, setSavedView] = useState(() => {
+    if (!itemMode) return "flat"
+    try {
+      return window.localStorage.getItem(viewStorageKey) === "tree" ? "tree" : "flat"
+    } catch {
+      return "flat"
+    }
+  })
+  const requestedView = params.get("item_view")
+  const treeMode = itemMode && (requestedView === "tree" || (requestedView !== "flat" && savedView === "tree"))
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const queryKeys = itemMode ? itemQueryKeys : typeQueryKeys
   const keyword = (params.get(queryKeys.keyword) ?? "").trim().slice(0, 100)
   const requestedStatus = params.get(queryKeys.status)
@@ -132,15 +148,11 @@ function DictionaryTable({
     ? requestedSize
     : defaultPageSize
   const [revision, setRevision] = useState(0)
-  const requestKey = JSON.stringify([
-    token,
-    parentID,
-    keyword,
-    status,
-    page,
-    pageSize,
-    revision,
-  ])
+  const requestPage = treeMode ? 1 : page
+  const requestQuery = new URLSearchParams(treeMode ? { view: "tree" } : {
+    keyword, status, page: String(page), page_size: String(pageSize),
+  }).toString()
+  const requestKey = JSON.stringify([token, parentID, requestQuery, revision])
   const [response, setResponse] = useState<{
     key: string
     result?: DictionaryPage
@@ -162,18 +174,12 @@ function DictionaryTable({
 
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({
-      keyword,
-      status,
-      page: String(page),
-      page_size: String(pageSize),
-    })
     api
-      .dictionaries(token, parentID, params, controller.signal)
+      .dictionaries(token, parentID, new URLSearchParams(requestQuery), controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return
         const lastPage = Math.max(1, Math.ceil(result.total / result.page_size))
-        if (page > lastPage) update({ [queryKeys.page]: String(lastPage) }, true)
+        if (requestPage > lastPage) update({ [queryKeys.page]: String(lastPage) }, true)
         else setResponse({ key: requestKey, result })
       })
       .catch((reason: unknown) => {
@@ -192,20 +198,29 @@ function DictionaryTable({
     return () => controller.abort()
   }, [
     entity,
-    keyword,
     onExpired,
-    page,
-    pageSize,
     parentID,
     queryKeys,
     requestKey,
-    status,
+    requestPage,
+    requestQuery,
     token,
     update,
   ])
 
   function refresh() {
     setRevision((value) => value + 1)
+  }
+
+  function switchView() {
+    const nextView = treeMode ? "flat" : "tree"
+    setSavedView(nextView)
+    try {
+      window.localStorage.setItem(viewStorageKey, nextView)
+    } catch {
+      // The URL still holds the active view when storage is unavailable.
+    }
+    update({ item_view: nextView, [queryKeys.page]: "" }, true)
   }
 
   function search(next: typeof emptyFilters) {
@@ -251,6 +266,20 @@ function DictionaryTable({
 
   const editing = action?.kind === "edit" ? action.row : undefined
   const current = response?.key === requestKey ? response : undefined
+  const treeRows = treeMode ? current?.result?.data : undefined
+  const tree = useMemo(() => buildItemTree(treeRows ?? []), [treeRows])
+  const hierarchyResult = useMemo(() => {
+    if (!treeRows) return undefined
+    const rows = visibleItems(tree, expanded, keyword, status)
+    const visiblePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
+    return {
+      data: rows.slice((visiblePage - 1) * pageSize, visiblePage * pageSize),
+      total: rows.length,
+      page: visiblePage,
+      page_size: pageSize,
+    }
+  }, [treeRows, tree, expanded, keyword, status, page, pageSize])
+  const filteringTree = treeMode && Boolean(keyword || status)
   const parentName = response?.result?.dictionary?.name ?? initialParentName
   const feedback = failure && (
     <div className="grid gap-2">
@@ -319,7 +348,7 @@ function DictionaryTable({
       }
       empty={`没有符合条件的${entity}。`}
       rowKey={(row) => row.id}
-      result={current?.result}
+      result={treeMode ? hierarchyResult : current?.result}
       loading={!current}
       error={current?.error}
       notice={notice}
@@ -328,6 +357,19 @@ function DictionaryTable({
         ? (rows) => setAction({ kind: "delete-selected", parentID, rows })
         : undefined}
       onRefresh={refresh}
+      headerActions={itemMode && (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="rounded-md px-3"
+          disabled={!!action}
+          onClick={switchView}
+        >
+          {treeMode ? <List aria-hidden="true" /> : <ListTree aria-hidden="true" />}
+          {treeMode ? "平铺展示" : "按层级展示"}
+        </Button>
+      )}
       onPageChange={(page) => update({ [queryKeys.page]: String(page) }, true)}
       onPageSizeChange={(size) => {
         update({ [queryKeys.pageSize]: String(size), [queryKeys.page]: "" }, true)
@@ -365,7 +407,34 @@ function DictionaryTable({
         {
           id: "key",
           title: itemMode ? "选项值" : "字典编码",
-          render: (row) => <span className="font-mono">{recordKey(row)}</span>,
+          render: (row) => {
+            if (!treeMode || !("value" in row)) return <span className="font-mono">{recordKey(row)}</span>
+            const open = expanded.has(row.value)
+            const hasChildren = tree.children.has(row.value)
+            return (
+              <div className="flex items-center gap-1" style={{ paddingInlineStart: 16 * Math.min(itemPath(row.value).length - 1, 5) }}>
+                {hasChildren && !filteringTree ? (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={`${open ? "折叠" : "展开"}${row.label}`}
+                    aria-expanded={open}
+                    disabled={!!action}
+                    onClick={() => setExpanded((previous) => {
+                      const next = new Set(previous)
+                      if (open) next.delete(row.value)
+                      else next.add(row.value)
+                      return next
+                    })}
+                  >
+                    {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                  </Button>
+                ) : <span className="size-6 shrink-0" aria-hidden="true" />}
+                <span className="font-mono">{row.value}</span>
+              </div>
+            )
+          },
         },
         {
           id: "name",
@@ -385,7 +454,12 @@ function DictionaryTable({
                 <ChevronRight aria-hidden="true" />
               </Button>
             ) : (
-              row.label
+              <div>
+                {row.label}
+                {filteringTree && tree.parents.has(row.value) && (
+                  <div className="text-xs text-muted-foreground">{parentLabels(tree, row.value)}</div>
+                )}
+              </div>
             ),
         },
         {
@@ -395,6 +469,11 @@ function DictionaryTable({
         },
         ...(itemMode
           ? [
+              {
+                id: "level",
+                title: "层级",
+                render: (row: DictionaryRecord) => "value" in row ? itemPath(row.value).length : null,
+              },
               {
                 id: "sort_order",
                 title: "排序",
@@ -510,9 +589,10 @@ function DictionaryTable({
                       ? undefined
                       : "[a-z][a-z0-9_\\-]*(\\.[a-z0-9_\\-]+)*"
                   }
-                  placeholder={itemMode ? undefined : "例如 order_status"}
+                  placeholder={itemMode ? "例如 32/3205/320583" : "例如 order_status"}
                   required
                 />
+                {itemMode && !editing && <span className="text-xs text-muted-foreground">用 / 分隔层级，上级选项需单独创建。</span>}
               </label>
               <label className="grid gap-1.5 text-sm">
                 {itemMode ? "显示名称" : "字典名称"}

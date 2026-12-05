@@ -11,6 +11,7 @@ url = ""
 
 [redis]
 address = "127.0.0.1:6379"
+db = 0
 prefix = "zelior"
 # Set password in configs/config.local.toml or through ZELIOR_REDIS_PASSWORD.
 password = ""

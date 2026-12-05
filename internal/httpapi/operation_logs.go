@@ -128,7 +128,10 @@ func protectWrite(service *auth.Service, operation, targetType string, handler f
 		}
 		var targetID *int64
 		target := c.Param("id")
-		if targetType == "DICT_ITEM" {
+		switch {
+		case operation == system.ProfileUpdate:
+			target = strconv.FormatInt(actor.ID, 10)
+		case targetType == "DICT_ITEM":
 			target = c.Param("itemID")
 		}
 		if id, err := strconv.ParseInt(target, 10, 64); err == nil && id > 0 {

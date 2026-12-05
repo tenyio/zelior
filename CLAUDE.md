@@ -53,7 +53,7 @@ The JWT is stored in the readable `Admin-Token` cookie and attached as a Bearer 
 
 ## Adding a protected resource
 
-1. Add a numbered migration for schema plus built-in menu/permission rows (follow `migrations/00017_parameters.sql` / `00018_dictionaries.sql`).
+1. Add a numbered migration for schema plus built-in menu/permission rows (see the seed statements in `migrations/00033_initial_release.sql`).
 2. Add permission-code constants, errors and service methods in `internal/system`, using the lock → `Authorize` → mutate → `auditWrite` pattern for writes and `readAuthorized` for reads.
 3. Add `RegisterX` in `internal/httpapi`, using `protect` or `protectWrite`, and mount it in `internal/httpapi/router.go`.
 4. Add client functions in `frontend/src/lib/api.ts`, feature components in `frontend/src/features/<feature>/`, a registry entry in `frontend/src/routes/admin-routes.ts`, and label mappings in `lib/operation-labels.ts` where relevant.

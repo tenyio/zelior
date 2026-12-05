@@ -37,6 +37,7 @@ func newRedisClient(cfg config.Config) *redis.Client {
 	return redis.NewClient(&redis.Options{
 		Addr:                  cfg.Redis.Address,
 		Password:              cfg.Redis.Password,
+		DB:                    cfg.Redis.DB,
 		ContextTimeoutEnabled: true,
 	})
 }

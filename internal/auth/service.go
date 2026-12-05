@@ -34,13 +34,21 @@ type Account struct {
 	ID                 int64    `json:"id,string"`
 	Username           string   `json:"username"`
 	DisplayName        string   `json:"display_name"`
+	Version            int64    `json:"version"`
 	Bio                string   `json:"bio,omitempty"`
 	ProfileLinks       []string `json:"profile_links,omitempty" gorm:"serializer:json;type:jsonb"`
+	Email              string   `json:"email,omitempty"`
+	Birthday           string   `json:"birthday,omitempty" format:"date"`
+	PhoneNumber        string   `json:"phone_number,omitempty"`
+	Location           string   `json:"location,omitempty"`
 	PasswordHash       string   `json:"-"`
 	Status             string   `json:"-"`
 	SessionVersion     int64    `json:"-"`
 	ActivationRequired bool     `json:"-"`
 }
+
+const AccountProfileColumns = `id, username, display_name, version, session_version, status, bio,
+	profile_links, email, COALESCE(to_char(birthday, 'YYYY-MM-DD'), '') AS birthday, phone_number, location`
 
 type SetupInput struct {
 	Username    string `json:"username" binding:"required,max=64"`
@@ -182,7 +190,7 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Account, string
 	}
 	var user Account
 	err = s.DB.WithContext(ctx).Table("sys_user").
-		Select("id", "username", "display_name", "session_version", "status", "bio", "profile_links", "activation_code_hash IS NOT NULL AS activation_required").
+		Select(AccountProfileColumns+", activation_code_hash IS NOT NULL AS activation_required").
 		Take(&user, stored.UserID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Account{}, "", ErrSession

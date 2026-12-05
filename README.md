@@ -1,0 +1,63 @@
+# Zelior 开放平台
+
+Zelior 是面向团队的开放平台管理端，提供用户、角色和菜单授权，以及参数、字典、审计日志、服务监控和定时任务。后端使用 Go、Gin、PostgreSQL 与 Redis，前端使用 React、Vite 和 shadcn/ui。
+
+## 本地开发
+
+安装 Go、Node.js 和 pnpm。版本参考 [Go 模块](go.mod) 和 [Dockerfile](deploy/Dockerfile)。准备专用于 Zelior 的 PostgreSQL 数据库和可用的 Redis，将连接信息和至少 32 字节的随机签名密钥填入 `configs/config.local.toml`。
+
+```toml
+active = "local"
+
+[database]
+url = "postgres://USER:PASSWORD@127.0.0.1:5432/zelior?sslmode=disable"
+
+[redis]
+address = "127.0.0.1:6379"
+password = ""
+db = 0
+
+[auth]
+jwt_secret = ""
+```
+
+`[redis].db` 默认是 `0`，也可用 `ZELIOR_REDIS_DB` 覆盖。`configs/config.local.toml` 由 Git 忽略。
+
+```sh
+go run ./cmd/zelior migrate
+go run -tags devdocs ./cmd/zelior
+```
+
+在另一个终端启动前端，再打开 [http://localhost:5173](http://localhost:5173) 完成首次管理员初始化。
+
+```sh
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend dev
+```
+
+## Docker 部署
+
+首版镜像 `zelior:1.0.0` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
+
+```sh
+sh deploy/scripts/build.sh
+sh deploy/scripts/up.sh
+```
+
+环境变量、离线加载和反代配置见 [部署说明](deploy/README.md)。首版使用新建的 Zelior 空库。
+
+## 验证
+
+```sh
+go build ./...
+go vet ./...
+go test ./...
+pnpm --dir frontend build
+pnpm --dir frontend lint
+```
+
+完整认证集成测试需要 `ZELIOR_TEST_DATABASE_URL` 和 `ZELIOR_TEST_REDIS_ADDR`，请指向隔离的空库和 Redis 测试实例。
+
+## 许可证
+
+Zelior 源代码以 [MIT 许可证](LICENSE) 发布。第三方组件和区划数据保留各自的许可与署名，详见 [第三方声明](THIRD_PARTY_NOTICES.md)。

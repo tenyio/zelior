@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { Network, type LucideIcon } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 
 import {
   SideNavigationItem,
@@ -17,6 +17,7 @@ import {
   NavigationSearch,
   ThemeSwitch,
 } from "./admin-tools"
+import { BrandIcon } from "@/components/shared/brand-icon"
 import { PageLink } from "@/components/shared/page-link"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -182,7 +183,12 @@ function AdminFrame({
           <SidebarHeader>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild size="lg" tooltip={appName}>
+                <SidebarMenuButton
+                  asChild
+                  size="lg"
+                  tooltip={appName}
+                  className="group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
+                >
                   <PageLink
                     href={workspace?.href}
                     aria-label={appName}
@@ -191,7 +197,7 @@ function AdminFrame({
                     <BrandIcon />
                     <span className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:sr-only">
                       <span className="truncate font-semibold">{appName}</span>
-                      <span className="truncate text-xs">管理后台</span>
+                      <span className="truncate text-xs">开放平台</span>
                     </span>
                   </PageLink>
                 </SidebarMenuButton>
@@ -346,12 +352,4 @@ function sidebarNavigationGroups(
     }
   }
   return groups
-}
-
-function BrandIcon() {
-  return (
-    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-      <Network className="size-4" aria-hidden="true" />
-    </span>
-  )
 }

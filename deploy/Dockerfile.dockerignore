@@ -12,3 +12,4 @@
 bin
 logs
 coverage.out
+deploy/artifacts

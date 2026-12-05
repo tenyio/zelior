@@ -106,6 +106,45 @@ jwt_secret = "abcdefghijklmnopqrstuvwxyz012345"
 	}
 }
 
+func TestLoadRedisDB(t *testing.T) {
+	dir := t.TempDir()
+	base := `
+[database]
+url = "postgres://fixture"
+[auth]
+jwt_secret = "abcdefghijklmnopqrstuvwxyz012345"
+`
+	for _, tt := range []struct {
+		name    string
+		setting string
+		env     string
+		want    int
+		invalid bool
+	}{
+		{name: "default"},
+		{name: "TOML", setting: "db = 3", want: 3},
+		{name: "env", setting: "db = 3", env: "5", want: 5},
+		{name: "explicit zero", setting: "db = 3", env: "0"},
+		{name: "negative TOML", setting: "db = -1", invalid: true},
+		{name: "negative env", env: "-1", invalid: true},
+		{name: "nonnumeric env", env: "other", invalid: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeConfig(t, dir, "redis.toml", base+"\n[redis]\n"+tt.setting+"\n")
+			cfg, err := load(dir, fromEnv(map[string]string{"ZELIOR_CONFIG": path, "ZELIOR_REDIS_DB": tt.env}), false)
+			if tt.invalid {
+				if err == nil || !strings.Contains(err.Error(), "redis.db (ZELIOR_REDIS_DB)") {
+					t.Fatalf("expected a Redis DB configuration error, got %v", err)
+				}
+				return
+			}
+			if err != nil || cfg.Redis.DB != tt.want {
+				t.Fatalf("got Redis DB %d, want %d: %v", cfg.Redis.DB, tt.want, err)
+			}
+		})
+	}
+}
+
 func TestLoadConfigurationErrorsDoNotIncludeValues(t *testing.T) {
 	dir := t.TempDir()
 	for _, tt := range []struct{ text, want string }{

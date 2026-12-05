@@ -6,8 +6,13 @@ export type Account = {
   id: string
   username: string
   display_name: string
+  version: number
   bio?: string
   profile_links?: string[]
+  email?: string
+  birthday?: string
+  phone_number?: string
+  location?: string
 }
 
 type MonitorProbe = { available: boolean; latency_ms: number }
@@ -665,7 +670,7 @@ export const api = {
   async account(token: string, signal?: AbortSignal) {
     return (await request<{ data: Account }>("/me", { token, signal })).data
   },
-  async updateProfile(token: string, body: Pick<Account, "display_name" | "bio" | "profile_links">) {
+  async updateProfile(token: string, body: Partial<Pick<Account, "display_name" | "bio" | "profile_links" | "email" | "birthday" | "phone_number" | "location">>) {
     return (await request<{ data: Account }>("/me", {
       method: "PATCH",
       token,

@@ -1,29 +1,13 @@
 name: zelior
 
 services:
-  migrate:
-    image: zelior:local
-    pull_policy: never
-    command: ["migrate"]
-    environment:
-      ZELIOR_DATABASE_URL: ${ZELIOR_DATABASE_URL:?Set ZELIOR_DATABASE_URL}
-      ZELIOR_LOG_RETENTION_DAYS: ${ZELIOR_LOG_RETENTION_DAYS:-7}
-    volumes:
-      - logs:/app/logs
-    networks: [data]
-
   zelior:
-    image: zelior:local
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
+    image: ${ZELIOR_IMAGE:-zelior:1.0.0}
     environment:
       ZELIOR_DATABASE_URL: ${ZELIOR_DATABASE_URL:?Set ZELIOR_DATABASE_URL}
       ZELIOR_JWT_SECRET: ${ZELIOR_JWT_SECRET:?Set ZELIOR_JWT_SECRET}
       ZELIOR_REDIS_ADDR: ${ZELIOR_REDIS_ADDR:?Set ZELIOR_REDIS_ADDR}
+      ZELIOR_REDIS_DB: ${ZELIOR_REDIS_DB:-0}
       ZELIOR_REDIS_PASSWORD: ${ZELIOR_REDIS_PASSWORD:-}
       ZELIOR_PUBLIC_ORIGIN: ${ZELIOR_PUBLIC_ORIGIN:?Set ZELIOR_PUBLIC_ORIGIN}
       ZELIOR_TRUSTED_PROXIES: ${ZELIOR_TRUSTED_PROXIES:-}
@@ -38,11 +22,6 @@ services:
     volumes:
       - logs:/app/logs
     networks: [data]
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health/ready"]
-      interval: 10s
-      timeout: 2s
-      retries: 5
     restart: unless-stopped
 
 volumes:

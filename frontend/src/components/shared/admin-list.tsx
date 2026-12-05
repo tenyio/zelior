@@ -283,6 +283,7 @@ export function AdminList<T>({
   description,
   selectable,
   createIcon,
+  headerActions,
   search,
   editor,
   notice,
@@ -304,6 +305,7 @@ export function AdminList<T>({
   description?: string
   selectable?: boolean
   createIcon?: ReactNode
+  headerActions?: ReactNode
   search?: ReactNode
   editor?: ReactNode
   notice?: string
@@ -378,7 +380,8 @@ export function AdminList<T>({
             <p className="text-muted-foreground">{description}</p>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {headerActions}
           <Button
             variant="outline"
             size="lg"

@@ -35,6 +35,7 @@ export function AdminProfileMenu({
   const sidebarSide = useContext(AdminAppearanceContext)?.sidebarSide
   const inSidebar = placement === "sidebar"
   const name = account.display_name || account.username
+  const subtitle = account.email || account.username
   const initials = Array.from(name.trim())
     .slice(0, 2)
     .join("")
@@ -75,8 +76,8 @@ export function AdminProfileMenu({
             {avatar}
             <div className="grid min-w-0 flex-1 gap-0.5 text-left leading-tight">
               <span className="truncate font-semibold">{name}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {account.username}
+              <span className="truncate text-xs text-muted-foreground" title={subtitle}>
+                {subtitle}
               </span>
             </div>
             <ChevronsUpDown
@@ -106,8 +107,8 @@ export function AdminProfileMenu({
           <span className="truncate text-sm font-semibold text-foreground">
             {name}
           </span>
-          <span className="truncate text-xs text-muted-foreground">
-            {account.username}
+          <span className="truncate text-xs text-muted-foreground" title={subtitle}>
+            {subtitle}
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />

@@ -29,6 +29,7 @@ type Config struct {
 		Address  string `toml:"address"`
 		Password string `toml:"password"`
 		Prefix   string `toml:"prefix"`
+		DB       int    `toml:"db"`
 	} `toml:"redis"`
 	Cache struct {
 		Prefix string `toml:"prefix"`
@@ -229,6 +230,7 @@ func (c *Config) loadServer(env lookupEnv) error {
 		{"rate_limit.user_route_limit", "ZELIOR_API_RATE_USER_ROUTE_LIMIT", &c.RateLimit.UserRouteLimit, 1, 0},
 		{"audit.login_retention_days", "ZELIOR_AUDIT_LOGIN_RETENTION_DAYS", &c.Audit.LoginRetentionDays, 0, 36500},
 		{"audit.operation_retention_days", "ZELIOR_AUDIT_OPERATION_RETENTION_DAYS", &c.Audit.OperationRetentionDays, 0, 36500},
+		{"redis.db", "ZELIOR_REDIS_DB", &c.Redis.DB, 0, 0},
 	} {
 		if raw, _ := env(setting.env); raw != "" {
 			value, err := strconv.Atoi(raw)
@@ -240,6 +242,9 @@ func (c *Config) loadServer(env lookupEnv) error {
 		if *setting.target < setting.min || (setting.max > 0 && *setting.target > setting.max) {
 			if setting.max > 0 {
 				return fmt.Errorf("%s (%s) must be between %d and %d days", setting.name, setting.env, setting.min, setting.max)
+			}
+			if setting.min == 0 {
+				return fmt.Errorf("%s (%s) must be a nonnegative integer", setting.name, setting.env)
 			}
 			return fmt.Errorf("%s (%s) must be a positive integer", setting.name, setting.env)
 		}

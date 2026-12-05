@@ -1,6 +1,6 @@
 # Zelior Docker 生产部署
 
-`compose.yaml` 构建一个 `zelior:local` 镜像。Compose 用同一个镜像执行一次 PostgreSQL 迁移，随后启动 Zelior 服务。Go 在 `8090` 提供首页、前端静态资源、同源 API 和健康探针。
+首版发布镜像为 `zelior:1.0.0`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
 
 ## 配置
 
@@ -8,10 +8,12 @@
 
 | 变量 | 用途 |
 | --- | --- |
+| `ZELIOR_IMAGE` | 可选，默认 `zelior:1.0.0` |
 | `ZELIOR_DATA_NETWORK` | PostgreSQL 和 Redis 所在的外部 Docker 网络 |
 | `ZELIOR_DATABASE_URL` | PostgreSQL 连接串 |
 | `ZELIOR_JWT_SECRET` | 至少 32 字节的随机签名密钥，重启时保持一致 |
 | `ZELIOR_REDIS_ADDR` | Redis 地址，例如 `redis:6379` |
+| `ZELIOR_REDIS_DB` | Redis 逻辑库编号，默认 `0`，须在目标 Redis 实例配置的范围内 |
 | `ZELIOR_REDIS_PASSWORD` | Redis 密码，按实例配置填写 |
 | `ZELIOR_PUBLIC_ORIGIN` | 浏览器实际访问的完整源，例如 `https://admin.example.com` |
 | `ZELIOR_HTTP_BIND`、`ZELIOR_HTTP_PORT` | 宿主机映射地址和端口，默认 `0.0.0.0:8090` |
@@ -25,16 +27,29 @@
 
 在现有反向代理中把 `xx.com` 对应的整个站点转发到 `http://服务器IP:8090`，保留原始请求路径。若域名通过 HTTPS 访问，设置 `ZELIOR_PUBLIC_ORIGIN=https://xx.com`。反向代理负责 TLS，并提供可信的客户端地址转发头。
 
+会话、限流和业务缓存使用同一个 Redis 逻辑库。切换逻辑库后，用户需要重新登录，参数与字典缓存会在服务启动后预热。
+
 ## 构建与启动
 
-在仓库根目录执行以下命令。启动脚本默认读取 `deploy/.env.production`，也可以通过第一个参数指定配置文件路径。
+在构建机的仓库根目录执行以下命令。构建脚本默认使用版本 `1.0.0`，也可将其他版本号作为第一个参数。构建目标架构需要与服务器匹配。
 
 ```sh
+sh deploy/scripts/build.sh
+mkdir -p deploy/artifacts
+docker save --output deploy/artifacts/zelior-1.0.0-linux-amd64.tar zelior:1.0.0
+```
+
+将镜像归档、`deploy/compose.yaml` 和 `deploy/scripts/up.sh` 放到服务器对应位置，在服务器上加载并启动。启动脚本默认读取 `deploy/.env.production`，也可以通过第一个参数指定配置文件路径。
+
+```sh
+docker load --input zelior-1.0.0-linux-amd64.tar
 sh deploy/scripts/up.sh
 docker compose --env-file deploy/.env.production --file deploy/compose.yaml ps -a
 ```
 
-迁移容器应正常退出，Zelior 服务应处于 `healthy`。通过域名验证首页、`/workspace` 刷新、`/api/v1/setup/status` 和 `/health/ready`。访问 `/swagger/index.html` 与 `/swagger/doc.json` 均应返回 `404`。
+首版基线 `00033_initial_release.sql` 应用于新建的 Zelior 空库。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
+
+Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷新、`/api/v1/setup/status` 和 `/health/ready`。访问 `/swagger/index.html` 与 `/swagger/doc.json` 均应返回 `404`。
 
 生产镜像默认使用 `ZELIOR_ACTIVE=prod`，标准 Go 构建排除了 Swagger。前端页面回退也保留 `/swagger/` 的 `404` 行为。本地接口联调使用带 `devdocs` 标签的宿主机开发进程，并设置 `active = "local"` 或 `active = "dev"`。
 
