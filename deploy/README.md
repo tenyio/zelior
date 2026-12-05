@@ -1,14 +1,14 @@
 # Zelior Docker 生产部署
 
-首版发布镜像为 `zelior:1.0.0`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
+首版发布镜像为 `tenyon/zelior:1.0.0`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
 
 ## 配置
 
-将 PostgreSQL 和 Redis 接入现有 Docker 网络。在 `deploy/` 下创建 `.env.production`，填写下列环境变量。数据库应专用于 Zelior，地址使用中间件在该网络的服务名和容器端口。
+将 PostgreSQL 和 Redis 接入现有 Docker 网络。首次配置时，将 [`.env.example`](.env.example) 复制为与 `compose.yaml` 同目录的 `.env`，填写下列环境变量。数据库应专用于 Zelior，地址使用中间件在该网络的服务名和容器端口。
 
 | 变量 | 用途 |
 | --- | --- |
-| `ZELIOR_IMAGE` | 可选，默认 `zelior:1.0.0` |
+| `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:1.0.0`，也可填写带仓库地址的完整镜像标签 |
 | `ZELIOR_DATA_NETWORK` | PostgreSQL 和 Redis 所在的外部 Docker 网络 |
 | `ZELIOR_DATABASE_URL` | PostgreSQL 连接串 |
 | `ZELIOR_JWT_SECRET` | 至少 32 字节的随机签名密钥，重启时保持一致 |
@@ -36,15 +36,16 @@
 ```sh
 sh deploy/scripts/build.sh
 mkdir -p deploy/artifacts
-docker save --output deploy/artifacts/zelior-1.0.0-linux-amd64.tar zelior:1.0.0
+docker save --output deploy/artifacts/tenyon-zelior-1.0.0-linux-amd64.tar tenyon/zelior:1.0.0
 ```
 
-将镜像归档、`deploy/compose.yaml` 和 `deploy/scripts/up.sh` 放到服务器对应位置，在服务器上加载并启动。启动脚本默认读取 `deploy/.env.production`，也可以通过第一个参数指定配置文件路径。
+将镜像归档、`deploy/compose.yaml`、填好的 `deploy/.env` 和 `deploy/scripts/up.sh` 放到服务器对应位置。启动脚本默认读取 `deploy/.env`，也可以通过第一个参数指定配置文件路径。在 Linux 服务器上先创建日志目录，并让容器的 UID 65532 拥有写权限。
 
 ```sh
-docker load --input zelior-1.0.0-linux-amd64.tar
+docker load --input tenyon-zelior-1.0.0-linux-amd64.tar
+sudo install -d -m 0750 -o 65532 -g 65532 deploy/logs
 sh deploy/scripts/up.sh
-docker compose --env-file deploy/.env.production --file deploy/compose.yaml ps -a
+docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
 ```
 
 首版基线 `00033_initial_release.sql` 应用于新建的 Zelior 空库。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
@@ -57,4 +58,4 @@ Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷�
 
 系统日志按北京时间归档为 `logs/server-YYYY-MM-DD.log` 和 `logs/error-YYYY-MM-DD.log`，采用 JSON 行格式。普通运行和访问日志写入 `server`，错误级别和 HTTP 5xx 写入 `error`。服务启动及跨日写入时清理超过保留天数的归档。
 
-宿主机直跑时可在 `configs/config.local.toml` 的 `[log]` 下设置 `retention_days`。Docker Compose 将 `/app/logs` 挂载到命名卷 `zelior_logs`，重建容器后日志仍保留。两类日志也继续输出到容器控制台，可用 `docker compose logs zelior` 查看。
+宿主机直跑时可在 `configs/config.local.toml` 的 `[log]` 下设置 `retention_days`。Docker Compose 将 `/app/logs` 挂载到 `compose.yaml` 同目录的 `logs/`，重建容器后日志仍保留。两类日志也继续输出到容器控制台，可用 `docker compose logs zelior` 查看。

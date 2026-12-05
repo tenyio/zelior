@@ -37,10 +37,12 @@ pnpm --dir frontend dev
 
 ## Docker 部署
 
-首版镜像 `zelior:1.0.0` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
+首版镜像 `tenyon/zelior:1.0.0` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
 
 ```sh
 sh deploy/scripts/build.sh
+cp -n deploy/.env.example deploy/.env
+# 编辑 deploy/.env 后启动。
 sh deploy/scripts/up.sh
 ```
 
