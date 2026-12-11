@@ -13,8 +13,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"zelior/internal/auth"
-	"zelior/internal/cache"
-	"zelior/internal/rediskey"
+	"zelior/internal/core/cache"
 )
 
 const (
@@ -36,9 +35,13 @@ var (
 )
 
 type Parameters struct {
-	DB     *gorm.DB
-	Cache  *cache.Cache
-	Prefix string
+	DB    *gorm.DB
+	cache cache.Store[parameterValue]
+}
+
+func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Parameters {
+	cfg := cache.CacheConfig[parameterValue]{Backend: backend, Namespace: "parameter"}
+	return Parameters{DB: db, cache: cfg.Setup(ctx)}
 }
 
 type Parameter struct {
@@ -147,7 +150,7 @@ func (p Parameters) Value(ctx context.Context, key string) (value, valueType str
 	if len(key) > 100 || !parameterKeyPattern.MatchString(key) {
 		return "", "", ErrParameterFields
 	}
-	result, err := cache.Read(ctx, p.Cache, rediskey.CacheParameter(p.Prefix, key), cacheableParameterValue, func(ctx context.Context) (parameterValue, error) {
+	result, err := p.cache.Read(ctx, key, cacheableParameterValue, func(ctx context.Context) (parameterValue, error) {
 		return readParameterValue(p.DB.WithContext(ctx), key)
 	})
 	return result.Value, result.Type, err
@@ -165,12 +168,7 @@ func (p Parameters) Warm(ctx context.Context) error {
 }
 
 func (p Parameters) loadCache(ctx context.Context, key string) error {
-	if len(key) > 100 || !parameterKeyPattern.MatchString(key) {
-		return ErrParameterFields
-	}
-	err := cache.WarmRead(ctx, p.Cache, rediskey.CacheParameter(p.Prefix, key), cacheableParameterValue, func(ctx context.Context) (parameterValue, error) {
-		return readParameterValue(p.DB.WithContext(ctx), key)
-	})
+	_, _, err := p.Value(ctx, key)
 	if errors.Is(err, ErrParameterNotFound) {
 		return nil
 	}
@@ -179,22 +177,6 @@ func (p Parameters) loadCache(ctx context.Context, key string) error {
 
 func cacheableParameterValue(data parameterValue) bool {
 	return validParameterValue(data.Type, data.Value)
-}
-
-func (p Parameters) publishCache(ctx context.Context, tx *gorm.DB, key string) error {
-	return p.Cache.Sync(ctx, rediskey.CacheParameter(p.Prefix, key), func() (any, error) {
-		if key == InitialPasswordKey {
-			return nil, nil
-		}
-		value, err := readParameterValue(tx, key)
-		if errors.Is(err, ErrParameterNotFound) {
-			return nil, nil
-		}
-		if err == nil && !validParameterValue(value.Type, value.Value) {
-			return nil, nil
-		}
-		return value, err
-	})
 }
 
 func (p Parameters) Create(ctx context.Context, account auth.Account, requestID string, input Parameter) (Parameter, error) {
@@ -226,13 +208,10 @@ func (p Parameters) Create(ctx context.Context, account auth.Account, requestID 
 		if insert.RowsAffected == 0 {
 			return ErrParameterKey
 		}
-		if err := enqueueCache(tx, cacheParameter, row.Key); err != nil {
-			return err
-		}
 		return auditWrite(tx, requestID, account.ID, ParameterCreate, "PARAMETER", row.ID, start)
 	})
 	if err == nil {
-		syncCacheChange(ctx, p.DB, cacheParameter, row.Key, p.publishCache)
+		p.cache.Invalidate(row.Key)
 	}
 	return row, err
 }
@@ -281,15 +260,10 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		if err := findParameter(tx.Where("id = ?", id), &row); err != nil {
 			return err
 		}
-		if valueChanged {
-			if err := enqueueCache(tx, cacheParameter, row.Key); err != nil {
-				return err
-			}
-		}
 		return auditWrite(tx, requestID, account.ID, ParameterUpdate, "PARAMETER", id, start)
 	})
-	if err == nil && valueChanged {
-		syncCacheChange(ctx, p.DB, cacheParameter, row.Key, p.publishCache)
+	if err == nil && valueChanged && row.Key != InitialPasswordKey {
+		p.cache.Invalidate(row.Key)
 	}
 	redactParameter(&row)
 	return row, err
@@ -308,13 +282,10 @@ func (p Parameters) Delete(ctx context.Context, account auth.Account, requestID 
 		if err := tx.Exec("DELETE FROM sys_parameter WHERE id = ?", id).Error; err != nil {
 			return err
 		}
-		if err := enqueueCache(tx, cacheParameter, row.Key); err != nil {
-			return err
-		}
 		return auditWrite(tx, requestID, account.ID, ParameterDelete, "PARAMETER", id, start)
 	})
 	if err == nil {
-		syncCacheChange(ctx, p.DB, cacheParameter, row.Key, p.publishCache)
+		p.cache.Invalidate(row.Key)
 	}
 	return err
 }

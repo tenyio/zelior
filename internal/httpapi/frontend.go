@@ -53,7 +53,7 @@ func registerFrontend(router *gin.Engine, files fs.FS) error {
 func reservedFrontendPath(requestPath string) bool {
 	namespace, _, _ := strings.Cut(strings.TrimPrefix(path.Clean(requestPath), "/"), "/")
 	switch namespace {
-	case "api", "health", "swagger":
+	case "api", "health", "swagger", "oauth", "open", ".well-known":
 		return true
 	default:
 		return false

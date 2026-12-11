@@ -12,6 +12,7 @@ import (
 	"zelior/internal/config"
 	"zelior/internal/httpapi"
 	"zelior/internal/monitor"
+	"zelior/internal/openplatform"
 	"zelior/internal/system"
 	"zelior/migrations"
 )
@@ -44,6 +45,14 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 		return migrations.CheckApplied(ctx, sqlDB, provider)
 	}
 	pingRedis := func(ctx context.Context) error { return client.Ping(ctx).Err() }
+	if cfg.Cache.Backend == "redis" {
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err := pingRedis(probe)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("initialize business cache: %w", err)
+		}
+	}
 	ready := func(ctx context.Context) error {
 		if err := checkMigrations(ctx); err != nil {
 			return err
@@ -55,15 +64,24 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 	jobs := system.Jobs{
 		DB: db, LoginRetentionDays: cfg.Audit.LoginRetentionDays, OperationRetentionDays: cfg.Audit.OperationRetentionDays,
 	}
-	services := newServices(cfg, log, db, client, monitor.Monitor{
+	status := monitor.Monitor{
 		Version: version, StartedAt: startedAt, DB: sqlDB, RedisPing: pingRedis,
 		CacheJobs:          cacheJobs,
 		ReadCleanupResults: jobs.CleanupResults,
-		ReadCacheQueue: func(ctx context.Context) (monitor.CacheQueue, error) {
-			return system.ReadCacheQueue(ctx, db)
-		},
-	})
+	}
+	serviceContext, stopServices := context.WithCancel(ctx)
+	defer stopServices()
+	services := newServices(serviceContext, log, cfg, db, client, status)
+	log.Info("business cache initialized", "backend", cfg.Cache.Backend)
 	services.Jobs = jobs
+	services.OpenRegistry = openplatform.Registry{DB: db, Development: cfg.IsDevelopment()}
+	if cfg.OpenPlatform.Issuer != "" {
+		services.OpenProvider, err = openplatform.NewProvider(services.OpenRegistry, client, cfg.Redis.Prefix,
+			cfg.OpenPlatform.Issuer, cfg.OpenPlatform.SigningKeyFile, cfg.OpenPlatform.PreviousPublicKeyFile)
+		if err != nil {
+			return err
+		}
+	}
 	router, err := httpapi.NewRouter(log, httpapi.RouterOptions{
 		PublicOrigin: cfg.HTTP.PublicOrigin, TrustedProxies: cfg.HTTP.TrustedProxies,
 		CheckReady: ready, SwaggerEnabled: cfg.IsDevelopment(), Frontend: frontend,
@@ -72,13 +90,39 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 		return err
 	}
 
-	stopJobs := startCacheJobs(ctx, log, system.CacheSync{
-		Parameters: services.Parameters, Dictionaries: services.Dictionaries,
-	}, checkMigrations, pingRedis, cacheJobs)
-	defer stopJobs()
+	stopWarmup := startCacheWarmup(ctx, log, services.Parameters, services.Dictionaries, checkMigrations, cacheJobs)
+	defer stopWarmup()
 	stopScheduledJobs := startScheduledJobs(ctx, log, jobs, checkMigrations)
 	defer stopScheduledJobs()
+	if services.OpenProvider != nil {
+		stopOpenCleanup := startOpenCleanup(ctx, log, services.OpenProvider)
+		defer stopOpenCleanup()
+	}
 	return serve(ctx, log, cfg.HTTP.Address, router)
+}
+
+func startOpenCleanup(ctx context.Context, log *slog.Logger, provider *openplatform.Provider) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				sweep, stop := context.WithTimeout(ctx, 5*time.Second)
+				err := provider.Cleanup(sweep)
+				stop()
+				if err != nil && ctx.Err() == nil {
+					log.Warn("open platform credential cleanup failed")
+				}
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
 }
 
 func serve(ctx context.Context, log *slog.Logger, address string, handler http.Handler) error {

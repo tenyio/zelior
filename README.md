@@ -23,6 +23,8 @@ jwt_secret = ""
 
 `[redis].db` 默认是 `0`，也可用 `ZELIOR_REDIS_DB` 覆盖。`configs/config.local.toml` 由 Git 忽略。
 
+系统参数和数据字典通过 `[cache].backend` 选择单一缓存后端，默认 `memory`，可设为 `redis`。环境变量 `ZELIOR_CACHE_BACKEND` 可覆盖此配置。会话、限流和开放平台短期状态使用 Redis。
+
 ```sh
 go run ./cmd/zelior migrate
 go run -tags devdocs ./cmd/zelior
@@ -37,7 +39,7 @@ pnpm --dir frontend dev
 
 ## Docker 部署
 
-首版镜像 `tenyon/zelior:1.0.0` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
+镜像 `tenyon/zelior:1.0.1` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
 
 ```sh
 sh deploy/scripts/build.sh

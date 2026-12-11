@@ -16,7 +16,6 @@ type Monitor struct {
 	DB                 *sql.DB
 	RedisPing          func(context.Context) error
 	CacheJobs          *CacheJobs
-	ReadCacheQueue     func(context.Context) (CacheQueue, error)
 	ReadCleanupResults func(context.Context) ([]CleanupResult, error)
 }
 
@@ -76,13 +75,6 @@ func (m Monitor) Snapshot(ctx context.Context) Snapshot {
 	if m.ReadCleanupResults != nil {
 		probes.Go(func() {
 			cleanupResults, _ = m.ReadCleanupResults(ctx)
-		})
-	}
-	if cacheJobs != nil && m.ReadCacheQueue != nil {
-		probes.Go(func() {
-			if queue, err := m.ReadCacheQueue(ctx); err == nil {
-				cacheJobs.Queue = &queue
-			}
 		})
 	}
 	probes.Wait()

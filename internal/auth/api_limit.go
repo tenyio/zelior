@@ -23,10 +23,28 @@ func (l APILimiter) CheckIP(ctx context.Context, ip string) (int, error) {
 	if l.IPLimit == 0 {
 		return 0, nil
 	}
-	if addr, err := netip.ParseAddr(ip); err == nil {
-		ip = addr.WithZone("").Unmap().String()
+	return l.check(ctx, rediskey.APILimitIP(l.Prefix, canonicalIP(ip)), l.IPLimit)
+}
+
+func (l APILimiter) CheckOpenClientSource(ctx context.Context, client, route, ip string) (int, error) {
+	if l.UserRouteLimit == 0 {
+		return 0, nil
 	}
-	return l.check(ctx, rediskey.APILimitIP(l.Prefix, ip), l.IPLimit)
+	return l.check(ctx, rediskey.OpenClientSourceLimit(l.Prefix, client, route, canonicalIP(ip)), l.UserRouteLimit)
+}
+
+func canonicalIP(ip string) string {
+	if addr, err := netip.ParseAddr(ip); err == nil {
+		return addr.WithZone("").Unmap().String()
+	}
+	return ip
+}
+
+func (l APILimiter) CheckOpenClient(ctx context.Context, client, route string) (int, error) {
+	if l.UserRouteLimit == 0 {
+		return 0, nil
+	}
+	return l.check(ctx, rediskey.OpenClientLimit(l.Prefix, client, route), l.UserRouteLimit)
 }
 
 // CheckUserRoute uses Gin's route template so all resource IDs share one quota.

@@ -1,17 +1,18 @@
-FROM golang:1.27.4-bookworm AS api-build
+FROM golang:1.27.5-bookworm AS api-build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY migrations/ ./migrations/
-ARG ZELIOR_VERSION=1.0.0
+ARG ZELIOR_VERSION=1.0.1
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${ZELIOR_VERSION}" -o /out/zelior ./cmd/zelior
 RUN --mount=type=cache,target=/go/pkg/mod set -eu; \
     CGO_ENABLED=0 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/zelior > /tmp/modules; \
     sort -u /tmp/modules -o /tmp/modules; \
     mkdir -p /out/licenses; \
+    mkdir -m 0750 /out/logs; \
     cp "$(go env GOROOT)/LICENSE" /out/licenses/Go-LICENSE; \
     cd /go/pkg/mod; \
     while IFS= read -r module; do \
@@ -20,9 +21,9 @@ RUN --mount=type=cache,target=/go/pkg/mod set -eu; \
         -exec cp --parents -t /out/licenses {} +; \
     done < /tmp/modules
 
-FROM node:24.20.0-bookworm-slim AS frontend-build
+FROM node:24.24.0-bookworm-slim AS frontend-build
 WORKDIR /src
-RUN npm install --global pnpm@11.25.0
+RUN npm install --global pnpm@11.29.1
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir=/pnpm/store
 COPY frontend/ ./
@@ -31,8 +32,8 @@ RUN mkdir -p /out/licenses && \
     find node_modules/.pnpm -type f \( -iname 'license*' -o -iname 'licence*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' -o -iname 'unlicense*' \) \
       -exec cp --parents -t /out/licenses {} +
 
-FROM alpine:3.23
-ARG ZELIOR_VERSION=1.0.0
+FROM scratch
+ARG ZELIOR_VERSION=1.0.1
 LABEL org.opencontainers.image.title="Zelior" org.opencontainers.image.version="${ZELIOR_VERSION}"
 LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
@@ -43,11 +44,11 @@ COPY configs/config.toml ./configs/config.toml
 COPY LICENSE THIRD_PARTY_NOTICES.md ./licenses/
 COPY --from=api-build /out/licenses/ ./licenses/go/
 COPY --from=frontend-build /out/licenses/ ./licenses/frontend/
-RUN mkdir -m 0750 /app/logs && chown 65532:65532 /app/logs
+COPY --from=api-build --chown=65532:65532 /out/logs/ /app/logs/
 ENV GIN_MODE=release ZELIOR_ACTIVE=prod ZELIOR_HTTP_ADDR=0.0.0.0:8090 ZELIOR_FRONTEND_DIR=/app/frontend
 USER 65532:65532
 EXPOSE 8090
 HEALTHCHECK --interval=10s --timeout=2s --start-period=30s --retries=5 \
-  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health/ready"]
+  CMD ["/usr/local/bin/zelior", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/zelior"]
 CMD ["serve"]

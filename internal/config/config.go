@@ -32,7 +32,7 @@ type Config struct {
 		DB       int    `toml:"db"`
 	} `toml:"redis"`
 	Cache struct {
-		Prefix string `toml:"prefix"`
+		Backend string `toml:"backend"`
 	} `toml:"cache"`
 	Log struct {
 		RetentionDays int `toml:"retention_days"`
@@ -54,6 +54,11 @@ type Config struct {
 		LoginAccountLimit int    `toml:"login_account_limit"`
 		LoginIPLimit      int    `toml:"login_ip_limit"`
 	} `toml:"auth"`
+	OpenPlatform struct {
+		Issuer                string `toml:"issuer"`
+		SigningKeyFile        string `toml:"signing_key_file"`
+		PreviousPublicKeyFile string `toml:"previous_public_key_file"`
+	} `toml:"open_platform"`
 
 	SessionIdle     time.Duration `toml:"-"`
 	SessionLifetime time.Duration `toml:"-"`
@@ -76,6 +81,7 @@ func load(dir string, env lookupEnv, migrate bool) (Config, error) {
 	c.HTTP.PublicOrigin = "http://localhost:8090"
 	c.Redis.Address = "127.0.0.1:6379"
 	c.Redis.Prefix = rediskey.DefaultPrefix
+	c.Cache.Backend = "memory"
 	c.Log.RetentionDays = 7
 	c.Audit.LoginRetentionDays = 90
 	c.Audit.OperationRetentionDays = 180
@@ -159,7 +165,13 @@ func (c *Config) loadServer(env lookupEnv) error {
 	}
 	override(env, "ZELIOR_REDIS_PASSWORD", &c.Redis.Password)
 	override(env, "ZELIOR_JWT_SECRET", &c.Auth.JWTSecret)
-	override(env, "ZELIOR_CACHE_PREFIX", &c.Cache.Prefix)
+	override(env, "ZELIOR_OPEN_ISSUER", &c.OpenPlatform.Issuer)
+	override(env, "ZELIOR_OPEN_SIGNING_KEY_FILE", &c.OpenPlatform.SigningKeyFile)
+	override(env, "ZELIOR_OPEN_PREVIOUS_PUBLIC_KEY_FILE", &c.OpenPlatform.PreviousPublicKeyFile)
+	if (c.OpenPlatform.Issuer == "") != (c.OpenPlatform.SigningKeyFile == "") ||
+		(c.OpenPlatform.Issuer == "" && c.OpenPlatform.PreviousPublicKeyFile != "") {
+		return errors.New("open_platform.issuer and signing_key_file must be configured together")
+	}
 	for _, setting := range []struct {
 		env    string
 		target *string
@@ -169,6 +181,7 @@ func (c *Config) loadServer(env lookupEnv) error {
 		{"ZELIOR_FRONTEND_DIR", &c.HTTP.FrontendDir},
 		{"ZELIOR_REDIS_ADDR", &c.Redis.Address},
 		{"ZELIOR_REDIS_PREFIX", &c.Redis.Prefix},
+		{"ZELIOR_CACHE_BACKEND", &c.Cache.Backend},
 		{"ZELIOR_SESSION_IDLE", &c.Auth.SessionIdle},
 		{"ZELIOR_SESSION_LIFETIME", &c.Auth.SessionLifetime},
 		{"ZELIOR_LOGIN_WINDOW", &c.Auth.LoginWindow},
@@ -177,6 +190,9 @@ func (c *Config) loadServer(env lookupEnv) error {
 		if value, _ := env(setting.env); value != "" {
 			*setting.target = value
 		}
+	}
+	if c.Cache.Backend != "memory" && c.Cache.Backend != "redis" {
+		return errors.New("cache.backend (ZELIOR_CACHE_BACKEND) must be memory or redis")
 	}
 	if proxies, ok := env("ZELIOR_TRUSTED_PROXIES"); ok {
 		c.HTTP.TrustedProxies = nil
@@ -197,9 +213,6 @@ func (c *Config) loadServer(env lookupEnv) error {
 		origin.Host == "" || origin.User != nil || origin.Path != "" ||
 		origin.RawQuery != "" || origin.Fragment != "" || origin.ForceQuery {
 		return errors.New("http.public_origin (ZELIOR_PUBLIC_ORIGIN) must be an HTTP or HTTPS origin without a path")
-	}
-	if c.Cache.Prefix == "" {
-		c.Cache.Prefix = c.Redis.Prefix
 	}
 	for _, setting := range []struct {
 		name   string

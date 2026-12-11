@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"log/slog"
@@ -10,8 +11,8 @@ import (
 	"gorm.io/gorm"
 
 	"zelior/internal/auth"
-	"zelior/internal/cache"
 	"zelior/internal/config"
+	"zelior/internal/core/cache"
 	"zelior/internal/httpapi"
 	"zelior/internal/monitor"
 	"zelior/internal/requestlog"
@@ -42,8 +43,11 @@ func newRedisClient(cfg config.Config) *redis.Client {
 	})
 }
 
-func newServices(cfg config.Config, log *slog.Logger, db *gorm.DB, client *redis.Client, status monitor.Monitor) httpapi.Services {
-	businessCache := cache.New(client, log, cfg.Cache.Prefix, cache.PersistentTTL)
+func newServices(ctx context.Context, log *slog.Logger, cfg config.Config, db *gorm.DB, client *redis.Client, status monitor.Monitor) httpapi.Services {
+	var backend cache.Backend
+	if cfg.Cache.Backend == "redis" {
+		backend = cache.Backend{Redis: client, Prefix: cfg.Redis.Prefix, Log: log}
+	}
 	return httpapi.Services{
 		Auth: &auth.Service{
 			DB: db, Redis: client, Key: []byte(cfg.Auth.JWTSecret), Prefix: cfg.Redis.Prefix,
@@ -60,8 +64,8 @@ func newServices(cfg config.Config, log *slog.Logger, db *gorm.DB, client *redis
 		Users:         system.Users{DB: db},
 		Roles:         system.Roles{DB: db},
 		Menus:         system.Menus{DB: db},
-		Parameters:    system.Parameters{DB: db, Cache: businessCache, Prefix: cfg.Cache.Prefix},
-		Dictionaries:  system.Dictionaries{DB: db, Cache: businessCache, Prefix: cfg.Cache.Prefix},
+		Parameters:    system.NewParameters(ctx, db, backend),
+		Dictionaries:  system.NewDictionaries(ctx, db, backend),
 		OperationLogs: system.OperationLogs{DB: db},
 		LoginLogs:     system.LoginLogs{DB: db},
 		Monitor:       status,

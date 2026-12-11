@@ -233,23 +233,13 @@ export function ServiceMonitor({
             <section className={panelClass}>
               <h2 className="mb-3 flex items-center gap-2 font-semibold">
                 <ListChecks className="size-4 text-muted-foreground" aria-hidden="true" />
-                缓存任务
+                业务缓存
               </h2>
               <dl className="divide-y text-sm">
                 <CacheJobResult label="启动预热" run={snapshot.cache_jobs.warmup} />
-                <CacheJobResult label="最近一轮同步" run={snapshot.cache_jobs.sync} />
+
               </dl>
-              {snapshot.cache_jobs.queue ? (
-                <dl className="mt-3 grid grid-cols-3 gap-2 border-t pt-3 text-sm">
-                  <CacheQueueCount label="待同步参数" count={snapshot.cache_jobs.queue.parameters} />
-                  <CacheQueueCount label="待同步字典" count={snapshot.cache_jobs.queue.dictionaries} />
-                  <CacheQueueCount label="其中等待重试" count={snapshot.cache_jobs.queue.waiting_retry} />
-                </dl>
-              ) : (
-                <p className="mt-3 border-t pt-3 text-sm text-muted-foreground">
-                  暂时无法读取同步队列。
-                </p>
-              )}
+
             </section>
           )}
           {!!snapshot.audit_cleanup?.length && (
@@ -272,15 +262,6 @@ export function ServiceMonitor({
         </div>
       )}
     </section>
-  )
-}
-
-function CacheQueueCount({ label, count }: { label: string; count: number }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 font-medium tabular-nums">{number.format(count)}</dd>
-    </div>
   )
 }
 

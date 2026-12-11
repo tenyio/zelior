@@ -54,7 +54,7 @@ login_account_limit = 9
 	}
 	if c.HTTP.Address != "127.0.0.1:9100" || !reflect.DeepEqual(c.HTTP.TrustedProxies, []string{"192.0.2.0/24", "198.51.100.7"}) ||
 		c.Active != "prod" || c.IsDevelopment() ||
-		c.Database.URL != "postgres://local" || c.Redis.Password != "" || c.Cache.Prefix != "file-prefix" ||
+		c.Database.URL != "postgres://local" || c.Redis.Password != "" ||
 		c.Audit.LoginRetentionDays != 60 || c.Audit.OperationRetentionDays != 0 ||
 		c.Log.RetentionDays != 15 ||
 		c.APIWindow != 2*time.Minute || c.RateLimit.IPLimit != 800 || c.RateLimit.UserRouteLimit != 240 ||
@@ -103,6 +103,35 @@ jwt_secret = "abcdefghijklmnopqrstuvwxyz012345"
 	}
 	if _, err := load(dir, fromEnv(map[string]string{"ZELIOR_ACTIVE": "invalid"}), false); err == nil {
 		t.Fatal("expected an invalid active environment to be rejected")
+	}
+}
+
+func TestLoadCacheBackend(t *testing.T) {
+	dir := t.TempDir()
+	base := `[database]
+url = "postgres://fixture"
+[auth]
+jwt_secret = "abcdefghijklmnopqrstuvwxyz012345"
+`
+	for _, tt := range []struct{ name, setting, env, want string }{
+		{name: "default", want: "memory"},
+		{name: "TOML", setting: "\n[cache]\nbackend = \"redis\"\n", want: "redis"},
+		{name: "override", setting: "\n[cache]\nbackend = \"redis\"\n", env: "memory", want: "memory"},
+		{name: "invalid", env: "unknown"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeConfig(t, dir, "cache.toml", base+tt.setting)
+			cfg, err := load(dir, fromEnv(map[string]string{"ZELIOR_CONFIG": path, "ZELIOR_CACHE_BACKEND": tt.env}), false)
+			if tt.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "cache.backend (ZELIOR_CACHE_BACKEND)") {
+					t.Fatalf("expected a cache backend configuration error, got %v", err)
+				}
+				return
+			}
+			if err != nil || cfg.Cache.Backend != tt.want {
+				t.Fatalf("cache backend = %q, want %q: %v", cfg.Cache.Backend, tt.want, err)
+			}
+		})
 	}
 }
 

@@ -8,12 +8,24 @@ import (
 
 const DefaultPrefix = "zelior"
 
-func CacheParameter(prefix, key string) string {
-	return prefix + ":cache:parameter:" + key
+func OpenFlow(prefix, digest string) string {
+	return prefix + ":open:flow:" + digest
 }
 
-func CacheDictionary(prefix, code string) string {
-	return prefix + ":cache:dict:" + code
+func OpenCode(prefix, digest string) string {
+	return prefix + ":open:code:" + digest
+}
+
+func OpenBrowser(prefix, digest string) string {
+	return prefix + ":open:browser:" + digest
+}
+
+func OpenClientLimit(prefix, client, route string) string {
+	return fmt.Sprintf("%s:open:limit:client:%x", prefix, sha256.Sum256([]byte(client+"\x00"+route)))
+}
+
+func OpenClientSourceLimit(prefix, client, route, ip string) string {
+	return fmt.Sprintf("%s:open:limit:source:%x", prefix, sha256.Sum256([]byte(client+"\x00"+route+"\x00"+ip)))
 }
 
 func Session(prefix, sid string) string {

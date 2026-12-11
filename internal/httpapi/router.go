@@ -9,10 +9,11 @@ import (
 
 	"zelior/internal/auth"
 	"zelior/internal/monitor"
+	"zelior/internal/openplatform"
 	"zelior/internal/system"
 )
 
-//go:generate go tool swag init -g swagger.go -d .,../auth,../system,../monitor --parseInternal --parseFuncBody -o ../../docs/swagger --outputTypes go
+//go:generate go tool swag init -g swagger.go -d .,../auth,../system,../monitor,../openplatform --parseInternal --parseFuncBody -o ../../docs/swagger --outputTypes go
 
 // Services holds the application services used by the HTTP routes.
 type Services struct {
@@ -28,6 +29,8 @@ type Services struct {
 	LoginLogs     system.LoginLogs
 	Jobs          system.Jobs
 	Monitor       monitor.Monitor
+	OpenRegistry  openplatform.Registry
+	OpenProvider  *openplatform.Provider
 }
 
 type RouterOptions struct {
@@ -57,6 +60,13 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 	RegisterLoginLogs(router, services.Auth, services.LoginLogs)
 	RegisterJobs(router, services.Auth, services.Jobs, origin, log)
 	RegisterMonitor(router, services.Auth, services.Monitor)
+	registerOpenApplications(router, services.Auth, services.OpenRegistry, origin)
+	if services.OpenProvider != nil {
+		registerOpenProtocol(router, openProtocol{
+			provider: services.OpenProvider, accounts: services.Auth, loginLimiter: services.LoginLimiter,
+			apiLimiter: services.APILimiter,
+		})
+	}
 	if options.SwaggerEnabled {
 		registerSwagger(router)
 	}

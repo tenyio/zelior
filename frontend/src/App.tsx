@@ -60,7 +60,7 @@ export function App() {
   const uiSettings = access?.ui_settings
   const can = (permission: string) =>
     access?.is_super_admin === true ||
-    access?.permissions.includes(permission) === true
+    (permission !== "open:application:manage" && access?.permissions.includes(permission) === true)
   const { nodes, pages, frames } = menuNavigation(
     access?.menus ?? [],
     adminNavigation,

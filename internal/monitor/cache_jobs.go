@@ -32,24 +32,15 @@ func (j *Job) Record(startedAt time.Time, status JobStatus) {
 
 type CacheJobs struct {
 	Warmup Job
-	Sync   Job
 }
 
 type CacheJobSnapshot struct {
-	Warmup *JobRun     `json:"warmup"`
-	Sync   *JobRun     `json:"sync"`
-	Queue  *CacheQueue `json:"queue"`
-}
-
-type CacheQueue struct {
-	Parameters   int64 `json:"parameters"`
-	Dictionaries int64 `json:"dictionaries"`
-	WaitingRetry int64 `json:"waiting_retry"`
+	Warmup *JobRun `json:"warmup"`
 }
 
 func (j *CacheJobs) snapshot() *CacheJobSnapshot {
 	if j == nil {
 		return nil
 	}
-	return &CacheJobSnapshot{Warmup: j.Warmup.lastRun.Load(), Sync: j.Sync.lastRun.Load()}
+	return &CacheJobSnapshot{Warmup: j.Warmup.lastRun.Load()}
 }

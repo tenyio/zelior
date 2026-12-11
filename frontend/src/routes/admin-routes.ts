@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Blocks,
   ClipboardList,
   Clock,
   LayoutDashboard,
@@ -19,10 +20,17 @@ import { Jobs } from "@/features/jobs/jobs"
 import { Menus } from "@/features/menus/menus"
 import { ServiceMonitor } from "@/features/monitor/service-monitor"
 import { Parameters } from "@/features/parameters/parameters"
+import { OpenApplications } from "@/features/open-platform/open-applications"
 import { Roles } from "@/features/roles/roles"
 import { Users } from "@/features/users/users"
 
 export const adminNavigation = [
+  {
+    href: "/open-applications",
+    icon: Blocks,
+    permission: "open:application:manage",
+    Page: OpenApplications,
+  },
   {
     href: "/jobs",
     icon: Clock,

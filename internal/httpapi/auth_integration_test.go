@@ -24,9 +24,11 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"zelior/internal/auth"
-	"zelior/internal/cache"
+	"zelior/internal/core/cache"
+
 	"zelior/internal/monitor"
-	"zelior/internal/rediskey"
+	"zelior/internal/openplatform"
+
 	"zelior/internal/requestlog"
 	"zelior/internal/system"
 	"zelior/migrations"
@@ -55,8 +57,8 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatalf("empty database should have pending migrations: %v", err)
 	}
 	applied, err := provider.Up(t.Context())
-	if err != nil || len(applied) != 1 {
-		t.Fatalf("expected a single release baseline, applied=%d: %v", len(applied), err)
+	if err != nil || len(applied) != 6 {
+		t.Fatalf("expected 6 migrations on a fresh database, applied=%d: %v", len(applied), err)
 	}
 	applied, err = provider.Up(t.Context())
 	if err != nil || len(applied) != 0 {
@@ -66,13 +68,21 @@ func TestAuthenticationFlow(t *testing.T) {
 	if err := sqlDB.QueryRowContext(t.Context(), `SELECT to_regclass('auth_policy_revision') IS NOT NULL`).Scan(&oldPolicyTableExists); err != nil || oldPolicyTableExists {
 		t.Fatalf("expected no retired policy table: exists=%t, err=%v", oldPolicyTableExists, err)
 	}
+	var oldCodeTableExists bool
+	if err := sqlDB.QueryRowContext(t.Context(), `SELECT to_regclass('open_auth_code') IS NOT NULL`).Scan(&oldCodeTableExists); err != nil || oldCodeTableExists {
+		t.Fatalf("expected no retired authorization-code table: exists=%t, err=%v", oldCodeTableExists, err)
+	}
+	var oldCacheQueueExists bool
+	if err := sqlDB.QueryRowContext(t.Context(), `SELECT to_regclass('sys_business_cache_pending') IS NOT NULL`).Scan(&oldCacheQueueExists); err != nil || oldCacheQueueExists {
+		t.Fatalf("expected no retired business cache queue: exists=%t, err=%v", oldCacheQueueExists, err)
+	}
 	client := redis.NewClient(&redis.Options{Addr: redisAddr, Password: os.Getenv("ZELIOR_TEST_REDIS_PASSWORD")})
 	t.Cleanup(func() { _ = client.Close() })
 	prefix := "zelior-test-" + strings.ToLower(rand.Text())
 	service := &auth.Service{DB: db, Redis: client, Key: []byte(rand.Text()), Prefix: prefix, Idle: 30 * time.Minute, Lifetime: 8 * time.Hour}
-	businessCache := cache.New(client, nil, prefix, cache.PersistentTTL)
-	parameterStore := system.Parameters{DB: db, Cache: businessCache, Prefix: prefix}
-	dictionaryStore := system.Dictionaries{DB: db, Cache: businessCache, Prefix: prefix}
+	backend := cache.Backend{Redis: client, Prefix: prefix}
+	parameterStore := system.NewParameters(t.Context(), db, backend)
+	dictionaryStore := system.NewDictionaries(t.Context(), db, backend)
 	cacheJobs := &monitor.CacheJobs{}
 	jobsStore := system.Jobs{DB: db, LoginRetentionDays: 90, OperationRetentionDays: 180}
 	redisProbeUnavailable := false
@@ -94,14 +104,12 @@ func TestAuthenticationFlow(t *testing.T) {
 		Dictionaries:  dictionaryStore,
 		OperationLogs: system.OperationLogs{DB: db},
 		LoginLogs:     system.LoginLogs{DB: db},
+		OpenRegistry:  openplatform.Registry{DB: db, Development: true},
 		Jobs:          jobsStore,
 		Monitor: monitor.Monitor{
 			Version: "test-build", StartedAt: time.Now().Add(-90 * time.Second), DB: sqlDB,
 			CacheJobs:          cacheJobs,
 			ReadCleanupResults: jobsStore.CleanupResults,
-			ReadCacheQueue: func(ctx context.Context) (monitor.CacheQueue, error) {
-				return system.ReadCacheQueue(ctx, db)
-			},
 			RedisPing: func(ctx context.Context) error {
 				if redisProbeUnavailable {
 					return errors.New("simulated redis probe failure")
@@ -264,6 +272,8 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	operator := credentials.Data.Token
+	testOpenApplicationCascade(t, db, request, token, operator)
+	testOpenAuthorizationCodeRedis(t, db, client, prefix, request, token)
 	t.Run("API quotas shared across routers", func(t *testing.T) {
 		verifyAPILimits(t, service, client, prefix+"-api", token, operator)
 	})
@@ -389,8 +399,8 @@ func TestAuthenticationFlow(t *testing.T) {
 	if err := parameterStore.Warm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Get(t.Context(), rediskey.CacheParameter(prefix, system.InitialPasswordKey)).Err(); !errors.Is(err, redis.Nil) {
-		t.Fatalf("initial password must stay outside Redis: %v", err)
+	if err := client.Get(t.Context(), prefix+":cache:parameter:"+system.InitialPasswordKey).Err(); !errors.Is(err, redis.Nil) {
+		t.Fatalf("initial password generated a cache entry: %v", err)
 	}
 	yesNo := request(http.MethodGet, "/api/v1/dicts/sys_yes_no", nil, operator, http.StatusOK)
 	var yesNoOptions struct{ Data []system.DictionaryOption }
@@ -980,23 +990,10 @@ func TestAuthenticationFlow(t *testing.T) {
 		monitorResult.Data.Memory.HeapAllocatedBytes == 0 || monitorResult.Data.PostgreSQL.OpenConnections < 1 {
 		t.Fatalf("unexpected monitor snapshot: %s", monitorResponse.Body)
 	}
-	if jobs := monitorResult.Data.CacheJobs; jobs == nil || jobs.Warmup != nil || jobs.Sync != nil {
+	if jobs := monitorResult.Data.CacheJobs; jobs == nil || jobs.Warmup != nil {
 		t.Fatalf("expected no completed cache jobs at startup: %s", monitorResponse.Body)
 	}
-	if monitorResult.Data.CacheJobs.Queue == nil {
-		t.Fatalf("expected available cache queue counts: %s", monitorResponse.Body)
-	}
-	expectedQueue := *monitorResult.Data.CacheJobs.Queue
-	expectedQueue.Parameters++
-	expectedQueue.Dictionaries++
-	expectedQueue.WaitingRetry++
-	const queueFixture = "monitor-queue-fixture"
-	if err := db.Exec(`INSERT INTO sys_business_cache_pending (kind, key, retry_at)
-		VALUES ('parameter', ?, now()), ('dict', ?, now() + interval '1 hour')`, queueFixture, queueFixture).Error; err != nil {
-		t.Fatal(err)
-	}
 	cacheJobs.Warmup.Record(time.Now().Add(-10*time.Millisecond), monitor.JobSucceeded)
-	cacheJobs.Sync.Record(time.Now(), monitor.JobSkipped)
 	redisProbeUnavailable = true
 	monitorResponse = request(http.MethodGet, monitorAPI, nil, operator, http.StatusOK)
 	if err := json.Unmarshal(monitorResponse.Body.Bytes(), &monitorResult); err != nil ||
@@ -1006,15 +1003,8 @@ func TestAuthenticationFlow(t *testing.T) {
 	}
 	jobs := monitorResult.Data.CacheJobs
 	if jobs == nil || jobs.Warmup == nil || jobs.Warmup.Status != monitor.JobSucceeded ||
-		jobs.Warmup.FinishedAt.IsZero() || jobs.Warmup.DurationMS < 10 ||
-		jobs.Sync == nil || jobs.Sync.Status != monitor.JobSkipped {
+		jobs.Warmup.FinishedAt.IsZero() || jobs.Warmup.DurationMS < 10 {
 		t.Fatalf("unexpected cache job results: %s", monitorResponse.Body)
-	}
-	if jobs.Queue == nil || *jobs.Queue != expectedQueue || strings.Contains(monitorResponse.Body.String(), queueFixture) {
-		t.Fatalf("expected queue counts without individual keys: %s", monitorResponse.Body)
-	}
-	if err := db.Exec("DELETE FROM sys_business_cache_pending WHERE key = ?", queueFixture).Error; err != nil {
-		t.Fatal(err)
 	}
 	const jobsAPI = "/api/v1/jobs"
 	request(http.MethodGet, jobsAPI, nil, operator, http.StatusForbidden)
@@ -1349,24 +1339,16 @@ func TestAuthenticationFlow(t *testing.T) {
 	request(http.MethodDelete, parameterPath+"?version=1", nil, operator, http.StatusForbidden)
 	grantCreator(system.ParameterRead, system.ParameterUpdate)
 	request(http.MethodGet, parameterPath, nil, operator, http.StatusOK)
-	paramCacheKey := rediskey.CacheParameter(prefix, "app.page_size")
-	if raw := client.Get(t.Context(), paramCacheKey).Val(); !strings.Contains(raw, `"value":"20"`) {
-		t.Fatal("parameter creation did not fill Redis")
-	}
-	businessCache.Invalidate(t.Context(), paramCacheKey)
 	if err := parameterStore.Warm(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if raw := client.Get(t.Context(), paramCacheKey).Val(); !strings.Contains(raw, `"value":"20"`) {
-		t.Fatalf("parameter warmup did not cache the stored value")
+	if value, _, err := parameterStore.Value(t.Context(), "app.page_size"); err != nil || value != "20" {
+		t.Fatalf("unexpected warmed parameter: %q %v", value, err)
 	}
 	request(http.MethodPatch, parameterPath, map[string]any{"version": 1, "value": nil}, operator, http.StatusBadRequest)
 	request(http.MethodPatch, parameterPath, map[string]any{"version": 1, "value_type": "JSON"}, operator, http.StatusBadRequest)
 	request(http.MethodPatch, parameterPath, updateParameter, operator, http.StatusOK)
 	request(http.MethodPatch, parameterPath, updateParameter, operator, http.StatusConflict)
-	if raw := client.Get(t.Context(), paramCacheKey).Val(); !strings.Contains(raw, `"value":"30"`) {
-		t.Fatal("parameter update did not refresh Redis")
-	}
 	if value, kind, err := parameterStore.Value(t.Context(), "app.page_size"); err != nil || value != "30" || kind != "INTEGER" {
 		t.Fatalf("runtime did not read the current parameter, value=%q type=%q: %v", value, kind, err)
 	}
@@ -1382,9 +1364,6 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(http.MethodDelete, parameterPath+"?version=2", nil, token, http.StatusNoContent)
-	if err := client.Get(t.Context(), paramCacheKey).Err(); !errors.Is(err, redis.Nil) {
-		t.Fatalf("parameter deletion left a Redis value: %v", err)
-	}
 	request(http.MethodGet, parameterPath, nil, token, http.StatusNotFound)
 	if _, _, err := parameterStore.Value(t.Context(), "app.page_size"); !errors.Is(err, system.ErrParameterNotFound) {
 		t.Fatalf("deleted parameter was still available: %v", err)
@@ -1432,19 +1411,8 @@ func TestAuthenticationFlow(t *testing.T) {
 		treeItems.Data[0].Status != "DISABLED" {
 		t.Fatalf("hierarchy should return all items in the same dictionary, including disabled items: %s", hierarchy.Body)
 	}
-	dictCacheKey := rediskey.CacheDictionary(prefix, "order_status")
-	if raw := client.Get(t.Context(), dictCacheKey).Val(); !strings.Contains(raw, `"value":"open"`) || strings.Contains(raw, `"value":"hidden"`) {
-		t.Fatal("dictionary write did not fill Redis with enabled items")
-	}
-	businessCache.Invalidate(t.Context(), dictCacheKey)
 	if err := dictionaryStore.Warm(t.Context()); err != nil {
 		t.Fatal(err)
-	}
-	if cached := client.Get(t.Context(), dictCacheKey).Val(); !strings.Contains(cached, `"value":"open"`) {
-		t.Fatal("dictionary warmup did not cache enabled items")
-	}
-	if ttl := client.TTL(t.Context(), dictCacheKey).Val(); ttl != -1 {
-		t.Fatalf("warm dictionary expiration = %v, want no expiration", ttl)
 	}
 	readOptions := func(want []system.DictionaryOption) {
 		t.Helper()
@@ -1464,76 +1432,8 @@ func TestAuthenticationFlow(t *testing.T) {
 	itemUpdate := map[string]any{"version": 1, "label": "处理中"}
 	request(http.MethodPatch, itemPath, itemUpdate, token, http.StatusOK)
 	request(http.MethodPatch, itemPath, itemUpdate, token, http.StatusConflict)
-	if raw := client.Get(t.Context(), dictCacheKey).Val(); !strings.Contains(raw, `"label":"处理中"`) {
-		t.Fatal("dictionary update did not refresh Redis")
-	}
 	readOptions([]system.DictionaryOption{{Value: "open", Label: "处理中"}, {Value: "done", Label: "完成"}})
-	admin, _, err := service.Authenticate(t.Context(), token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	offline := redis.NewClient(&redis.Options{Addr: redisAddr})
-	_ = offline.Close()
-	offlineCache := cache.New(offline, nil, prefix, cache.PersistentTTL)
-	offlineParameters, offlineDictionaries := parameterStore, dictionaryStore
-	offlineParameters.Cache, offlineDictionaries.Cache = offlineCache, offlineCache
-	var pageSize system.Parameter
-	if err := db.Table("sys_parameter").Where("key = ?", system.UIDefaultPageSizeKey).Take(&pageSize).Error; err != nil {
-		t.Fatal(err)
-	}
-	for i, value := range []string{"40", "50"} {
-		if _, err := offlineParameters.Update(t.Context(), admin, rand.Text(), pageSize.ID, system.ParameterPatch{
-			Version: pageSize.Version + int64(i), Value: &value,
-		}); err != nil {
-			t.Fatalf("parameter update during cache outage: %v", err)
-		}
-	}
-	status := "DISABLED"
-	if _, err := offlineDictionaries.UpdateType(t.Context(), admin, rand.Text(), dictType.Data.ID, system.DictionaryPatch{
-		Version: 1, Status: &status,
-	}); err != nil {
-		t.Fatalf("dictionary disable during cache outage: %v", err)
-	}
-	pageSizeCacheKey := rediskey.CacheParameter(prefix, system.UIDefaultPageSizeKey)
-	if raw := client.Get(t.Context(), pageSizeCacheKey).Val(); !strings.Contains(raw, `"value":"30"`) {
-		t.Fatal("expected the old value until the cache can be synchronized")
-	}
-	var queued int64
-	if err := db.Table("sys_business_cache_pending").Where("key IN ?", []string{system.UIDefaultPageSizeKey, "order_status"}).
-		Count(&queued).Error; err != nil || queued != 2 {
-		t.Fatalf("want two pending changes after outage, got %d: %v", queued, err)
-	}
-	syncCtx, stopSync := context.WithTimeout(t.Context(), 12*time.Second)
-	defer stopSync()
-	syncDone := make(chan struct{})
-	go func() {
-		defer close(syncDone)
-		system.CacheSync{Parameters: parameterStore, Dictionaries: dictionaryStore}.Run(syncCtx, slog.New(slog.NewTextHandler(io.Discard, nil)),
-			func(context.Context) error { return nil }, nil)
-	}()
-	for syncCtx.Err() == nil {
-		if err := db.Table("sys_business_cache_pending").Count(&queued).Error; err != nil {
-			t.Fatal(err)
-		}
-		if queued == 0 {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	stopSync()
-	<-syncDone
-	if queued != 0 {
-		t.Fatal("cache synchronization did not clear pending changes after recovery")
-	}
-	if raw := client.Get(t.Context(), pageSizeCacheKey).Val(); !strings.Contains(raw, `"value":"50"`) {
-		t.Fatal("cache synchronization did not publish the latest parameter")
-	}
-	if ttl := client.TTL(t.Context(), pageSizeCacheKey).Val(); ttl != -1 {
-		t.Fatalf("updated parameter expiration = %v, want no expiration", ttl)
-	}
-	if err := client.Get(t.Context(), dictCacheKey).Err(); !errors.Is(err, redis.Nil) {
-		t.Fatalf("disabled dictionary left a Redis value: %v", err)
-	}
+	request(http.MethodPatch, typePath, map[string]any{"version": 1, "status": "DISABLED"}, token, http.StatusOK)
 	request(http.MethodGet, dictRead, nil, operator, http.StatusNotFound)
 	request(http.MethodDelete, typePath+"?version=2", nil, token, http.StatusConflict)
 	request(http.MethodDelete, itemPath+"?version=2", nil, token, http.StatusNoContent)
@@ -1557,9 +1457,6 @@ func TestAuthenticationFlow(t *testing.T) {
 	readOptions([]system.DictionaryOption{{Value: "done", Label: "完成"}})
 	deletedBatch := request(http.MethodPost, batchPath, batch, token, http.StatusNoContent)
 	readOptions(nil)
-	if cached := client.Get(t.Context(), dictCacheKey).Val(); cached != "[]" {
-		t.Fatalf("cached dictionary options after batch delete = %q", cached)
-	}
 	var batchAudits int64
 	if err := db.Table("sys_operation_log").Where("request_id = ? AND target_type = 'DICT_TYPE' AND target_id = ? AND result = 'SUCCESS'",
 		deletedBatch.Header().Get("X-Request-ID"), dictType.Data.ID).Count(&batchAudits).Error; err != nil || batchAudits != 1 {
@@ -1610,9 +1507,11 @@ func TestAuthenticationFlow(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &options); err != nil || !slices.Contains(options.Data, want) {
 			t.Fatalf("expected initialized choices for %s: %s", code, response.Body)
 		}
-	}
-	if err := client.Get(t.Context(), rediskey.CacheDictionary(prefix, system.ProfileLocationDictionary)).Err(); err != nil {
-		t.Fatalf("the seeded location tree must fit in the existing dictionary cache: %v", err)
+		var cached []system.DictionaryOption
+		data, err := client.Get(t.Context(), prefix+":cache:dict:"+code).Bytes()
+		if err != nil || json.Unmarshal(data, &cached) != nil || !slices.Contains(cached, want) {
+			t.Fatalf("expected shared Redis options for %s: %v", code, err)
+		}
 	}
 	invalidEmail := request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "operator@example.com"}, operator, http.StatusBadRequest)
 	var rejectedProfileAudits int64

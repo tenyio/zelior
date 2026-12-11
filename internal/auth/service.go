@@ -110,33 +110,9 @@ type session struct {
 
 func (s *Service) Login(ctx context.Context, username, password string) (LoginResult, error) {
 	defer requestlog.Record(ctx, requestlog.Authentication, time.Now())
-	var user Account
-	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, activation_code_hash IS NOT NULL AS activation_required").
-		Where("username = ?", username).Take(&user)
-	if errors.Is(query.Error, gorm.ErrRecordNotFound) {
-		// Keep the password work comparable for unknown and known usernames.
-		_ = HashPassword(password)
-		return LoginResult{Reason: "UNKNOWN_ACCOUNT"}, ErrCredentials
-	}
-	if query.Error != nil {
-		return LoginResult{}, query.Error
-	}
-	result := LoginResult{UserID: user.ID}
-	if user.ActivationRequired {
-		_ = HashPassword(password)
-		result.Reason = "ACTIVATION_REQUIRED"
-		if user.Status != "ENABLED" {
-			result.Reason = "ACCOUNT_DISABLED"
-		}
-		return result, ErrCredentials
-	}
-	if !passwordMatches(user.PasswordHash, password) {
-		result.Reason = "WRONG_PASSWORD"
-		return result, ErrCredentials
-	}
-	if user.Status != "ENABLED" {
-		result.Reason = "ACCOUNT_DISABLED"
-		return result, ErrCredentials
+	user, result, err := s.CheckCredentials(ctx, username, password)
+	if err != nil {
+		return result, err
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	expires := now.Add(s.Lifetime)
@@ -158,6 +134,39 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 	}
 	result.Token, result.TokenType, result.ExpiresAt = token, "Bearer", expires
 	return result, nil
+}
+
+// CheckCredentials verifies a local account without issuing an admin session.
+func (s *Service) CheckCredentials(ctx context.Context, username, password string) (Account, LoginResult, error) {
+	var user Account
+	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, activation_code_hash IS NOT NULL AS activation_required").
+		Where("username = ?", username).Take(&user)
+	if errors.Is(query.Error, gorm.ErrRecordNotFound) {
+		// Keep the password work comparable for unknown and known usernames.
+		_ = HashPassword(password)
+		return Account{}, LoginResult{Reason: "UNKNOWN_ACCOUNT"}, ErrCredentials
+	}
+	if query.Error != nil {
+		return Account{}, LoginResult{}, query.Error
+	}
+	result := LoginResult{UserID: user.ID}
+	if user.ActivationRequired {
+		_ = HashPassword(password)
+		result.Reason = "ACTIVATION_REQUIRED"
+		if user.Status != "ENABLED" {
+			result.Reason = "ACCOUNT_DISABLED"
+		}
+		return Account{}, result, ErrCredentials
+	}
+	if !passwordMatches(user.PasswordHash, password) {
+		result.Reason = "WRONG_PASSWORD"
+		return Account{}, result, ErrCredentials
+	}
+	if user.Status != "ENABLED" {
+		result.Reason = "ACCOUNT_DISABLED"
+		return Account{}, result, ErrCredentials
+	}
+	return user, result, nil
 }
 
 type browserClaims struct {

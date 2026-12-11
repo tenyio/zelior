@@ -17,8 +17,8 @@ prefix = "zelior"
 password = ""
 
 [cache]
-# An empty prefix uses redis.prefix.
-prefix = ""
+# Select one backend for system parameters and dictionaries: memory or redis.
+backend = "memory"
 
 [log]
 # Daily files under logs/. Set to 0 to disable automatic deletion.
@@ -42,3 +42,10 @@ session_lifetime = "8h"
 login_window = "15m"
 login_account_limit = 5
 login_ip_limit = 30
+
+[open_platform]
+# Configure both values to enable OAuth and OIDC endpoints.
+issuer = ""
+signing_key_file = ""
+# Optional previous RSA public key published during signing key rotation.
+previous_public_key_file = ""

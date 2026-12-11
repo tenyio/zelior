@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"zelior/internal/auth"
-	"zelior/internal/cache"
-	"zelior/internal/rediskey"
+	"zelior/internal/core/cache"
 )
 
 const (
@@ -29,9 +29,13 @@ var (
 )
 
 type Dictionaries struct {
-	DB     *gorm.DB
-	Cache  *cache.Cache
-	Prefix string
+	DB    *gorm.DB
+	cache cache.Store[[]DictionaryOption]
+}
+
+func NewDictionaries(ctx context.Context, db *gorm.DB, backend cache.Backend) Dictionaries {
+	cfg := cache.CacheConfig[[]DictionaryOption]{Backend: backend, Namespace: "dict", Clone: slices.Clone[[]DictionaryOption]}
+	return Dictionaries{DB: db, cache: cfg.Setup(ctx)}
 }
 
 type DictionaryType struct {
@@ -69,7 +73,7 @@ func (d Dictionaries) Options(ctx context.Context, code string) ([]DictionaryOpt
 	if !ValidDictionaryCode(code) {
 		return nil, ErrDictionaryNotFound
 	}
-	return cache.Read(ctx, d.Cache, rediskey.CacheDictionary(d.Prefix, code), validDictionaryOptions, func(ctx context.Context) ([]DictionaryOption, error) {
+	return d.cache.Read(ctx, code, validDictionaryOptions, func(ctx context.Context) ([]DictionaryOption, error) {
 		return d.readOptions(ctx, code)
 	})
 }
@@ -122,23 +126,11 @@ func (d Dictionaries) loadCache(ctx context.Context, code string) error {
 	if !ValidDictionaryCode(code) {
 		return nil
 	}
-	err := cache.WarmRead(ctx, d.Cache, rediskey.CacheDictionary(d.Prefix, code), validDictionaryOptions, func(ctx context.Context) ([]DictionaryOption, error) {
-		return d.readOptions(ctx, code)
-	})
+	_, err := d.Options(ctx, code)
 	if errors.Is(err, ErrDictionaryNotFound) {
 		return nil
 	}
 	return err
-}
-
-func (d Dictionaries) publishCache(ctx context.Context, tx *gorm.DB, code string) error {
-	return d.Cache.Sync(ctx, rediskey.CacheDictionary(d.Prefix, code), func() (any, error) {
-		options, err := readDictionaryOptions(tx, code)
-		if errors.Is(err, ErrDictionaryNotFound) || (err == nil && !validDictionaryOptions(options)) {
-			return nil, nil
-		}
-		return options, err
-	})
 }
 
 type DictionaryQuery struct {
@@ -380,13 +372,10 @@ func (d Dictionaries) write(ctx context.Context, actor auth.Account, requestID, 
 			return err
 		}
 		code = changedCode
-		if err := enqueueCache(tx, cacheDict, code); err != nil {
-			return err
-		}
 		return auditWrite(tx, requestID, actor.ID, operation, target, id, start)
 	})
 	if err == nil && code != "" {
-		syncCacheChange(ctx, d.DB, cacheDict, code, d.publishCache)
+		d.cache.Invalidate(code)
 	}
 	return err
 }

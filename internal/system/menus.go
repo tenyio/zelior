@@ -304,7 +304,7 @@ func builtInMenu(code *string) bool {
 		ParameterList, ParameterRead, ParameterCreate, ParameterUpdate, ParameterDelete,
 		DictionaryList, DictionaryRead, DictionaryCreate, DictionaryUpdate, DictionaryDelete,
 		MenuList, MenuRead, MenuCreate, MenuUpdate, MenuDelete, OperationLogList, OperationLogRead, LoginLogList, LoginLogRead,
-		JobList, JobUpdate, JobExecute, JobRunList, monitor.Read:
+		JobList, JobUpdate, JobExecute, JobRunList, monitor.Read, "open:application:manage", "open:dict:read":
 		return true
 	}
 	return false
