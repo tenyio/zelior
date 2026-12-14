@@ -1,0 +1,57 @@
+# 开发验证
+
+在仓库根目录运行。先按 [README](../README.md) 安装 Go、Node.js、pnpm 和前端依赖。历史对照见[验证基线](verification-baseline.md)。
+
+| 命令 | 范围 |
+| --- | --- |
+| `node scripts/verify.mjs quick` | 默认 Go 测试和前端类型检查 |
+| `node scripts/verify.mjs standard` | Go 构建、vet、默认测试、devdocs 路由契约、前端类型检查回归、lint、含类型检查的生产构建 |
+| `node scripts/verify.mjs release` | standard 加隔离服务集成测试、空库迁移和 Docker 镜像构建，不推送或部署 |
+
+quick 和 standard 会从子进程环境中移除 `ZELIOR_TEST_*`，列出跳过的测试。release 要求默认测试中的认证流程、Redis 跨实例失效、生产 Swagger 排除测试及 devdocs 契约测试都有明确通过记录，遇到跳过的测试即失败。各级遇到失败即停止，退出码 0 表示该级完成，1 表示失败，2 表示命令用法错误。
+
+## 单项检查
+
+```sh
+go build ./...
+go vet ./...
+go test -count=1 ./...
+go test -tags=devdocs -count=1 -run '^TestSwaggerRouteCoverage$' ./internal/httpapi
+pnpm --dir frontend typecheck
+pnpm --dir frontend test:typecheck
+pnpm --dir frontend lint
+pnpm --dir frontend build
+```
+
+直接调用 go test 会继承测试环境变量。认证测试会迁移和初始化数据库，每轮须使用新的空库。带 devdocs 的命令只执行管理 API 契约检查，避免重复初始化同一数据库。开放平台的集成用例由 TestAuthenticationFlow 调用。改动管理 API 注解时可执行 `go generate ./internal/httpapi` 并核对生成差异。
+
+前端根 tsconfig 引用应用和 Vite 两个子项目。typecheck 通过构建模式遍历引用，test:typecheck 在临时目录为两个子项目各写入一处类型错误，要求当前检查命令同时报告两处 TS2322。
+
+## 隔离发布验证
+
+可直接在独立终端设置 `ZELIOR_TEST_DATABASE_URL`、`ZELIOR_TEST_REDIS_ADDR`，按需配置 `ZELIOR_TEST_REDIS_PASSWORD`，再运行 release。仅使用可丢弃的隔离服务，脚本无法自动判断地址所属环境。
+
+也可使用以下 PowerShell 示例。需要 Docker 引擎、Compose 和镜像访问权限。每次创建随机项目、临时存储和本机随机端口。请在新的 PowerShell 窗口执行，结束后关闭窗口。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$project = 'zelior-test-' + [guid]::NewGuid().ToString('N')
+$env:ZELIOR_TEST_PG_PASSWORD = [guid]::NewGuid().ToString('N')
+$compose = @('compose', '-p', $project, '-f', 'scripts/compose.test.yaml')
+try {
+    docker @compose up -d --wait
+    if ($LASTEXITCODE) { throw 'Cannot start test services' }
+    $pg = docker @compose port postgres 5432
+    $redis = docker @compose port redis 6379
+    if (!$pg -or !$redis) { throw 'Missing test ports' }
+    $env:ZELIOR_TEST_DATABASE_URL = "postgres://postgres:$($env:ZELIOR_TEST_PG_PASSWORD)@$pg/zelior_test?sslmode=disable"
+    $env:ZELIOR_TEST_REDIS_ADDR = $redis
+    $env:ZELIOR_TEST_REDIS_PASSWORD = ''
+    node scripts/verify.mjs release
+    if ($LASTEXITCODE) { throw 'Release verification failed' }
+} finally {
+    docker @compose down
+}
+```
+
+镜像构建验证仅使用本地 Docker 构建器，不验证线上部署、已有数据库升级或完整 OIDC 互操作性。

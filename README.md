@@ -53,14 +53,11 @@ sh deploy/scripts/up.sh
 ## 验证
 
 ```sh
-go build ./...
-go vet ./...
-go test ./...
-pnpm --dir frontend build
-pnpm --dir frontend lint
+node scripts/verify.mjs quick
+node scripts/verify.mjs standard
 ```
 
-完整认证集成测试需要 `ZELIOR_TEST_DATABASE_URL` 和 `ZELIOR_TEST_REDIS_ADDR`，请指向隔离的空库和 Redis 测试实例。
+日常开发选 quick，提交前选 standard。发布前用 release 验证隔离空库迁移、认证、Redis 与镜像构建。各级检查范围、单项命令和隔离服务启动步骤见[开发验证](docs/development.md)。
 
 ## 许可证
 
