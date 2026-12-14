@@ -47,6 +47,7 @@ type item[V any] struct {
 }
 
 type remoteStore[K comparable, V any] interface {
+	recheck(context.Context, K, string, string) (result[V], bool)
 	lookup(context.Context, K, string) (result[V], string, bool)
 	fill(context.Context, string, string, result[V], time.Time)
 	invalidate(context.Context, string) error
@@ -166,6 +167,12 @@ func (c *Cache[K, V]) Get(ctx context.Context, k K) (V, error) {
 func (c *Cache[K, V]) load(k K, id flightKey, f *flight[V], start time.Time) {
 	ctx, cancel := context.WithTimeout(c.life, loadTimeout)
 	defer cancel()
+	if c.remote != nil {
+		if r, ok := c.remote.recheck(ctx, k, id.key, id.marker); ok {
+			c.complete(id, f, r, time.Time{})
+			return
+		}
+	}
 	began := time.Now()
 	c.stats.loads.Add(1)
 	value, err := c.cfg.Load(ctx, k)
@@ -198,6 +205,9 @@ func (c *Cache[K, V]) load(k K, id flightKey, f *flight[V], start time.Time) {
 	if c.remote != nil {
 		c.remote.fill(ctx, id.key, id.marker, r, expires)
 	}
+	c.complete(id, f, r, expires)
+}
+func (c *Cache[K, V]) complete(id flightKey, f *flight[V], r result[V], expires time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// Invalidation detaches the old flight. It can finish for existing
