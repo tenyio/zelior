@@ -59,6 +59,10 @@ func Authorize(tx *gorm.DB, account Account, operation string) error {
 	if err != nil {
 		return err
 	}
+	return enforceGrants(roles, operation)
+}
+
+func enforceGrants(roles []grantedRole, operation string) error {
 	policy, err := model.NewModelFromString(`[request_definition]
 r = role, op
 [policy_definition]
