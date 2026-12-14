@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -43,9 +44,8 @@ type integrationFixture struct {
 	redisProbeUnavailable bool
 }
 
-func newIntegrationFixture(t testing.TB) *integrationFixture {
+func migrationFixture(t testing.TB) (*sql.DB, *goose.Provider) {
 	t.Helper()
-	f := &integrationFixture{}
 	dsn := os.Getenv("ZELIOR_TEST_DATABASE_URL")
 	redisAddr := os.Getenv("ZELIOR_TEST_REDIS_ADDR")
 	if dsn == "" || redisAddr == "" {
@@ -71,10 +71,6 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 			t.Error(err)
 		}
 	})
-	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}))
-	if err != nil {
-		t.Fatal(err)
-	}
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.Files)
 	if err != nil {
 		t.Fatal(err)
@@ -82,9 +78,21 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	if err := migrations.CheckApplied(t.Context(), sqlDB, provider); !errors.Is(err, migrations.ErrPending) {
 		t.Fatalf("empty database should have pending migrations: %v", err)
 	}
+	return sqlDB, provider
+}
+
+func newIntegrationFixture(t testing.TB) *integrationFixture {
+	t.Helper()
+	f := &integrationFixture{}
+	redisAddr := os.Getenv("ZELIOR_TEST_REDIS_ADDR")
+	sqlDB, provider := migrationFixture(t)
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	applied, err := provider.Up(t.Context())
-	if err != nil || len(applied) != 6 {
-		t.Fatalf("expected 6 migrations on a fresh database, applied=%d: %v", len(applied), err)
+	if want := len(provider.ListSources()); err != nil || want == 0 || len(applied) != want {
+		t.Fatalf("fresh database applied %d of %d migrations: %v", len(applied), want, err)
 	}
 	applied, err = provider.Up(t.Context())
 	if err != nil || len(applied) != 0 {

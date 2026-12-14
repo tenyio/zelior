@@ -75,7 +75,7 @@ try {
   }
   const required = ["zelior/internal/httpapi.TestSwaggerExcludedFromReleaseBuild"]
   if (release) {
-    for (const test of ["TestAuthenticationFlow", "TestOpenApplicationCascade",
+    for (const test of ["TestMigrationUpgrade", "TestAuthenticationFlow", "TestOpenApplicationCascade",
       "TestOpenAuthorizationCodeRedis", "TestParameters", "TestTypedParameters", "TestDictionaries", "TestMonitorAndJobs"]) {
       required.push("zelior/internal/httpapi." + test)
     }
