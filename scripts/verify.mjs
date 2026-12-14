@@ -76,10 +76,11 @@ try {
   const required = ["zelior/internal/httpapi.TestSwaggerExcludedFromReleaseBuild"]
   if (release) {
     for (const test of ["TestAuthenticationFlow", "TestOpenApplicationCascade",
-      "TestOpenAuthorizationCodeRedis", "TestParameters", "TestDictionaries", "TestMonitorAndJobs"]) {
+      "TestOpenAuthorizationCodeRedis", "TestParameters", "TestTypedParameters", "TestDictionaries", "TestMonitorAndJobs"]) {
       required.push("zelior/internal/httpapi." + test)
     }
-    required.push("zelior/internal/core/cache.TestRedisCacheSharesInvalidation")
+    required.push("zelior/internal/core/cache.TestRedisCacheSharesInvalidation",
+      "zelior/internal/core/cache.TestSharedContract", "zelior/internal/core/cache.TestConcurrentContract")
   }
   goTests(["./..."], required)
   frontend("test")

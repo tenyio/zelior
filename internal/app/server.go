@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"zelior/internal/config"
+	"zelior/internal/core/cache"
 	"zelior/internal/httpapi"
 	"zelior/internal/monitor"
 	"zelior/internal/openplatform"
@@ -90,6 +91,9 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 		return err
 	}
 
+	go monitor.LogCacheStats(serviceContext, log, map[string]func() cache.Stats{
+		"dict": services.Dictionaries.CacheStats, "parameter": services.Parameters.CacheStats,
+	})
 	stopWarmup := startCacheWarmup(ctx, log, services.Parameters, services.Dictionaries, checkMigrations, cacheJobs)
 	defer stopWarmup()
 	stopScheduledJobs := startScheduledJobs(ctx, log, jobs, checkMigrations)
