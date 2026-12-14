@@ -2,7 +2,8 @@ import { useEffect, useState } from "react"
 
 import { RecordDialog } from "@/components/shared/record-dialog"
 import { Button } from "@/components/ui/button"
-import { api, ApiError, type OpenClient, type OpenGrant } from "@/lib/api"
+import { ApiError } from "@/lib/http"
+import { openApi, type OpenClient, type OpenGrant } from "./api"
 
 export function OpenGrants({ client, token, onExpired, onClose }: {
   client: OpenClient
@@ -20,7 +21,7 @@ export function OpenGrants({ client, token, onExpired, onClose }: {
 
   useEffect(() => {
     const controller = new AbortController()
-    void api.openGrants(token, client.id, cursor, controller.signal).then((data) => {
+    void openApi.openGrants(token, client.id, cursor, controller.signal).then((data) => {
       if (!controller.signal.aborted) setResponse({ cursor, data })
     }).catch((reason: unknown) => {
       if (controller.signal.aborted) return
@@ -34,7 +35,7 @@ export function OpenGrants({ client, token, onExpired, onClose }: {
     setBusy(true)
     setError("")
     try {
-      await api.revokeOpenGrant(token, client.id, grant.id)
+      await openApi.revokeOpenGrant(token, client.id, grant.id)
       setRemoved((previous) => [...previous, grant.id])
       setConfirm(undefined)
     } catch (reason) {

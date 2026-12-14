@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
-import { api, ApiError, type OpenApplication, type OpenClient, type OpenClientKind } from "@/lib/api"
+import { ApiError } from "@/lib/http"
+import { openApi, type OpenApplication, type OpenClient, type OpenClientKind } from "./api"
 import type { ListPage } from "@/lib/list-query"
 import { OpenGrants } from "./open-grants"
 
@@ -45,7 +46,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
   useEffect(() => {
     const controller = new AbortController()
     const params = new URLSearchParams({ ...filters, page: String(page), page_size: String(size) })
-    void api.openApplications(token, params, controller.signal).then((result) => {
+    void openApi.openApplications(token, params, controller.signal).then((result) => {
       if (controller.signal.aborted) return
       const lastPage = Math.max(1, Math.ceil(result.total / result.page_size))
       if (page > lastPage) setPage(lastPage)
@@ -75,7 +76,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
     setFormError("")
     try {
       if (action.kind === "application") {
-        await api.saveOpenApplication(token, {
+        await openApi.saveOpenApplication(token, {
           name: String(form.get("name")).trim(),
           enabled: form.has("enabled"),
           version: action.app?.version,
@@ -83,8 +84,8 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
         show()
       } else if (action.kind === "client" || action.kind === "rotate") {
         const client = action.kind === "rotate"
-          ? await api.rotateOpenSecret(token, action.app, action.client)
-          : await api.saveOpenClient(token, action.app, {
+          ? await openApi.rotateOpenSecret(token, action.app, action.client)
+          : await openApi.saveOpenClient(token, action.app, {
             name: String(form.get("name")).trim(),
             kind: (action.client?.kind ?? String(form.get("kind"))) as OpenClientKind,
             enabled: form.has("enabled"),
@@ -111,7 +112,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
     setBusy(true)
     setFormError("")
     try {
-      await api.deleteOpenApplication(token, app)
+      await openApi.deleteOpenApplication(token, app)
       show()
       setNotice("应用及其客户端和授权已删除。")
       refresh()

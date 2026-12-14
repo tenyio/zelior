@@ -1,4 +1,9 @@
+import { openApi } from "../features/open-platform/api.ts"
+import { request } from "./http.ts"
 import type { ListPage } from "@/lib/list-query"
+
+export { ApiError } from "./http.ts"
+export type { OpenApplication, OpenClient, OpenClientInput, OpenClientKind, OpenGrant } from "../features/open-platform/api.ts"
 
 const tokenCookie = "Admin-Token"
 
@@ -13,39 +18,6 @@ export type Account = {
   birthday?: string
   phone_number?: string
   location?: string
-}
-
-export type OpenClientKind = "DESKTOP" | "WEB" | "SPA"
-
-export type OpenClientInput = {
-  name: string
-  kind: OpenClientKind
-  enabled: boolean
-  redirect_uris: string[]
-  origins: string[]
-  scopes: string[]
-}
-
-export type OpenClient = OpenClientInput & {
-  id: string
-  client_id: string
-  version: number
-}
-
-export type OpenApplication = {
-  id: string
-  name: string
-  enabled: boolean
-  version: number
-  clients: OpenClient[]
-}
-
-export type OpenGrant = {
-  id: string
-  username: string
-  scopes: string
-  created_at: string
-  expires_at: string
 }
 
 type MonitorProbe = { available: boolean; latency_ms: number }
@@ -287,17 +259,6 @@ export type NewMenu = MenuChanges &
   MenuDestination &
   Pick<MenuRecord, "kind" | "permission_code">
 
-export class ApiError extends Error {
-  readonly status: number
-  readonly code: string
-
-  constructor(status: number, code: string, message: string) {
-    super(message)
-    this.status = status
-    this.code = code
-  }
-}
-
 export function getToken() {
   return document.cookie
     .split(/;\s*/)
@@ -318,78 +279,13 @@ export function clearCredentials() {
   writeCookie("", new Date(0))
 }
 
-type RequestOptions = {
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
-  body?: object
-  token?: string
-  signal?: AbortSignal
-}
-
-async function request<T>(
-  path: string,
-  options: RequestOptions = {}
-): Promise<T> {
-  const { method = "GET", body, token, signal } = options
-  const headers = new Headers({ Accept: "application/json" })
-  if (token) headers.set("Authorization", `Bearer ${token}`)
-  if (body) headers.set("Content-Type", "application/json")
-
-  const response = await fetch(`/api/v1${path}`, {
-    method,
-    headers,
-    signal,
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  if (response.status === 204) return undefined as T
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) {
-    throw new ApiError(
-      response.status,
-      payload?.error?.code ?? "REQUEST_FAILED",
-      payload?.error?.message ?? "请求未完成，请确认后端服务可用。"
-    )
-  }
-  if (payload === null) throw new Error("后端未返回有效的 JSON 响应。")
-  return payload as T
-}
-
 function dictionaryPath(parentID?: string, id?: string) {
   const collection = parentID ? `/dict-types/${parentID}/items` : "/dict-types"
   return id ? `${collection}/${id}` : collection
 }
 
 export const api = {
-  openApplications(token: string, params: URLSearchParams, signal: AbortSignal) {
-    return request<ListPage<OpenApplication>>(`/open-applications?${params}`, { token, signal })
-  },
-  async saveOpenApplication(token: string, body: { name: string; enabled: boolean; version?: number }, id?: string) {
-    return (await request<{ data: OpenApplication }>(id ? `/open-applications/${id}` : "/open-applications", {
-      token, body, method: id ? "PUT" : "POST",
-    })).data
-  },
-  deleteOpenApplication(token: string, app: Pick<OpenApplication, "id" | "version">) {
-    return request<void>(`/open-applications/${app.id}?version=${app.version}`, { token, method: "DELETE" })
-  },
-  async saveOpenClient(token: string, app: string, body: OpenClientInput & { version?: number }, id?: string) {
-    const path = `/open-applications/${app}/clients`
-    return (await request<{ data: OpenClient & { client_secret?: string } }>(id ? `${path}/${id}` : path, {
-      token, body, method: id ? "PUT" : "POST",
-    })).data
-  },
-  async rotateOpenSecret(token: string, app: string, client: OpenClient) {
-    return (await request<{ data: OpenClient & { client_secret: string } }>(
-      `/open-applications/${app}/clients/${client.id}/rotate`,
-      { token, method: "POST", body: { version: client.version } },
-    )).data
-  },
-  async openGrants(token: string, client: string, after: string, signal: AbortSignal) {
-    return (await request<{ data: OpenGrant[] }>(
-      `/open-applications/clients/${client}/grants?after=${encodeURIComponent(after)}`, { token, signal },
-    )).data
-  },
-  revokeOpenGrant(token: string, client: string, grant: string) {
-    return request<void>(`/open-applications/clients/${client}/grants/${grant}`, { token, method: "DELETE" })
-  },
+  ...openApi,
   async dictionaryOptions(token: string, code: string, signal?: AbortSignal) {
     return (await request<{ data: DictionaryOption[] }>(`/dicts/${encodeURIComponent(code)}`, { token, signal })).data
   },

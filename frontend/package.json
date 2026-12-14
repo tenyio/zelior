@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc -b",
+    "test": "node --test scripts/api.test.mjs",
     "test:typecheck": "node scripts/test-typecheck.mjs",
     "preview": "vite preview"
   },
