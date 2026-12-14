@@ -2,7 +2,10 @@ name: zelior
 
 services:
   zelior:
-    image: ${ZELIOR_IMAGE:-tenyon/zelior:1.0.1}
+    image: ${ZELIOR_IMAGE:-tenyon/zelior:1.0.2}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
     environment:
       ZELIOR_DATABASE_URL: ${ZELIOR_DATABASE_URL:?Set ZELIOR_DATABASE_URL}
       ZELIOR_JWT_SECRET: ${ZELIOR_JWT_SECRET:?Set ZELIOR_JWT_SECRET}

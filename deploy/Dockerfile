@@ -1,13 +1,13 @@
-FROM golang:1.27.5-bookworm AS api-build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS api-build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download && go mod verify
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY migrations/ ./migrations/
-ARG ZELIOR_VERSION=1.0.1
+ARG ZELIOR_VERSION=1.0.2
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${ZELIOR_VERSION}" -o /out/zelior ./cmd/zelior
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${ZELIOR_VERSION}" -o /out/zelior ./cmd/zelior
 RUN --mount=type=cache,target=/go/pkg/mod set -eu; \
     CGO_ENABLED=0 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/zelior > /tmp/modules; \
     sort -u /tmp/modules -o /tmp/modules; \
@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/go/pkg/mod set -eu; \
         -exec cp --parents -t /out/licenses {} +; \
     done < /tmp/modules
 
-FROM node:24.24.0-bookworm-slim AS frontend-build
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS frontend-build
 WORKDIR /src
 RUN npm install --global pnpm@11.29.1
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
@@ -33,7 +33,7 @@ RUN mkdir -p /out/licenses && \
       -exec cp --parents -t /out/licenses {} +
 
 FROM scratch
-ARG ZELIOR_VERSION=1.0.1
+ARG ZELIOR_VERSION=1.0.2
 LABEL org.opencontainers.image.title="Zelior" org.opencontainers.image.version="${ZELIOR_VERSION}"
 LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
