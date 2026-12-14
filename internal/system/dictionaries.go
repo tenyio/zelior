@@ -30,13 +30,19 @@ var (
 
 type Dictionaries struct {
 	DB    *gorm.DB
-	cache cache.Store[[]DictionaryOption]
+	cache *cache.Cache[string, []DictionaryOption]
 }
 
 func NewDictionaries(ctx context.Context, db *gorm.DB, backend cache.Backend) Dictionaries {
-	cfg := cache.CacheConfig[[]DictionaryOption]{Backend: backend, Namespace: "dict", Clone: slices.Clone[[]DictionaryOption]}
-	return Dictionaries{DB: db, cache: cfg.Setup(ctx)}
+	d := Dictionaries{DB: db}
+	d.cache = cache.MustNew(ctx, backend, cache.Config[string, []DictionaryOption]{
+		Namespace: "dict", Key: func(code string) string { return code }, Load: d.readOptions,
+		Validate: func(_ string, v []DictionaryOption) bool { return validDictionaryOptions(v) },
+		Clone:    slices.Clone[[]DictionaryOption], NotFound: ErrDictionaryNotFound,
+	})
+	return d
 }
+func (d Dictionaries) CacheStats() cache.Stats { return d.cache.Stats() }
 
 type DictionaryType struct {
 	ID        int64     `json:"id,string"`
@@ -73,9 +79,7 @@ func (d Dictionaries) Options(ctx context.Context, code string) ([]DictionaryOpt
 	if !ValidDictionaryCode(code) {
 		return nil, ErrDictionaryNotFound
 	}
-	return d.cache.Read(ctx, code, validDictionaryOptions, func(ctx context.Context) ([]DictionaryOption, error) {
-		return d.readOptions(ctx, code)
-	})
+	return d.cache.Get(ctx, code)
 }
 
 func (d Dictionaries) readOptions(ctx context.Context, code string) ([]DictionaryOption, error) {
@@ -375,7 +379,7 @@ func (d Dictionaries) write(ctx context.Context, actor auth.Account, requestID, 
 		return auditWrite(tx, requestID, actor.ID, operation, target, id, start)
 	})
 	if err == nil && code != "" {
-		d.cache.Invalidate(code)
+		_ = d.cache.Invalidate(ctx, code)
 	}
 	return err
 }

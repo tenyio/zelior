@@ -36,13 +36,24 @@ var (
 
 type Parameters struct {
 	DB    *gorm.DB
-	cache cache.Store[parameterValue]
+	cache *cache.Cache[string, parameterValue]
 }
 
 func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Parameters {
-	cfg := cache.CacheConfig[parameterValue]{Backend: backend, Namespace: "parameter"}
-	return Parameters{DB: db, cache: cfg.Setup(ctx)}
+	return Parameters{DB: db, cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
+		Namespace: "parameter", Key: func(key string) string { return key }, Immutable: true, NotFound: ErrParameterNotFound,
+		Load: func(ctx context.Context, key string) (parameterValue, error) {
+			if key == InitialPasswordKey {
+				return parameterValue{}, ErrParameterFields
+			}
+			return readParameterValue(db.WithContext(ctx), key)
+		},
+		Validate: func(key string, v parameterValue) bool {
+			return key != InitialPasswordKey && validateParameter(key, v.Type, v.Value) == nil
+		},
+	})}
 }
+func (p Parameters) CacheStats() cache.Stats { return p.cache.Stats() }
 
 type Parameter struct {
 	ID          int64     `json:"id,string"`
@@ -150,9 +161,7 @@ func (p Parameters) Value(ctx context.Context, key string) (value, valueType str
 	if len(key) > 100 || !parameterKeyPattern.MatchString(key) {
 		return "", "", ErrParameterFields
 	}
-	result, err := p.cache.Read(ctx, key, cacheableParameterValue, func(ctx context.Context) (parameterValue, error) {
-		return readParameterValue(p.DB.WithContext(ctx), key)
-	})
+	result, err := p.cache.Get(ctx, key)
 	return result.Value, result.Type, err
 }
 
@@ -173,10 +182,6 @@ func (p Parameters) loadCache(ctx context.Context, key string) error {
 		return nil
 	}
 	return err
-}
-
-func cacheableParameterValue(data parameterValue) bool {
-	return validParameterValue(data.Type, data.Value)
 }
 
 func (p Parameters) Create(ctx context.Context, account auth.Account, requestID string, input Parameter) (Parameter, error) {
@@ -211,7 +216,7 @@ func (p Parameters) Create(ctx context.Context, account auth.Account, requestID 
 		return auditWrite(tx, requestID, account.ID, ParameterCreate, "PARAMETER", row.ID, start)
 	})
 	if err == nil {
-		p.cache.Invalidate(row.Key)
+		_ = p.cache.Invalidate(ctx, row.Key)
 	}
 	return row, err
 }
@@ -263,7 +268,7 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		return auditWrite(tx, requestID, account.ID, ParameterUpdate, "PARAMETER", id, start)
 	})
 	if err == nil && valueChanged && row.Key != InitialPasswordKey {
-		p.cache.Invalidate(row.Key)
+		_ = p.cache.Invalidate(ctx, row.Key)
 	}
 	redactParameter(&row)
 	return row, err
@@ -285,7 +290,7 @@ func (p Parameters) Delete(ctx context.Context, account auth.Account, requestID 
 		return auditWrite(tx, requestID, account.ID, ParameterDelete, "PARAMETER", id, start)
 	})
 	if err == nil {
-		p.cache.Invalidate(row.Key)
+		_ = p.cache.Invalidate(ctx, row.Key)
 	}
 	return err
 }
