@@ -74,9 +74,15 @@ try {
     run("go", ["vet", "./..."])
   }
   const required = ["zelior/internal/httpapi.TestSwaggerExcludedFromReleaseBuild"]
-  if (release) required.push("zelior/internal/httpapi.TestAuthenticationFlow",
-    "zelior/internal/core/cache.TestRedisCacheSharesInvalidation")
+  if (release) {
+    for (const test of ["TestAuthenticationFlow", "TestOpenApplicationCascade",
+      "TestOpenAuthorizationCodeRedis", "TestParameters", "TestDictionaries", "TestMonitorAndJobs"]) {
+      required.push("zelior/internal/httpapi." + test)
+    }
+    required.push("zelior/internal/core/cache.TestRedisCacheSharesInvalidation")
+  }
   goTests(["./..."], required)
+  frontend("test")
   if (profile === "quick") {
     frontend("typecheck")
   } else {

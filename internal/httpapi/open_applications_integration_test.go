@@ -92,3 +92,8 @@ func testOpenApplicationCascade(t *testing.T, db *gorm.DB,
 		t.Fatalf("expected one successful deletion audit, got %d: %v", logged, err)
 	}
 }
+
+func TestOpenApplicationCascade(t *testing.T) {
+	f, token := newAdminFixture(t)
+	testOpenApplicationCascade(t, f.db, f.requester(t), token, f.loginOperator(t))
+}

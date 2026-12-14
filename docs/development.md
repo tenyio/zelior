@@ -4,11 +4,11 @@
 
 | 命令 | 范围 |
 | --- | --- |
-| `node scripts/verify.mjs quick` | 默认 Go 测试和前端类型检查 |
-| `node scripts/verify.mjs standard` | Go 构建、vet、默认测试、devdocs 路由契约、前端类型检查回归、lint、含类型检查的生产构建 |
+| `node scripts/verify.mjs quick` | 默认 Go 测试、前端行为测试和类型检查 |
+| `node scripts/verify.mjs standard` | Go 构建、vet、默认测试、devdocs 路由契约、前端行为测试、类型检查回归、lint、含类型检查的生产构建 |
 | `node scripts/verify.mjs release` | standard 加隔离服务集成测试、空库迁移和 Docker 镜像构建，不推送或部署 |
 
-quick 和 standard 会从子进程环境中移除 `ZELIOR_TEST_*`，列出跳过的测试。release 要求默认测试中的认证流程、Redis 跨实例失效、生产 Swagger 排除测试及 devdocs 契约测试都有明确通过记录，遇到跳过的测试即失败。各级遇到失败即停止，退出码 0 表示该级完成，1 表示失败，2 表示命令用法错误。
+quick 和 standard 会从子进程环境中移除 `ZELIOR_TEST_*`，列出跳过的测试。release 要求默认测试中的认证流程、开放平台、参数、字典、监控与任务、Redis 跨实例失效、生产 Swagger 排除测试及 devdocs 契约测试都有明确通过记录，遇到跳过的测试即失败。各级遇到失败即停止，退出码 0 表示该级完成，1 表示失败，2 表示命令用法错误。
 
 ## 单项检查
 
@@ -17,15 +17,18 @@ go build ./...
 go vet ./...
 go test -count=1 ./...
 go test -tags=devdocs -count=1 -run '^TestSwaggerRouteCoverage$' ./internal/httpapi
+pnpm --dir frontend test
 pnpm --dir frontend typecheck
 pnpm --dir frontend test:typecheck
 pnpm --dir frontend lint
 pnpm --dir frontend build
 ```
 
-直接调用 go test 会继承测试环境变量。认证测试会迁移和初始化数据库，每轮须使用新的空库。带 devdocs 的命令只执行管理 API 契约检查，避免重复初始化同一数据库。开放平台的集成用例由 TestAuthenticationFlow 调用。改动管理 API 注解时可执行 `go generate ./internal/httpapi` 并核对生成差异。
+直接调用 go test 会继承测试环境变量。集成测试会迁移和初始化数据库，每轮须使用新的隔离空库。测试账号需要在测试库内创建 schema 的权限。每个 HTTP 集成用例使用随机 schema 和 Redis 前缀，结束时删除自己创建的 schema。带 devdocs 的命令只执行管理 API 契约检查，避免重复初始化同一数据库。改动管理 API 注解时可执行 `go generate ./internal/httpapi` 并核对生成差异。
 
-前端根 tsconfig 引用应用和 Vite 两个子项目。typecheck 通过构建模式遍历引用，test:typecheck 在临时目录为两个子项目各写入一处类型错误，要求当前检查命令同时报告两处 TS2322。
+在隔离环境中可单独运行 `go test -count=1 -run ^TestParameters$ ./internal/httpapi`。其余独立入口为 `TestAuthenticationFlow`、`TestOpenApplicationCascade`、`TestOpenAuthorizationCodeRedis`、`TestDictionaries` 和 `TestMonitorAndJobs`。用 `go test -shuffle=on -count=1 ./internal/httpapi ./internal/core/cache` 检查顺序依赖。
+
+前端行为测试使用 Node 24 自带的测试运行器和 TypeScript 类型擦除，模拟 fetch 验证开放平台请求。前端根 tsconfig 引用应用和 Vite 两个子项目。typecheck 通过构建模式遍历引用，test:typecheck 在临时目录为两个子项目各写入一处类型错误，要求当前检查命令同时报告两处 TS2322。
 
 ## 隔离发布验证
 

@@ -202,3 +202,8 @@ func codeHash(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
+
+func TestOpenAuthorizationCodeRedis(t *testing.T) {
+	f, token := newAdminFixture(t)
+	testOpenAuthorizationCodeRedis(t, f.db, f.client, f.prefix, f.requester(t), token)
+}
