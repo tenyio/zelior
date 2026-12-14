@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	ErrInvalid = errors.New("invalid cache value")
-	ErrBusy    = errors.New("cache load capacity exhausted")
+	ErrLoaderPanic = errors.New("cache loader panicked")
+	ErrInvalid     = errors.New("invalid cache value")
+	ErrBusy        = errors.New("cache load capacity exhausted")
 )
 
 // Config is bound once at startup. Key must uniquely encode every dimension of
@@ -85,11 +86,19 @@ func newCache[K comparable, V any](ctx context.Context, cfg Config[K, V]) *Cache
 	if cfg.MaxLoads == 0 {
 		cfg.MaxLoads = 32
 	}
-	if ctx == nil || strings.TrimSpace(cfg.Namespace) == "" || strings.Contains(cfg.Namespace, ":") || cfg.Key == nil || cfg.Load == nil || cfg.Validate == nil ||
-		cfg.Immutable == (cfg.Clone != nil) || cfg.TTL < time.Millisecond || cfg.Jitter < 0 || cfg.Jitter > cfg.TTL-time.Millisecond ||
-		cfg.CleanupInterval < 0 || cfg.MaxEntries < 1 || cfg.MaxLoads < 1 || cfg.NegativeTTL < 0 || cfg.NegativeTTL > cfg.TTL ||
-		(cfg.NegativeTTL != 0 && (cfg.NotFound == nil || cfg.NegativeTTL < time.Millisecond)) {
-		panic("cache: invalid configuration")
+	switch {
+	case ctx == nil || strings.TrimSpace(cfg.Namespace) == "" || strings.Contains(cfg.Namespace, ":"):
+		panic("cache: service context and namespace without colon required")
+	case cfg.Key == nil || cfg.Load == nil || cfg.Validate == nil:
+		panic("cache: key, loader and validator required")
+	case cfg.Immutable == (cfg.Clone != nil):
+		panic("cache: specify exactly one of Immutable or Clone")
+	case cfg.TTL < time.Millisecond || cfg.Jitter < 0 || cfg.Jitter > cfg.TTL-time.Millisecond:
+		panic("cache: TTL after jitter must be at least one millisecond")
+	case cfg.CleanupInterval < 0 || cfg.MaxEntries < 1 || cfg.MaxLoads < 1:
+		panic("cache: invalid cleanup or capacity limits")
+	case cfg.NegativeTTL != 0 && (cfg.NotFound == nil || cfg.NegativeTTL < time.Millisecond || cfg.NegativeTTL > cfg.TTL):
+		panic("cache: negative TTL requires a not-found error and must be within TTL")
 	}
 	return &Cache[K, V]{life: ctx, cfg: cfg, flights: make(map[flightKey]*flight[V]), slots: make(chan struct{}, cfg.MaxLoads)}
 }
@@ -122,7 +131,8 @@ func (c *Cache[K, V]) Get(ctx context.Context, k K) (V, error) {
 		}
 		if hit {
 			c.stats.hits.Add(1)
-			return c.unpack(r)
+			// Redis decoded a private value for this caller.
+			return r.value, r.err
 		}
 		id.marker = marker
 	}
@@ -165,6 +175,14 @@ func (c *Cache[K, V]) Get(ctx context.Context, k K) (V, error) {
 }
 
 func (c *Cache[K, V]) load(k K, id flightKey, f *flight[V], start time.Time) {
+	// The goroutine is outside HTTP recovery. A faulty loader must not
+	// terminate the process or strand every waiter and capacity slot.
+	defer func() {
+		if recover() != nil {
+			c.stats.errors.Add(1)
+			c.complete(id, f, result[V]{err: ErrLoaderPanic}, time.Time{})
+		}
+	}()
 	ctx, cancel := context.WithTimeout(c.life, loadTimeout)
 	defer cancel()
 	if c.remote != nil {
@@ -207,6 +225,7 @@ func (c *Cache[K, V]) load(k K, id flightKey, f *flight[V], start time.Time) {
 	}
 	c.complete(id, f, r, expires)
 }
+
 func (c *Cache[K, V]) complete(id flightKey, f *flight[V], r result[V], expires time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -42,6 +42,7 @@ func NewDictionaries(ctx context.Context, db *gorm.DB, backend cache.Backend) Di
 	})
 	return d
 }
+
 func (d Dictionaries) CacheStats() cache.Stats { return d.cache.Stats() }
 
 type DictionaryType struct {

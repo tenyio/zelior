@@ -168,3 +168,51 @@ func TestClone(t *testing.T) {
 		t.Fatal(source, c.Stats())
 	}
 }
+
+func TestLoadPanicReleasesWaiters(t *testing.T) {
+	cfg := stringsConfig(func(_ context.Context, k string) (string, error) {
+		if k == "bad" {
+			panic("loader failed")
+		}
+		return k, nil
+	})
+	cfg.MaxLoads = 1
+	c := MustLocal(t.Context(), cfg)
+	if _, err := c.Get(t.Context(), "bad"); err != ErrLoaderPanic {
+		t.Fatal(err)
+	}
+	if v, err := c.Get(t.Context(), "ok"); err != nil || v != "ok" {
+		t.Fatal(v, err)
+	}
+}
+
+func TestTTLAndWarmupTradeoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		for _, tc := range []struct {
+			ttl  time.Duration
+			warm bool
+			want uint64
+		}{
+			{30 * time.Second, false, 20}, {30 * time.Second, true, 21}, {5 * time.Minute, false, 2}, {5 * time.Minute, true, 3},
+		} {
+			cfg := stringsConfig(func(_ context.Context, key string) (string, error) { return key, nil })
+			cfg.TTL = tc.ttl
+			c := MustLocal(ctx, cfg)
+			if tc.warm {
+				c.Get(ctx, "k")
+			}
+			time.Sleep(time.Minute)
+			for range 600 {
+				if _, err := c.Get(ctx, "k"); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+			}
+			if n := c.Stats().Loads; n != tc.want {
+				t.Fatal(tc, n)
+			}
+		}
+	})
+}

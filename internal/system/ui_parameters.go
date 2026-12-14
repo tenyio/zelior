@@ -25,11 +25,11 @@ type UISettings struct {
 
 func (p Parameters) UISettings(ctx context.Context) UISettings {
 	settings := UISettings{AppName: "Zelior", DefaultPageSize: 10}
-	if value, kind, err := p.Value(ctx, UIAppNameKey); err == nil && validateParameter(UIAppNameKey, kind, value) == nil {
+	if value, err := p.String(ctx, UIAppNameKey); err == nil {
 		settings.AppName = value
 	}
-	if value, kind, err := p.Value(ctx, UIDefaultPageSizeKey); err == nil && validateParameter(UIDefaultPageSizeKey, kind, value) == nil {
-		settings.DefaultPageSize, _ = strconv.Atoi(value)
+	if size, err := p.Int(ctx, UIDefaultPageSizeKey); err == nil {
+		settings.DefaultPageSize = int(size)
 	}
 	return settings
 }

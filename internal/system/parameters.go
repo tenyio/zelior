@@ -53,6 +53,7 @@ func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Para
 		},
 	})}
 }
+
 func (p Parameters) CacheStats() cache.Stats { return p.cache.Stats() }
 
 type Parameter struct {

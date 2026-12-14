@@ -122,3 +122,36 @@ func TestParameters(t *testing.T) {
 		t.Fatalf("want three parameter mutation audits, got %d: %v", parameterAudits, err)
 	}
 }
+
+func TestTypedParameters(t *testing.T) {
+	f := newIntegrationFixture(t)
+	p, ctx := f.parameters, t.Context()
+	if err := f.db.Exec(`INSERT INTO sys_parameter (key,value_type,value) VALUES ('test.enabled','BOOLEAN','true'),('test.json','JSON','{"items":[1]}')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := p.Bool(ctx, "test.enabled"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := p.String(ctx, "test.enabled"); !errors.Is(err, system.ErrParameterValue) {
+		t.Fatal(err)
+	}
+	if _, err := p.String(ctx, system.InitialPasswordKey); !errors.Is(err, system.ErrParameterFields) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		v, err := system.ReadJSON[map[string][]int](ctx, p, "test.json")
+		if err != nil || !slices.Equal(v["items"], []int{1}) {
+			t.Fatal(v, err)
+		}
+		v["items"][0] = 2
+	}
+	if _, err := system.ReadJSON[int](ctx, p, "test.json"); err == nil {
+		t.Fatal("incompatible JSON decoded")
+	}
+	if _, err := p.Int(ctx, "test.missing"); !errors.Is(err, system.ErrParameterNotFound) {
+		t.Fatal(err)
+	}
+	if s := p.CacheStats(); s.Hits < 2 || s.Loads != 3 {
+		t.Fatal(s)
+	}
+}
