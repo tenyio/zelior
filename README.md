@@ -25,6 +25,8 @@ jwt_secret = ""
 
 系统参数和数据字典通过 `[cache].backend` 选择单一缓存后端，默认 `memory`，可设为 `redis`。环境变量 `ZELIOR_CACHE_BACKEND` 可覆盖此配置。会话、限流和开放平台短期状态使用 Redis。
 
+新模块接入前请阅读[业务缓存设计与接入](_docs/缓存设计.md)，性能对照和回滚步骤见[缓存对照测试](docs/cache-trials.md)。
+
 ```sh
 go run ./cmd/zelior migrate
 go run -tags devdocs ./cmd/zelior
