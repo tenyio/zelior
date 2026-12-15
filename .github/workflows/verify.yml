@@ -1,0 +1,38 @@
+name: Verify
+
+on:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+      - name: Install frontend dependencies
+        run: |
+          npm install --global pnpm@11.29.1
+          pnpm --dir frontend install --frozen-lockfile
+      - name: Test with isolated PostgreSQL and Redis and build image
+        run: |
+          export ZELIOR_TEST_PG_PASSWORD="$(openssl rand -hex 24)"
+          compose=(docker compose -f scripts/compose.test.yaml)
+          trap '"${compose[@]}" down -v' EXIT
+          "${compose[@]}" up -d --wait
+          pg=$("${compose[@]}" port postgres 5432)
+          redis=$("${compose[@]}" port redis 6379)
+          export ZELIOR_TEST_DATABASE_URL="postgres://postgres:$ZELIOR_TEST_PG_PASSWORD@$pg/zelior_test?sslmode=disable"
+          export ZELIOR_TEST_REDIS_ADDR="$redis"
+          node scripts/verify.mjs release

@@ -1,5 +1,7 @@
 # 开发验证
 
+每次推送到 `dev` 或 `main`，[Verify](https://github.com/tenyio/zelior/actions/workflows/verify.yml) 都会在独立运行器上启动临时 PostgreSQL 和 Redis，执行下方的 `release` 验证。镜像仅在运行器内构建。发布到 Docker Hub 由[正式 Release 工作流](../deploy/README.md#github-发布)单独处理。
+
 在仓库根目录运行。先按 [README](../README.md) 安装 Go、Node.js、pnpm 和前端依赖。历史对照见[验证基线](verification-baseline.md)。
 
 | 命令 | 范围 |
