@@ -1,3 +1,4 @@
+import { lazy } from "react"
 import {
   BookOpen,
   Blocks,
@@ -12,17 +13,38 @@ import {
   UsersRound,
 } from "lucide-react"
 
-import { LoginLogs } from "@/features/audit/login-logs"
 import { operationLogsHref } from "@/features/audit/operation-log-location"
-import { OperationLogs } from "@/features/audit/operation-logs"
-import { Dictionaries } from "@/features/dictionaries/dictionaries"
-import { Jobs } from "@/features/jobs/jobs"
-import { Menus } from "@/features/menus/menus"
-import { ServiceMonitor } from "@/features/monitor/service-monitor"
-import { Parameters } from "@/features/parameters/parameters"
-import { OpenApplications } from "@/features/open-platform/open-applications"
-import { Roles } from "@/features/roles/roles"
-import { Users } from "@/features/users/users"
+
+const LoginLogs = lazy(() =>
+  import("./operations").then((m) => ({ default: m.LoginLogs }))
+)
+const OperationLogs = lazy(() =>
+  import("./operations").then((m) => ({ default: m.OperationLogs }))
+)
+const Dictionaries = lazy(() =>
+  import("./configuration").then((m) => ({ default: m.Dictionaries }))
+)
+const Jobs = lazy(() =>
+  import("./operations").then((m) => ({ default: m.Jobs }))
+)
+const Menus = lazy(() =>
+  import("./configuration").then((m) => ({ default: m.Menus }))
+)
+const ServiceMonitor = lazy(() =>
+  import("./operations").then((m) => ({ default: m.ServiceMonitor }))
+)
+const Parameters = lazy(() =>
+  import("./configuration").then((m) => ({ default: m.Parameters }))
+)
+const OpenApplications = lazy(() =>
+  import("./access").then((m) => ({ default: m.OpenApplications }))
+)
+const Roles = lazy(() =>
+  import("./access").then((m) => ({ default: m.Roles }))
+)
+const Users = lazy(() =>
+  import("./access").then((m) => ({ default: m.Users }))
+)
 
 export const adminNavigation = [
   {

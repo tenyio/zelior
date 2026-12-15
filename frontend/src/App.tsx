@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react"
+import { lazy, useCallback, useEffect, useState, type FormEvent } from "react"
 
-import { AdminLayout } from "@/components/layout/admin-layout"
+import { ModuleBoundary } from "@/components/module-boundary"
 import { EmbeddedMenuPage } from "@/components/layout/embedded-menu-page"
 import { Button } from "@/components/ui/button"
 import { AccountDialogs } from "@/features/auth/account-dialogs"
 import { AuthPage } from "@/features/auth/auth-page"
 import { settingsSections } from "@/features/settings/settings-navigation"
-import { UserSettings } from "@/features/settings/user-settings"
+
 import { Workspace } from "@/features/workspace/workspace"
 import { DefaultPageSizeContext } from "@/hooks/use-default-page-size"
 import {
@@ -21,6 +21,13 @@ import {
 import { menuNavigation } from "@/lib/menu-navigation"
 import { navigateToPage, usePageLocation } from "@/lib/page-location"
 import { adminNavigation, workspaceNavigation } from "@/routes/admin-routes"
+
+const AdminLayout = lazy(() =>
+  import("@/components/layout/admin-layout").then((m) => ({ default: m.AdminLayout }))
+)
+const UserSettings = lazy(() =>
+  import("@/features/settings/user-settings").then((m) => ({ default: m.UserSettings }))
+)
 
 type Screen =
   | { kind: "loading" | "setup" | "login" | "activate" | "unavailable" }
@@ -231,81 +238,85 @@ export function App() {
 
   if (screen.kind === "account") {
     return (
-      <AdminLayout
-        appName={uiSettings?.app_name ?? "Zelior"}
-        navigation={nodes}
-        workspace={access ? workspaceNavigation : undefined}
-        account={screen.account}
-        busy={busy}
-        activeHref={activeHref}
-        onSettings={() => navigateToPage(settingsSections[0].href)}
-        onPassword={() => changeAccountAction("password")}
-        onLogout={() => changeAccountAction("logout")}
-      >
-        {!accountAction && error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <AccountDialogs
-          action={accountAction}
+      <ModuleBoundary>
+        <AdminLayout
+          appName={uiSettings?.app_name ?? "Zelior"}
+          navigation={nodes}
+          workspace={access ? workspaceNavigation : undefined}
+          account={screen.account}
           busy={busy}
-          error={error}
-          onClose={() => changeAccountAction()}
-          onChangePassword={submit}
-          onLogout={() => void logout(screen.token)}
-        />
-        {settings ? (
-          <UserSettings
-            section={settings}
-            account={screen.account}
-            token={screen.token}
-            onProfileChanged={(account) => {
-              setScreen((current) =>
-                current.kind === "account" && current.token === screen.token && account.version >= current.account.version
-                  ? { ...current, account }
-                  : current
-              )
-            }}
-            onExpired={sessionExpired}
-            onPassword={() => changeAccountAction("password")}
-          />
-        ) : activeHref === workspaceNavigation.href ? (
-          <Workspace
-            account={screen.account}
-            token={screen.token}
-            modules={pages}
-            canReadOperationLog={can("system:operation-log:read")}
-            onExpired={sessionExpired}
-          />
-        ) : Page ? (
-          <DefaultPageSizeContext.Provider value={uiSettings?.default_page_size ?? 10}>
-            <Page
-              accountID={screen.account.id}
-              token={screen.token}
-              onExpired={sessionExpired}
-              can={can}
-              isSuperAdmin={access?.is_super_admin === true}
-              onAccessChange={refreshMenus}
-            />
-          </DefaultPageSizeContext.Provider>
-        ) : activeFrame ? (
-          <EmbeddedMenuPage title={activeFrame.label} url={activeFrame.url} />
-        ) : menu?.error ? (
-          <div className="grid justify-items-start gap-3">
+          activeHref={activeHref}
+          onSettings={() => navigateToPage(settingsSections[0].href)}
+          onPassword={() => changeAccountAction("password")}
+          onLogout={() => changeAccountAction("logout")}
+        >
+          {!accountAction && error && (
             <p role="alert" className="text-sm text-destructive">
-              {menu.error}
+              {error}
             </p>
-            <Button variant="outline" onClick={refreshMenus}>
-              重试
-            </Button>
-          </div>
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            正在读取菜单权限…
-          </p>
-        )}
-      </AdminLayout>
+          )}
+          <AccountDialogs
+            action={accountAction}
+            busy={busy}
+            error={error}
+            onClose={() => changeAccountAction()}
+            onChangePassword={submit}
+            onLogout={() => void logout(screen.token)}
+          />
+          <ModuleBoundary key={activeHref}>
+            {settings ? (
+              <UserSettings
+                section={settings}
+                account={screen.account}
+                token={screen.token}
+                onProfileChanged={(account) => {
+                  setScreen((current) =>
+                    current.kind === "account" && current.token === screen.token && account.version >= current.account.version
+                      ? { ...current, account }
+                      : current
+                  )
+                }}
+                onExpired={sessionExpired}
+                onPassword={() => changeAccountAction("password")}
+              />
+            ) : activeHref === workspaceNavigation.href ? (
+              <Workspace
+                account={screen.account}
+                token={screen.token}
+                modules={pages}
+                canReadOperationLog={can("system:operation-log:read")}
+                onExpired={sessionExpired}
+              />
+            ) : Page ? (
+              <DefaultPageSizeContext.Provider value={uiSettings?.default_page_size ?? 10}>
+                <Page
+                  accountID={screen.account.id}
+                  token={screen.token}
+                  onExpired={sessionExpired}
+                  can={can}
+                  isSuperAdmin={access?.is_super_admin === true}
+                  onAccessChange={refreshMenus}
+                />
+              </DefaultPageSizeContext.Provider>
+            ) : activeFrame ? (
+              <EmbeddedMenuPage title={activeFrame.label} url={activeFrame.url} />
+            ) : menu?.error ? (
+              <div className="grid justify-items-start gap-3">
+                <p role="alert" className="text-sm text-destructive">
+                  {menu.error}
+                </p>
+                <Button variant="outline" onClick={refreshMenus}>
+                  重试
+                </Button>
+              </div>
+            ) : (
+              <p role="status" className="text-sm text-muted-foreground">
+                正在读取菜单权限…
+              </p>
+            )}
+          </ModuleBoundary>
+        </AdminLayout>
+      </ModuleBoundary>
     )
   }
 
