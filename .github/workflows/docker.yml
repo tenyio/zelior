@@ -1,0 +1,68 @@
+name: Build
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zelior-docker-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: >-
+      github.repository == 'tenyio/zelior' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: tenyon/zelior
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Build Linux amd64 image
+        run: |
+          version=check
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          docker build --platform linux/amd64 -f deploy/Dockerfile \
+            --build-arg "ZELIOR_VERSION=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$version" .
+          test "$(docker inspect --format '{{.Config.User}}' "$IMAGE:$version")" = 65532:65532
+
+      - name: Scan image for high and critical vulnerabilities
+        run: |
+          curl -fsSL --retry 3 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o "$RUNNER_TEMP/trivy.tar.gz"
+          cd "$RUNNER_TEMP"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$IMAGE:$VERSION"
+
+      - name: Publish stable release to Docker Hub
+        if: github.event_name == 'release'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          : "${DOCKERHUB_TOKEN:?Configure DOCKERHUB_TOKEN in Actions secrets}"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'docker logout >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u tenyon --password-stdin
+          docker push "$IMAGE:$VERSION"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$latest" == "$GITHUB_REF_NAME" ]]; then
+            docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi

@@ -32,6 +32,14 @@
 
 系统参数和数据字典在服务启动后从 PostgreSQL 预热到所选缓存后端，条目固定 30 秒到期。`memory` 模式每个实例独立持有缓存，`redis` 模式通过同一 Redis 逻辑库共享缓存，对应的键以 `zelior:cache:` 开头。切换后端后需重启服务。
 
+## GitHub 发布
+
+在 `tenyio/zelior` 的 Actions Secrets 中配置 `DOCKERHUB_TOKEN`，使用 Docker Hub 账号 `tenyon` 的专用读写令牌。发布前完成项目验证，在 GitHub Releases 从已验证的 main 提交发布 `vX.Y.Z` 正式版。
+
+[Build](https://github.com/tenyio/zelior/actions/workflows/docker.yml) 构建 Linux amd64 镜像，检查非 root 用户并用 Trivy 扫描。发现高危、严重漏洞或扫描失败时停止发布。通过后推送 `tenyon/zelior:X.Y.Z`，只有 GitHub 最新正式版同时更新 `latest`。手动在 main 上运行仅构建和检查。预发布版跳过。
+
+发布前记录原镜像摘要。回滚时将 `ZELIOR_IMAGE` 设为 `tenyon/zelior@sha256:原摘要` 并重新部署，先确认数据库迁移向后兼容。重跑正式版工作流会重新推送版本标签。
+
 ## 构建与启动
 
 在构建机的仓库根目录执行以下命令。构建脚本默认使用版本 `1.0.2`，也可将其他版本号作为第一个参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
