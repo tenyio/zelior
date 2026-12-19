@@ -36,11 +36,3 @@ jobs:
           export ZELIOR_TEST_DATABASE_URL="postgres://postgres:$ZELIOR_TEST_PG_PASSWORD@$pg/zelior_test?sslmode=disable"
           export ZELIOR_TEST_REDIS_ADDR="$redis"
           node scripts/verify.mjs release
-      - name: Check frontend JavaScript chunk sizes
-        run: |
-          oversize=$(find frontend/dist/assets -name '*.js' -size +500000c -print)
-          if [[ -n "$oversize" ]]; then
-            echo "JavaScript chunks exceeding 500 kB:"
-            echo "$oversize"
-            exit 1
-          fi

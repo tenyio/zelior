@@ -14,6 +14,8 @@ quick 和 standard 会从子进程环境中移除 `ZELIOR_TEST_*`，列出跳过
 
 ## 单项检查
 
+`pnpm --dir frontend build` 在打包后检查 `dist/assets` 下的每个 JavaScript 分包。缺少 JS 产物或单个文件超过 500,000 字节（未 gzip 压缩）都会使构建失败。分支验证和正式发布的 Docker 构建共用这条命令。
+
 ```sh
 go build ./...
 go vet ./...

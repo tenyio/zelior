@@ -238,7 +238,16 @@ export function App() {
 
   if (screen.kind === "account") {
     return (
-      <ModuleBoundary>
+      <ModuleBoundary
+        failureActions={
+          <>
+            <Button variant="outline" disabled={busy} onClick={() => void logout(screen.token)}>
+              {busy ? "正在退出…" : "退出登录"}
+            </Button>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          </>
+        }
+      >
         <AdminLayout
           appName={uiSettings?.app_name ?? "Zelior"}
           navigation={nodes}

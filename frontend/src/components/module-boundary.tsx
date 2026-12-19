@@ -2,7 +2,10 @@ import { Component, Suspense, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 
-export class ModuleBoundary extends Component<{ children: ReactNode }> {
+export class ModuleBoundary extends Component<{
+  children: ReactNode
+  failureActions?: ReactNode
+}> {
   state = { failed: false }
 
   static getDerivedStateFromError() {
@@ -14,7 +17,10 @@ export class ModuleBoundary extends Component<{ children: ReactNode }> {
       return (
         <div className="grid justify-items-start gap-3 p-4">
           <p role="alert">页面加载失败，请刷新后重试。</p>
-          <Button onClick={() => window.location.reload()}>刷新页面</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => window.location.reload()}>刷新页面</Button>
+            {this.props.failureActions}
+          </div>
         </div>
       )
     }
