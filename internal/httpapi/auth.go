@@ -38,7 +38,7 @@ type apiErrorResponse struct {
 }
 
 type loginRequest struct {
-	Username string `json:"username" binding:"required,max=64"`
+	Username string `json:"username" binding:"required,max=254"`
 	Password string `json:"password" binding:"required,max=128"`
 }
 
@@ -55,14 +55,16 @@ type changePasswordRequest struct {
 }
 
 type profileRequest struct {
-	DisplayName *string         `json:"display_name" binding:"omitempty,max=100"`
-	Bio         *string         `json:"bio" binding:"omitempty,max=500"`
-	Links       *[]string       `json:"profile_links" binding:"omitempty,max=5"`
-	Email       *string         `json:"email" binding:"omitempty,max=254"`
-	Birthday    *string         `json:"birthday" binding:"omitempty,max=10" format:"date"`
-	PhoneNumber *string         `json:"phone_number" binding:"omitempty,max=32"`
-	Location    *string         `json:"location" binding:"omitempty,max=100"`
-	Username    json.RawMessage `json:"username" swaggerignore:"true"`
+	DisplayName     *string         `json:"display_name" binding:"omitempty,max=100"`
+	Bio             *string         `json:"bio" binding:"omitempty,max=500"`
+	Links           *[]string       `json:"profile_links" binding:"omitempty,max=5"`
+	EmailCode       string          `json:"email_code" binding:"omitempty,len=6,numeric"`
+	CurrentPassword string          `json:"current_password" binding:"omitempty,max=128"`
+	Email           *string         `json:"email" binding:"omitempty,max=254"`
+	Birthday        *string         `json:"birthday" binding:"omitempty,max=10" format:"date"`
+	PhoneNumber     *string         `json:"phone_number" binding:"omitempty,max=32"`
+	Location        *string         `json:"location" binding:"omitempty,max=100"`
+	Username        json.RawMessage `json:"username" swaggerignore:"true"`
 }
 
 var phoneNumberPattern = regexp.MustCompile(`^\+?[0-9][0-9 ()-]*[0-9]$`)
@@ -182,7 +184,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			return
 		}
 		username := strings.TrimSpace(input.Username)
-		if username == "" || !validLogFilter(username, 64) {
+		if username == "" || !validLogFilter(username, 254) || (!strings.Contains(username, "@") && !validLogFilter(username, 64)) {
 			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "账号不符合要求")
 			return
 		}
@@ -191,7 +193,11 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		event := system.LoginLog{Username: username, IPAddress: normalizeLoginIP(ip), Result: "FAILURE", Reason: &reason}
 		defer func() { recordLoginAudit(c, service, event, start) }()
 		limitStart := time.Now()
-		key, retry, err := limiter.Reserve(ctx, ip, username)
+		identity := username
+		if strings.Contains(identity, "@") {
+			identity = strings.ToLower(identity)
+		}
+		key, retry, err := limiter.Reserve(ctx, ip, identity)
 		requestlog.Record(ctx, requestlog.LoginLimit, limitStart)
 		if err != nil {
 			unavailable(c)
@@ -342,14 +348,16 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		}
 		changes := system.ProfileChanges{
 			DisplayName: input.DisplayName, Bio: input.Bio, Links: input.Links,
-			Email: input.Email, Birthday: input.Birthday, PhoneNumber: input.PhoneNumber, Location: input.Location,
+			Email: input.Email, EmailCode: input.EmailCode, CurrentPassword: input.CurrentPassword, Birthday: input.Birthday, PhoneNumber: input.PhoneNumber, Location: input.Location,
 		}
 		profile, err := users.UpdateOwnProfile(c.Request.Context(), user, c.Writer.Header().Get("X-Request-ID"), changes)
 		switch {
 		case errors.Is(err, auth.ErrSession):
 			unauthorized(c)
-		case errors.Is(err, system.ErrProfileEmailDomain):
-			writeError(c, http.StatusBadRequest, "PROFILE_EMAIL_DOMAIN_INVALID", "请选择数据字典中已启用的邮箱后缀")
+		case errors.Is(err, auth.ErrCredentials):
+			writeError(c, 400, "PASSWORD_INVALID", "请输入正确的当前密码")
+		case emailError(c, err):
+			return
 		case errors.Is(err, system.ErrProfileLocation):
 			writeError(c, http.StatusBadRequest, "PROFILE_LOCATION_INVALID", "请选择已启用的区县或县级市")
 		case err != nil:

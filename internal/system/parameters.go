@@ -230,6 +230,11 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		if err := lockParameter(tx, account, ParameterUpdate, id, patch.Version, &row); err != nil {
 			return err
 		}
+		if row.Key == RegisterEnabled || row.Key == RegisterRole || row.Key == CodeTTL || row.Key == CodeInterval {
+			if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
+				return err
+			}
+		}
 		changes := map[string]any{}
 		if row.Key == InitialPasswordKey {
 			if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {

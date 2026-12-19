@@ -14,6 +14,7 @@ export type Account = {
   version: number
   bio?: string
   profile_links?: string[]
+  email_verified?: boolean
   email?: string
   birthday?: string
   phone_number?: string
@@ -167,9 +168,9 @@ export type User = Account & {
   updated_at: string
 }
 
-export type UserActivation = { code: string; expires_at: string }
+export type UserActivation = { code: string; expires_at: string; delivery?: "sent" | "failed" }
 
-export type NewUser = Pick<User, "username" | "display_name" | "status">
+export type NewUser = Pick<User, "username" | "display_name" | "status"> & { invite_email?: string }
 
 export type DictionaryOption = { value: string; label: string }
 
@@ -284,7 +285,21 @@ function dictionaryPath(parentID?: string, id?: string) {
   return id ? `${collection}/${id}` : collection
 }
 
+export type EmailOptions = { available: boolean; registration: boolean; domains: DictionaryOption[] }
+
 export const api = {
+  async emailOptions(signal: AbortSignal) {
+    return (await request<{ data: EmailOptions }>("/auth/email-options", { signal })).data
+  },
+  async sendEmailCode(email: string, purpose: "register" | "recover" | "bind", token?: string) {
+    const bind = purpose === "bind"
+    return (await request<{ data: { interval: number } }>(bind ? "/me/email-code" : "/auth/email-code", {
+      method: "POST", token, body: bind ? { email } : { email, purpose },
+    })).data
+  },
+  submitEmail(kind: "register" | "recover", body: Record<string, FormDataEntryValue>) {
+    return request<void>(`/auth/${kind}`, { method: "POST", body })
+  },
   ...openApi,
   async dictionaryOptions(token: string, code: string, signal?: AbortSignal) {
     return (await request<{ data: DictionaryOption[] }>(`/dicts/${encodeURIComponent(code)}`, { token, signal })).data
@@ -624,7 +639,7 @@ export const api = {
   async account(token: string, signal?: AbortSignal) {
     return (await request<{ data: Account }>("/me", { token, signal })).data
   },
-  async updateProfile(token: string, body: Partial<Pick<Account, "display_name" | "bio" | "profile_links" | "email" | "birthday" | "phone_number" | "location">>) {
+  async updateProfile(token: string, body: Partial<Pick<Account, "display_name" | "bio" | "profile_links" | "email" | "birthday" | "phone_number" | "location">> & { current_password?: string; email_code?: string }) {
     return (await request<{ data: Account }>("/me", {
       method: "PATCH",
       token,

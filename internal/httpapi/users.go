@@ -14,6 +14,7 @@ import (
 )
 
 type userCreateRequest struct {
+	Invite      string `json:"invite_email" binding:"omitempty,max=254"`
 	Username    string `json:"username" binding:"required,max=64"`
 	DisplayName string `json:"display_name" binding:"required,max=100"`
 	Status      string `json:"status" binding:"omitempty,oneof=ENABLED DISABLED" enums:"ENABLED,DISABLED"`
@@ -128,7 +129,7 @@ func RegisterUsers(router *gin.Engine, service *auth.Service, users system.Users
 			input.Status = "ENABLED"
 		}
 		row, err := users.Create(c.Request.Context(), account, c.Writer.Header().Get("X-Request-ID"),
-			system.User{Username: username, DisplayName: name, Status: input.Status})
+			system.User{Username: username, DisplayName: name, Status: input.Status}, input.Invite)
 		if !userError(c, err) {
 			c.Header("Cache-Control", "no-store")
 			c.JSON(http.StatusCreated, gin.H{"data": row})
@@ -343,6 +344,8 @@ func userError(c *gin.Context, err error) bool {
 		writeError(c, http.StatusNotFound, "ROLE_NOT_FOUND", "所选角色已不存在，请重新打开分配窗口")
 	case errors.Is(err, system.ErrDisabledRole):
 		writeError(c, http.StatusConflict, "ROLE_DISABLED", "所选角色已停用，请重新打开分配窗口")
+	case emailError(c, err):
+		return true
 	case errors.Is(err, system.ErrDuplicateUsername):
 		writeError(c, http.StatusConflict, "DUPLICATE_USERNAME", "账号已存在")
 	case errors.Is(err, system.ErrUserVersion):

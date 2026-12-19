@@ -30,7 +30,7 @@ const UserSettings = lazy(() =>
 )
 
 type Screen =
-  | { kind: "loading" | "setup" | "login" | "activate" | "unavailable" }
+  | { kind: "loading" | "setup" | "login" | "activate" | "register" | "recover" | "unavailable" }
   | { kind: "account"; account: Account; token: string }
 
 function message(error: unknown) {
@@ -178,6 +178,15 @@ export function App() {
         await api.setup(values)
         setScreen({ kind: "login" })
         setNotice("超级管理员已创建，请登录。")
+      } else if (screen.kind === "register" || screen.kind === "recover") {
+        if (values.password !== values.confirm_password) {
+          setError("两次输入的密码不一致。")
+          return
+        }
+        delete values.confirm_password
+        await api.submitEmail(screen.kind, values)
+        setScreen({ kind: "login" })
+        setNotice(screen.kind === "register" ? "注册成功，请登录。" : "密码已重置，请重新登录。")
       } else if (screen.kind === "activate") {
         if (values.new_password !== values.confirm_password) {
           setError("两次输入的个人密码不一致。")
@@ -336,10 +345,10 @@ export function App() {
       error={error}
       notice={notice}
       onSubmit={submit}
-      onToggleActivation={() => {
+      onSwitch={(kind) => {
         setError("")
         setNotice("")
-        setScreen({ kind: screen.kind === "activate" ? "login" : "activate" })
+        setScreen({ kind })
       }}
       onRetry={() => {
         setError("")

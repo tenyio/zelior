@@ -3,6 +3,7 @@ import { CalendarIcon, Plus, X } from "lucide-react"
 import { format, parseISO } from "date-fns"
 import { zhCN } from "react-day-picker/locale"
 
+import { EmailCode } from "@/features/auth/email-code"
 import { PageLink } from "@/components/shared/page-link"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -185,6 +186,7 @@ function LocationField({
 
 function ProfileForm({ account, token, onProfileChanged, onExpired }: ProfileEditorProps) {
   const [name, setName] = useState(account.display_name)
+  const [verifyExisting, setVerifyExisting] = useState(false)
   const [email, setEmail] = useState(() => splitEmail(account.email))
   const [location, setLocation] = useState(account.location ?? "")
   const [bio, setBio] = useState(account.bio ?? "")
@@ -224,7 +226,7 @@ function ProfileForm({ account, token, onProfileChanged, onExpired }: ProfileEdi
   const nextName = name.trim()
   const emailLocal = email.local.trim()
   const savedEmail = splitEmail(account.email)
-  const emailChanged = emailLocal !== savedEmail.local || email.domain !== savedEmail.domain
+  const emailChanged = verifyExisting || emailLocal !== savedEmail.local || email.domain !== savedEmail.domain
   const nextEmail = emailLocal ? `${emailLocal}@${email.domain}` : ""
   const domains = [...new Map(options?.domains?.map((option) => [option.value.toLowerCase(), option.label])).entries()]
   const domainAvailable = domains.some(([value]) => value === email.domain)
@@ -247,15 +249,21 @@ function ProfileForm({ account, token, onProfileChanged, onExpired }: ProfileEdi
     setSaving(true)
     setFeedback(undefined)
     try {
+      const fields = new FormData(event.currentTarget)
       const profile = await api.updateProfile(token, {
         ...(nameChanged && { display_name: nextName }),
-        ...(emailChanged && { email: nextEmail }),
+        ...(emailChanged && {
+          email: nextEmail,
+          current_password: String(fields.get("current_password") ?? ""),
+          email_code: String(fields.get("email_code") ?? ""),
+        }),
         ...(locationChanged && { location }),
         ...(bioChanged && { bio: nextBio }),
         ...(linksChanged && { profile_links: nextLinks }),
       })
       onProfileChanged(profile)
       setName(profile.display_name)
+      setVerifyExisting(false)
       setEmail(splitEmail(profile.email))
       setLocation(profile.location ?? "")
       setBio(profile.bio ?? "")
@@ -310,6 +318,16 @@ function ProfileForm({ account, token, onProfileChanged, onExpired }: ProfileEdi
             {domains.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
+        {!emailChanged && account.email && (account.email_verified
+          ? <p className="text-xs text-muted-foreground">已验证，可用于登录和找回密码。</p>
+          : <Button type="button" variant="outline" onClick={() => setVerifyExisting(true)}>验证当前邮箱</Button>)}
+        {emailChanged && validEmail && (
+          <>
+            {nextEmail && <EmailCode key={nextEmail} email={nextEmail} purpose="bind" token={token} disabled={saving} />}
+            <Input name="current_password" type="password" placeholder="输入当前密码确认邮箱变更" aria-label="当前密码" required autoComplete="current-password" maxLength={128} />
+          </>
+        )}
+        {verifyExisting && <Button type="button" variant="ghost" onClick={() => setVerifyExisting(false)}>取消验证</Button>}
         {emailChanged && !validEmail && <p className="text-xs text-muted-foreground">填写邮箱前缀并选择已启用的后缀，或清空邮箱前缀。</p>}
       </fieldset>
       <LocationField value={location} onChange={setLocation} tree={locationTree} loading={!options} saving={saving} />

@@ -55,7 +55,8 @@ func TestMigrationUpgrade(t *testing.T) {
 	var ok bool
 	err := db.QueryRowContext(ctx, `SELECT to_regclass('open_auth_code') IS NULL
  AND to_regclass('sys_business_cache_pending') IS NULL
- AND EXISTS (SELECT 1 FROM sys_user WHERE username='upgrade')
+ AND EXISTS (SELECT 1 FROM sys_user WHERE username='upgrade' AND NOT email_verified)
+ AND EXISTS (SELECT 1 FROM sys_parameter WHERE key='sys.user.register.enabled' AND value='false')
  AND EXISTS (SELECT 1 FROM sys_parameter WHERE key='ui.app_name' AND value='Upgrade')
  AND EXISTS (SELECT 1 FROM open_client WHERE client_id='upgrade')`).Scan(&ok)
 	if err != nil || !ok {

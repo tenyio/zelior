@@ -51,6 +51,7 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 
 	origin := options.PublicOrigin
 	RegisterAuth(router, services.Auth, services.LoginLimiter, services.Parameters, services.Users, origin)
+	registerEmail(router, services, origin)
 	RegisterUsers(router, services.Auth, services.Users, origin)
 	RegisterRoles(router, services.Auth, services.Roles, origin)
 	RegisterParameters(router, services.Auth, services.Parameters, origin)

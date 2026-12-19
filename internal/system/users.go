@@ -10,6 +10,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"zelior/internal/auth"
+	"zelior/internal/mail"
+	"zelior/internal/verification"
 )
 
 const (
@@ -29,7 +31,11 @@ var (
 	ErrAdminDelete       = errors.New("built-in administrator cannot be deleted")
 )
 
-type Users struct{ DB *gorm.DB }
+type Users struct {
+	DB    *gorm.DB
+	Mail  mail.Sender
+	Codes verification.Service
+}
 
 type User struct {
 	ID                 int64     `json:"id,string"`
@@ -87,7 +93,7 @@ func (u Users) Get(ctx context.Context, account auth.Account, id int64) (User, e
 	return row, err
 }
 
-func (u Users) Create(ctx context.Context, account auth.Account, requestID string, input User) (CreatedUser, error) {
+func (u Users) Create(ctx context.Context, account auth.Account, requestID string, input User, invite string) (CreatedUser, error) {
 	var row CreatedUser
 	start := time.Now()
 	err := u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -100,6 +106,18 @@ func (u Users) Create(ctx context.Context, account auth.Account, requestID strin
 		passwordHash, err := initialPasswordHash(tx)
 		if err != nil {
 			return err
+		}
+		if invite != "" {
+			if u.Mail == nil {
+				return ErrMailUnavailable
+			}
+			invite, err = normalizeEmail(invite)
+			if err != nil {
+				return err
+			}
+			if err = checkDomain(tx, invite); err != nil {
+				return err
+			}
 		}
 		row.Activation = newUserActivation()
 		insert := tx.Raw(`INSERT INTO sys_user (username, display_name, password_hash, status, activation_code_hash, activation_expires_at)
@@ -115,6 +133,9 @@ func (u Users) Create(ctx context.Context, account auth.Account, requestID strin
 		row.ActivationRequired = true
 		return auditWrite(tx, requestID, account.ID, UserCreate, "USER", row.ID, start)
 	})
+	if err == nil && invite != "" {
+		u.notifyActivation(ctx, invite, &row.Activation)
+	}
 	return row, err
 }
 
@@ -184,6 +205,7 @@ func (u Users) Delete(ctx context.Context, account auth.Account, requestID strin
 func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestID string, id, version int64, password string) (*UserActivation, error) {
 	start := time.Now()
 	var activation *UserActivation
+	var recipient string
 	err := u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := lockUserForWrite(tx, account, UserResetPassword, id, &user); err != nil {
@@ -214,6 +236,11 @@ func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestI
 			digest := auth.ActivationCodeHash(issued.Code)
 			codeHash, expiresAt = &digest, &issued.ExpiresAt
 			activation = &issued
+			if u.Mail != nil {
+				if err = tx.Raw("SELECT email FROM sys_user WHERE id=? AND email_verified", id).Scan(&recipient).Error; err != nil {
+					return err
+				}
+			}
 		}
 		if err := tx.Exec(`UPDATE sys_user SET password_hash = ?, session_version = session_version + 1,
 			activation_code_hash = ?, activation_expires_at = ?, version = version + 1, updated_at = now() WHERE id = ?`,
@@ -222,6 +249,9 @@ func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestI
 		}
 		return auditWrite(tx, requestID, account.ID, UserResetPassword, "USER", id, start)
 	})
+	if err == nil && activation != nil && recipient != "" {
+		u.notifyActivation(ctx, recipient, activation)
+	}
 	return activation, err
 }
 

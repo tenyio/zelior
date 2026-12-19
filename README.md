@@ -4,6 +4,8 @@ Zelior 是面向团队的开放平台管理端，提供用户、角色和菜单�
 
 ## 本地开发
 
+邮箱注册、密码找回和本地邮件调试见[邮箱服务说明](docs/email.md)。
+
 安装 Go、Node.js 和 pnpm。版本参考 [Go 模块](go.mod) 和 [Dockerfile](deploy/Dockerfile)。准备专用于 Zelior 的 PostgreSQL 数据库和可用的 Redis，将连接信息和至少 32 字节的随机签名密钥填入 `configs/config.local.toml`。
 
 ```toml

@@ -12,9 +12,11 @@ import (
 	"zelior/internal/config"
 	"zelior/internal/core/cache"
 	"zelior/internal/httpapi"
+	"zelior/internal/mail"
 	"zelior/internal/monitor"
 	"zelior/internal/openplatform"
 	"zelior/internal/system"
+	"zelior/internal/verification"
 	"zelior/migrations"
 )
 
@@ -74,6 +76,15 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 	defer stopServices()
 	services := newServices(serviceContext, log, cfg, db, client, status)
 	log.Info("business cache initialized", "backend", cfg.Cache.Backend)
+	services.Users.Mail, err = mail.New(mail.SMTP{
+		Address: os.Getenv("ZELIOR_SMTP_ADDR"), From: os.Getenv("ZELIOR_SMTP_FROM"),
+		Username: os.Getenv("ZELIOR_SMTP_USERNAME"), Password: os.Getenv("ZELIOR_SMTP_PASSWORD"),
+		Mode: os.Getenv("ZELIOR_SMTP_MODE"),
+	}, cfg.IsDevelopment())
+	if err != nil {
+		return err
+	}
+	services.Users.Codes = verification.Service{Redis: client, Prefix: cfg.Redis.Prefix, Secret: services.Auth.Key}
 	services.Jobs = jobs
 	services.OpenRegistry = openplatform.Registry{DB: db, Development: cfg.IsDevelopment()}
 	if cfg.OpenPlatform.Issuer != "" {

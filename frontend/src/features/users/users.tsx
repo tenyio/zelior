@@ -144,6 +144,7 @@ export function Users({
         const row = await api.createUser(token, {
             ...details,
             username: String(fields.get("username") ?? "").trim(),
+            invite_email: String(fields.get("invite_email") ?? "").trim(),
           })
         username = row.username
         setIssuedActivation({ ...row.activation, username })
@@ -312,7 +313,9 @@ export function Users({
         issuedActivation ? (
           <RecordDialog
             title="一次性账号激活码"
-            description={`请将激活码私下交给「${issuedActivation.username}」。用户可在登录页选择「激活账号」。`}
+            description={issuedActivation.delivery === "sent"
+              ? "已向收件邮箱发送激活码，请另行告知账号和系统初始密码。"
+              : `${issuedActivation.delivery === "failed" ? "邮件发送失败。" : ""}请将激活码私下交给「${issuedActivation.username}」。用户可在登录页选择「激活账号」。`}
             onClose={() => setIssuedActivation(undefined)}
           >
             <div className="grid gap-3">
@@ -410,6 +413,12 @@ export function Users({
                   autoComplete="off"
                 />
               </label>
+              {!editing && (
+                <label className="grid gap-1.5 text-sm">
+                  邀请邮箱（可选，仅发送激活码）
+                  <Input type="email" name="invite_email" autoComplete="off" maxLength={254} />
+                </label>
+              )}
               <label className="grid gap-1.5 text-sm">
                 显示名称
                 <Input

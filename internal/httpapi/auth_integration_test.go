@@ -522,11 +522,14 @@ func TestAuthenticationFlow(t *testing.T) {
 	response = request(http.MethodGet, rolesPath, nil, operator, http.StatusOK)
 	var selection struct{ Data system.UserRoleSelection }
 	const afterCascade = 2
-	if err := json.Unmarshal(response.Body.Bytes(), &selection); err != nil || len(selection.Data.Roles) != 2 || selection.Data.Version != afterCascade {
+	if err := json.Unmarshal(response.Body.Bytes(), &selection); err != nil || len(selection.Data.Roles) != 3 || selection.Data.Version != afterCascade {
 		t.Fatalf("expected enabled and already assigned roles: %s", response.Body)
 	}
 	var creatorID, readerID string
 	for _, role := range selection.Data.Roles {
+		if role.Code == "REGISTERED_USER" && !role.Assigned {
+			continue
+		}
 		if !role.Assigned || role.Code == "SUPER_ADMIN" {
 			t.Fatalf("unexpected selectable role: %+v", role)
 		}
@@ -976,7 +979,7 @@ func TestAuthenticationFlow(t *testing.T) {
 			t.Fatalf("expected shared Redis options for %s: %v", code, err)
 		}
 	}
-	invalidEmail := request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "operator@example.com"}, operator, http.StatusBadRequest)
+	invalidEmail := request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "operator@example.com", "current_password": f.operatorPassword}, operator, http.StatusBadRequest)
 	var rejectedProfileAudits int64
 	if err := db.Table("sys_operation_log").Where(`request_id = ? AND operation_code = ? AND actor_id = ?
 		AND target_type = 'USER' AND target_id = ? AND result = 'FAILURE' AND error_code = 'PROFILE_EMAIL_DOMAIN_INVALID'`,
@@ -1016,7 +1019,8 @@ func TestAuthenticationFlow(t *testing.T) {
 			t.Fatalf("expected an existing location to remain readable and unchanged: %s", kept.Body)
 		}
 	}
-	firstUpdate := request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "  operator@QQ.COM  ", "location": "32/3205/320583"}, operator, http.StatusOK)
+	request("POST", "/api/v1/me/email-code", map[string]string{"email": "operator@qq.com"}, operator, 200)
+	firstUpdate := request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "  operator@QQ.COM  ", "email_code": f.mailbox.code(), "current_password": f.operatorPassword, "location": "32/3205/320583"}, operator, http.StatusOK)
 	secondUpdate := request(http.MethodPatch, "/api/v1/me", map[string]string{
 		"birthday": "2000-02-29", "phone_number": "+86 138-0000-0000",
 	}, operator, http.StatusOK)
@@ -1050,14 +1054,14 @@ func TestAuthenticationFlow(t *testing.T) {
 		(d.code = ? AND i.value = '11'))`, system.ProfileEmailDomainDictionary, system.ProfileLocationDictionary).Error; err != nil {
 		t.Fatal(err)
 	}
-	request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "new@qq.com"}, operator, http.StatusBadRequest)
+	request(http.MethodPatch, "/api/v1/me", map[string]string{"email": "new@qq.com", "current_password": f.operatorPassword}, operator, http.StatusBadRequest)
 	request(http.MethodPatch, "/api/v1/me", map[string]string{"location": "11/1101/110101"}, operator, http.StatusBadRequest)
 	preserved := request(http.MethodPatch, "/api/v1/me", profileInput, operator, http.StatusOK)
 	if !bytes.Equal(preserved.Body.Bytes(), contactGet.Body.Bytes()) {
 		t.Fatal("saving unrelated fields must preserve an existing address with a disabled domain")
 	}
 	cleared := request(http.MethodPatch, "/api/v1/me", map[string]string{
-		"email": "", "birthday": "", "phone_number": "", "location": "",
+		"email": "", "current_password": f.operatorPassword, "birthday": "", "phone_number": "", "location": "",
 	}, operator, http.StatusOK)
 	var clearedProfile struct{ Data auth.Account }
 	if err := json.Unmarshal(cleared.Body.Bytes(), &clearedProfile); err != nil ||

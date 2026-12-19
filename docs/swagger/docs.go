@@ -66,6 +66,55 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/auth/email-code": {
+            "post": {
+                "summary": "申请注册或找回密码验证码",
+                "parameters": [
+                    {
+                        "description": "邮箱及用途",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.emailCodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.swaggerData"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/auth/email-options": {
+            "get": {
+                "summary": "获取邮箱注册状态和可选后缀",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/httpapi.emailOptions"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/auth/login": {
             "post": {
                 "consumes": [
@@ -161,11 +210,6 @@ const docTemplate = `{
         },
         "/api/v1/auth/logout": {
             "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
                 "tags": [
                     "认证与会话"
                 ],
@@ -186,16 +230,58 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/auth/recover": {
+            "post": {
+                "summary": "使用已验证邮箱重置密码",
+                "parameters": [
+                    {
+                        "description": "验证码和新密码",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.EmailCredentials"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "重置成功"
+                    }
+                }
+            }
+        },
+        "/api/v1/auth/register": {
+            "post": {
+                "summary": "验证邮箱并注册普通用户",
+                "parameters": [
+                    {
+                        "description": "注册资料",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.registrationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "注册成功"
+                    }
                 }
             }
         },
         "/api/v1/dict-types": {
             "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
                 "description": "所需权限：system:dict:list",
                 "produces": [
                     "application/json"
@@ -286,14 +372,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "description": "所需权限：system:dict:create",
                 "consumes": [
                     "application/json"
@@ -377,16 +463,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/dict-types/{id}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/dict-types/{id}": {
+            "get": {
                 "description": "所需权限：system:dict:read",
                 "produces": [
                     "application/json"
@@ -453,14 +539,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "description": "所需权限：system:dict:delete",
                 "tags": [
                     "字典管理"
@@ -523,14 +609,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "description": "所需权限：system:dict:update",
                 "consumes": [
                     "application/json"
@@ -627,16 +713,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/dict-types/{id}/items": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/dict-types/{id}/items": {
+            "get": {
                 "description": "所需权限：system:dict:list",
                 "produces": [
                     "application/json"
@@ -734,14 +820,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "description": "所需权限：system:dict:create",
                 "consumes": [
                     "application/json"
@@ -838,16 +924,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/dict-types/{id}/items/batch-delete": {
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/dict-types/{id}/items/batch-delete": {
+            "post": {
                 "description": "所需权限：system:dict:delete。全部明细存在且版本匹配时才删除。",
                 "consumes": [
                     "application/json"
@@ -914,16 +1000,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/dict-types/{id}/items/{itemID}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/dict-types/{id}/items/{itemID}": {
+            "get": {
                 "description": "所需权限：system:dict:read",
                 "produces": [
                     "application/json"
@@ -997,14 +1083,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "description": "所需权限：system:dict:delete",
                 "tags": [
                     "字典管理"
@@ -1074,14 +1160,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "description": "所需权限：system:dict:update",
                 "consumes": [
                     "application/json"
@@ -1185,16 +1271,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/dicts/{code}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/dicts/{code}": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1257,16 +1343,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/jobs": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/jobs": {
+            "get": {
                 "description": "所需权限：system:job:list",
                 "produces": [
                     "application/json"
@@ -1315,16 +1401,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/jobs/{id}": {
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/jobs/{id}": {
+            "patch": {
                 "description": "所需权限：system:job:update。Cron 使用 UTC+08:00 的五段表达式。",
                 "consumes": [
                     "application/json"
@@ -1409,16 +1495,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/jobs/{id}/run": {
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/jobs/{id}/run": {
+            "post": {
                 "description": "所需权限：system:job:run。执行结果记录到任务日志，Cron 计划保持原样。",
                 "produces": [
                     "application/json"
@@ -1491,16 +1577,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/jobs/{id}/runs": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/jobs/{id}/runs": {
+            "get": {
                 "description": "所需权限：system:job:log:list",
                 "produces": [
                     "application/json"
@@ -1609,16 +1695,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/login-logs": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/login-logs": {
+            "get": {
                 "description": "所需权限：system:login-log:list",
                 "produces": [
                     "application/json"
@@ -1734,16 +1820,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/login-logs/{id}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/login-logs/{id}": {
+            "get": {
                 "description": "所需权限：system:login-log:read",
                 "produces": [
                     "application/json"
@@ -1810,16 +1896,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/me": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/me": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1858,14 +1944,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "consumes": [
                     "application/json"
                 ],
@@ -1930,16 +2016,45 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/me/menus": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
+                ]
+            }
+        },
+        "/api/v1/me/email-code": {
+            "post": {
+                "summary": "申请绑定邮箱验证码",
+                "parameters": [
+                    {
+                        "description": "邮箱",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.bindCodeRequest"
+                        }
+                    }
                 ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.swaggerData"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/menus": {
+            "get": {
                 "produces": [
                     "application/json"
                 ],
@@ -1978,16 +2093,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/me/password": {
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/me/password": {
+            "post": {
                 "consumes": [
                     "application/json"
                 ],
@@ -2046,16 +2161,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/menus": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/menus": {
+            "get": {
                 "description": "所需权限：system:menu:list",
                 "produces": [
                     "application/json"
@@ -2104,14 +2219,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "description": "所需权限：system:menu:create\n仅超级管理员可修改菜单。",
                 "consumes": [
                     "application/json"
@@ -2195,16 +2310,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/menus/tree": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/menus/tree": {
+            "get": {
                 "description": "节点使用 parent_id 表示上下级关系。\n所需权限：system:menu:list",
                 "produces": [
                     "application/json"
@@ -2253,16 +2368,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/menus/{id}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/menus/{id}": {
+            "get": {
                 "description": "所需权限：system:menu:read",
                 "produces": [
                     "application/json"
@@ -2329,14 +2444,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "description": "所需权限：system:menu:delete\n仅超级管理员可删除菜单。删除会清理后代与角色关联，含内置节点的分支受保护。",
                 "tags": [
                     "菜单管理"
@@ -2399,14 +2514,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "description": "所需权限：system:menu:update\n仅超级管理员可修改菜单。类型和权限标识不可编辑，自定义页面可更改打开方式。",
                 "consumes": [
                     "application/json"
@@ -2503,16 +2618,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/open-applications": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/open-applications": {
+            "get": {
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2539,14 +2654,14 @@ const docTemplate = `{
                             ]
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2581,16 +2696,16 @@ const docTemplate = `{
                             ]
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/open-applications/clients/{client}/grants": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/open-applications/clients/{client}/grants": {
+            "get": {
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2617,16 +2732,16 @@ const docTemplate = `{
                             ]
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/open-applications/clients/{client}/grants/{grant}": {
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/open-applications/clients/{client}/grants/{grant}": {
+            "delete": {
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2635,16 +2750,16 @@ const docTemplate = `{
                     "204": {
                         "description": "No Content"
                     }
-                }
-            }
-        },
-        "/api/v1/open-applications/{id}": {
-            "put": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/open-applications/{id}": {
+            "put": {
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2679,14 +2794,14 @@ const docTemplate = `{
                             ]
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2742,16 +2857,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
             }
         },
         "/api/v1/open-applications/{id}/clients": {
             "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2786,16 +2901,16 @@ const docTemplate = `{
                             ]
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
             }
         },
         "/api/v1/open-applications/{id}/clients/{client}": {
             "put": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2830,16 +2945,16 @@ const docTemplate = `{
                             ]
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/open-applications/{id}/clients/{client}/rotate": {
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/open-applications/{id}/clients/{client}/rotate": {
+            "post": {
                 "tags": [
                     "开放平台管理"
                 ],
@@ -2863,16 +2978,16 @@ const docTemplate = `{
                             ]
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/operation-logs": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/operation-logs": {
+            "get": {
                 "description": "所需权限：system:operation-log:list",
                 "produces": [
                     "application/json"
@@ -2987,16 +3102,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/operation-logs/{id}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/operation-logs/{id}": {
+            "get": {
                 "description": "所需权限：system:operation-log:read",
                 "produces": [
                     "application/json"
@@ -3063,16 +3178,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/parameters": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/parameters": {
+            "get": {
                 "description": "所需权限：system:parameter:list",
                 "produces": [
                     "application/json"
@@ -3165,14 +3280,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "description": "所需权限：system:parameter:create",
                 "consumes": [
                     "application/json"
@@ -3256,16 +3371,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/parameters/{id}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/parameters/{id}": {
+            "get": {
                 "description": "所需权限：system:parameter:read",
                 "produces": [
                     "application/json"
@@ -3332,14 +3447,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "description": "所需权限：system:parameter:delete",
                 "tags": [
                     "参数管理"
@@ -3402,14 +3517,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "description": "所需权限：system:parameter:update",
                 "consumes": [
                     "application/json"
@@ -3506,16 +3621,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/roles": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/roles": {
+            "get": {
                 "description": "所需权限：system:role:list",
                 "produces": [
                     "application/json"
@@ -3606,14 +3721,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "description": "所需权限：system:role:create",
                 "consumes": [
                     "application/json"
@@ -3697,16 +3812,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/roles/{id}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/roles/{id}": {
+            "get": {
                 "description": "所需权限：system:role:read",
                 "produces": [
                     "application/json"
@@ -3773,14 +3888,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "description": "所需权限：system:role:delete",
                 "tags": [
                     "角色管理"
@@ -3843,14 +3958,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "description": "所需权限：system:role:update",
                 "consumes": [
                     "application/json"
@@ -3947,16 +4062,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/roles/{id}/menus": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/roles/{id}/menus": {
+            "get": {
                 "description": "所需权限：system:role:grant",
                 "produces": [
                     "application/json"
@@ -4023,14 +4138,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "put": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "put": {
                 "description": "所需权限：system:role:grant",
                 "consumes": [
                     "application/json"
@@ -4127,7 +4242,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
             }
         },
         "/api/v1/setup": {
@@ -4250,11 +4370,6 @@ const docTemplate = `{
         },
         "/api/v1/system/monitor": {
             "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
                 "description": "所需权限：system:monitor:read",
                 "produces": [
                     "application/json"
@@ -4300,16 +4415,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/users": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/users": {
+            "get": {
                 "description": "所需权限：system:user:list",
                 "produces": [
                     "application/json"
@@ -4400,14 +4515,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "post": {
                 "description": "所需权限：system:user:create。返回一次性激活码，账号激活前不能登录。",
                 "consumes": [
                     "application/json"
@@ -4491,16 +4606,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/users/{id}": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/users/{id}": {
+            "get": {
                 "description": "所需权限：system:user:read",
                 "produces": [
                     "application/json"
@@ -4567,14 +4682,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "delete": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "delete": {
                 "description": "所需权限：system:user:delete",
                 "tags": [
                     "用户管理"
@@ -4637,14 +4752,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "patch": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "patch": {
                 "description": "所需权限：system:user:update",
                 "consumes": [
                     "application/json"
@@ -4741,16 +4856,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/users/{id}/reset-password": {
-            "post": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/users/{id}/reset-password": {
+            "post": {
                 "description": "所需权限：system:user:reset-password。普通用户返回新激活码，超管须提供专用密码。",
                 "consumes": [
                     "application/json"
@@ -4847,16 +4962,16 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            }
-        },
-        "/api/v1/users/{id}/roles": {
-            "get": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            }
+        },
+        "/api/v1/users/{id}/roles": {
+            "get": {
                 "description": "所需权限：system:user:grant",
                 "produces": [
                     "application/json"
@@ -4923,14 +5038,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
-            },
-            "put": {
+                },
                 "security": [
                     {
                         "BearerAuth": []
                     }
-                ],
+                ]
+            },
+            "put": {
                 "description": "所需权限：system:user:grant",
                 "consumes": [
                     "application/json"
@@ -5027,7 +5142,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
-                }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
             }
         },
         "/health/live": {
@@ -5091,6 +5211,9 @@ const docTemplate = `{
                 },
                 "email": {
                     "type": "string"
+                },
+                "email_verified": {
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "string",
@@ -5190,6 +5313,28 @@ const docTemplate = `{
                 }
             }
         },
+        "httpapi.EmailCredentials": {
+            "type": "object",
+            "required": [
+                "code",
+                "email",
+                "password"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string",
+                    "maxLength": 254
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 10
+                }
+            }
+        },
         "httpapi.accountMenus": {
             "type": "object",
             "properties": {
@@ -5261,6 +5406,18 @@ const docTemplate = `{
                 },
                 "request_id": {
                     "type": "string"
+                }
+            }
+        },
+        "httpapi.bindCodeRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 254
                 }
             }
         },
@@ -5386,6 +5543,43 @@ const docTemplate = `{
                 }
             }
         },
+        "httpapi.emailCodeRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "purpose"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 254
+                },
+                "purpose": {
+                    "type": "string",
+                    "enum": [
+                        "register",
+                        "recover"
+                    ]
+                }
+            }
+        },
+        "httpapi.emailOptions": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "domains": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.DictionaryOption"
+                    }
+                },
+                "registration": {
+                    "type": "boolean"
+                }
+            }
+        },
         "httpapi.healthStatus": {
             "type": "object",
             "properties": {
@@ -5411,7 +5605,7 @@ const docTemplate = `{
                 },
                 "username": {
                     "type": "string",
-                    "maxLength": 64
+                    "maxLength": 254
                 }
             }
         },
@@ -5588,6 +5782,10 @@ const docTemplate = `{
                     "format": "date",
                     "maxLength": 10
                 },
+                "current_password": {
+                    "type": "string",
+                    "maxLength": 128
+                },
                 "display_name": {
                     "type": "string",
                     "maxLength": 100
@@ -5595,6 +5793,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string",
                     "maxLength": 254
+                },
+                "email_code": {
+                    "type": "string"
                 },
                 "location": {
                     "type": "string",
@@ -5610,6 +5811,33 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "httpapi.registrationRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "email",
+                "password",
+                "username"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string",
+                    "maxLength": 254
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 10
+                },
+                "username": {
+                    "type": "string",
+                    "maxLength": 64
                 }
             }
         },
@@ -5768,6 +5996,10 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 100
                 },
+                "invite_email": {
+                    "type": "string",
+                    "maxLength": 254
+                },
                 "status": {
                     "type": "string",
                     "enum": [
@@ -5844,28 +6076,8 @@ const docTemplate = `{
         "monitor.CacheJobSnapshot": {
             "type": "object",
             "properties": {
-                "queue": {
-                    "$ref": "#/definitions/monitor.CacheQueue"
-                },
-                "sync": {
-                    "$ref": "#/definitions/monitor.JobRun"
-                },
                 "warmup": {
                     "$ref": "#/definitions/monitor.JobRun"
-                }
-            }
-        },
-        "monitor.CacheQueue": {
-            "type": "object",
-            "properties": {
-                "dictionaries": {
-                    "type": "integer"
-                },
-                "parameters": {
-                    "type": "integer"
-                },
-                "waiting_retry": {
-                    "type": "integer"
                 }
             }
         },
@@ -6713,6 +6925,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
+                    "type": "string"
+                },
+                "delivery": {
                     "type": "string"
                 },
                 "expires_at": {

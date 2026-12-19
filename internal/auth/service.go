@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -38,6 +39,7 @@ type Account struct {
 	Bio                string   `json:"bio,omitempty"`
 	ProfileLinks       []string `json:"profile_links,omitempty" gorm:"serializer:json;type:jsonb"`
 	Email              string   `json:"email,omitempty"`
+	EmailVerified      bool     `json:"email_verified"`
 	Birthday           string   `json:"birthday,omitempty" format:"date"`
 	PhoneNumber        string   `json:"phone_number,omitempty"`
 	Location           string   `json:"location,omitempty"`
@@ -48,7 +50,7 @@ type Account struct {
 }
 
 const AccountProfileColumns = `id, username, display_name, version, session_version, status, bio,
-	profile_links, email, COALESCE(to_char(birthday, 'YYYY-MM-DD'), '') AS birthday, phone_number, location`
+	profile_links, email, email_verified, COALESCE(to_char(birthday, 'YYYY-MM-DD'), '') AS birthday, phone_number, location`
 
 type SetupInput struct {
 	Username    string `json:"username" binding:"required,max=64"`
@@ -139,8 +141,15 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 // CheckCredentials verifies a local account without issuing an admin session.
 func (s *Service) CheckCredentials(ctx context.Context, username, password string) (Account, LoginResult, error) {
 	var user Account
-	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, activation_code_hash IS NOT NULL AS activation_required").
-		Where("username = ?", username).Take(&user)
+	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, activation_code_hash IS NOT NULL AS activation_required")
+	if strings.Contains(username, "@") {
+		// Existing literal usernames take priority over email aliases.
+		query = query.Where(`username = ? OR (email_verified AND lower(email) = ?
+ AND NOT EXISTS (SELECT 1 FROM sys_user WHERE username = ?))`, username, strings.ToLower(username), username)
+	} else {
+		query = query.Where("username = ?", username)
+	}
+	query = query.Take(&user)
 	if errors.Is(query.Error, gorm.ErrRecordNotFound) {
 		// Keep the password work comparable for unknown and known usernames.
 		_ = HashPassword(password)

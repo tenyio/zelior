@@ -25,13 +25,28 @@ import (
 
 	"zelior/internal/auth"
 	"zelior/internal/core/cache"
+	"zelior/internal/mail"
 	"zelior/internal/monitor"
 	"zelior/internal/openplatform"
 	"zelior/internal/system"
+	"zelior/internal/verification"
 	"zelior/migrations"
 )
 
+type outbox struct{ last mail.Message }
+
+func (o *outbox) Send(_ context.Context, m mail.Message) error { o.last = m; return nil }
+func (o *outbox) code() string {
+	_, s, _ := strings.Cut(o.last.Text, "验证码为 ")
+	if len(s) < 6 {
+		return ""
+	}
+	return s[:6]
+}
+
 type integrationFixture struct {
+	mailbox               outbox
+	operatorPassword      string
 	db                    *gorm.DB
 	client                *redis.Client
 	prefix                string
@@ -131,7 +146,7 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	}, Services{
 		Auth:          service,
 		LoginLimiter:  auth.LoginLimiter{Redis: client, Prefix: prefix, Window: 15 * time.Minute, AccountLimit: 1, IPLimit: 30},
-		Users:         system.Users{DB: db},
+		Users:         system.Users{DB: db, Mail: &f.mailbox, Codes: verification.Service{Redis: client, Secret: service.Key, Prefix: prefix}},
 		Roles:         system.Roles{DB: db},
 		Menus:         system.Menus{DB: db},
 		Parameters:    parameterStore,
@@ -208,6 +223,7 @@ func (f *integrationFixture) loginOperator(t testing.TB) string {
 	t.Helper()
 	db, request := f.db, f.requester(t)
 	operatorPassword := rand.Text()[:10]
+	f.operatorPassword = operatorPassword
 	if err := db.Exec(`INSERT INTO sys_user (username, display_name, password_hash)
 		 VALUES ('operator', '操作员', ?)`, auth.HashPassword(operatorPassword)).Error; err != nil {
 		t.Fatal(err)

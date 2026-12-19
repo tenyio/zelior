@@ -19,6 +19,10 @@ func HashPassword(password string) string {
 	return hashPrefix + base64.RawStdEncoding.EncodeToString(salt[:]) + "$" + base64.RawStdEncoding.EncodeToString(key)
 }
 
+func (a Account) MatchesPassword(password string) bool {
+	return passwordMatches(a.PasswordHash, password)
+}
+
 func passwordMatches(encoded, password string) bool {
 	value, ok := strings.CutPrefix(encoded, hashPrefix)
 	if !ok {

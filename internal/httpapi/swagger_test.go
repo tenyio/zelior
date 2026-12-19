@@ -59,6 +59,7 @@ func TestSwaggerRouteCoverage(t *testing.T) {
 	}
 
 	public := map[string]bool{
+		"GET /api/v1/auth/email-options": true, "POST /api/v1/auth/email-code": true, "POST /api/v1/auth/register": true, "POST /api/v1/auth/recover": true,
 		"GET /health/live": true, "GET /health/ready": true, "GET /api/v1/setup/status": true,
 		"POST /api/v1/setup": true, "POST /api/v1/auth/login": true, "POST /api/v1/auth/activate": true,
 	}

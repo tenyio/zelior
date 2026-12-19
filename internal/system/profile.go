@@ -26,20 +26,21 @@ var (
 )
 
 type ProfileChanges struct {
-	DisplayName *string
-	Bio         *string
-	Links       *[]string
-	Email       *string
-	Birthday    *string
-	PhoneNumber *string
-	Location    *string
+	DisplayName                *string
+	Bio                        *string
+	Links                      *[]string
+	Email                      *string
+	EmailCode, CurrentPassword string
+	Birthday                   *string
+	PhoneNumber                *string
+	Location                   *string
 }
 
 func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, requestID string, changes ProfileChanges) (auth.Account, error) {
 	var current auth.Account
 	start := time.Now()
 	err := u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Table("sys_user").Select(auth.AccountProfileColumns).
+		err := tx.Table("sys_user").Select(auth.AccountProfileColumns+", password_hash").
 			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, actor.ID).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return auth.ErrSession
@@ -60,18 +61,27 @@ func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, request
 		if changes.Links != nil {
 			next.ProfileLinks = *changes.Links
 		}
-		if changes.Email != nil && *changes.Email != current.Email {
+		if changes.Email != nil && (*changes.Email != current.Email || *changes.Email != "" && !current.EmailVerified) {
+			if !current.MatchesPassword(changes.CurrentPassword) {
+				return auth.ErrCredentials
+			}
+			next.EmailVerified = false
 			next.Email = *changes.Email
 			if next.Email != "" {
-				separator := strings.LastIndexByte(next.Email, '@')
-				if separator < 0 {
-					return ErrProfileEmailDomain
-				}
-				domain := strings.ToLower(next.Email[separator+1:])
-				if err := requireProfileOption(tx, ProfileEmailDomainDictionary, domain, ErrProfileEmailDomain); err != nil {
+				next.Email, err = normalizeEmail(next.Email)
+				if err != nil {
 					return err
 				}
-				next.Email = next.Email[:separator+1] + domain
+				if err = checkDomain(tx, next.Email); err != nil {
+					return err
+				}
+				if u.Mail == nil {
+					return ErrMailUnavailable
+				}
+				if err = u.Codes.Consume(ctx, challenge(Bind, next.Email, current), changes.EmailCode); err != nil {
+					return err
+				}
+				next.EmailVerified = true
 			}
 		}
 		if changes.Location != nil && *changes.Location != current.Location {
@@ -89,7 +99,7 @@ func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, request
 			next.PhoneNumber = *changes.PhoneNumber
 		}
 		if current.DisplayName == next.DisplayName && current.Bio == next.Bio && slices.Equal(current.ProfileLinks, next.ProfileLinks) &&
-			current.Email == next.Email && current.Birthday == next.Birthday && current.PhoneNumber == next.PhoneNumber &&
+			current.Email == next.Email && current.EmailVerified == next.EmailVerified && current.Birthday == next.Birthday && current.PhoneNumber == next.PhoneNumber &&
 			current.Location == next.Location {
 			return nil
 		}
@@ -98,16 +108,17 @@ func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, request
 			return err
 		}
 		if err := tx.Exec(`UPDATE sys_user SET display_name = ?, bio = ?, profile_links = CAST(? AS jsonb),
-			email = ?, birthday = NULLIF(?, '')::date, phone_number = ?, location = ?,
+			email = ?, email_verified=?, birthday = NULLIF(?, '')::date, phone_number = ?, location = ?,
 			version = version + 1, updated_at = now() WHERE id = ?`,
-			next.DisplayName, next.Bio, string(links), next.Email, next.Birthday, next.PhoneNumber, next.Location, current.ID).Error; err != nil {
+			next.DisplayName, next.Bio, string(links), next.Email, next.EmailVerified, next.Birthday, next.PhoneNumber, next.Location, current.ID).Error; err != nil {
 			return err
 		}
 		next.Version++
 		current = next
 		return auditWrite(tx, requestID, actor.ID, ProfileUpdate, "USER", current.ID, start)
 	})
-	return current, err
+	current.PasswordHash = ""
+	return current, emailConflict(err)
 }
 
 func requireProfileLocation(tx *gorm.DB, value string) error {
