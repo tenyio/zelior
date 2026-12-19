@@ -4523,7 +4523,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
-                "description": "所需权限：system:user:create。返回一次性激活码，账号激活前不能登录。",
+                "description": "所需权限：system:user:create。邮件发送成功时仅返回投递状态和有效期，否则返回一次性激活码，账号激活前不能登录。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4866,7 +4866,7 @@ const docTemplate = `{
         },
         "/api/v1/users/{id}/reset-password": {
             "post": {
-                "description": "所需权限：system:user:reset-password。普通用户返回新激活码，超管须提供专用密码。",
+                "description": "所需权限：system:user:reset-password。普通用户返回投递状态或新激活码，超管须提供专用密码。",
                 "consumes": [
                     "application/json"
                 ],
@@ -5362,7 +5362,6 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "code",
-                "initial_password",
                 "new_password",
                 "username"
             ],
@@ -5371,10 +5370,6 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 128,
                     "minLength": 26
-                },
-                "initial_password": {
-                    "type": "string",
-                    "maxLength": 128
                 },
                 "new_password": {
                     "type": "string",
@@ -6730,9 +6725,6 @@ const docTemplate = `{
         "system.Parameter": {
             "type": "object",
             "properties": {
-                "configured": {
-                    "type": "boolean"
-                },
                 "created_at": {
                     "type": "string"
                 },
@@ -6747,9 +6739,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "required": {
-                    "type": "boolean"
-                },
-                "sensitive": {
                     "type": "boolean"
                 },
                 "updated_at": {

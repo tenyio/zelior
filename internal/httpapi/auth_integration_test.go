@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 
 	"zelior/internal/auth"
@@ -27,7 +25,6 @@ import (
 func TestAuthenticationFlow(t *testing.T) {
 	f := newIntegrationFixture(t)
 	db, client, prefix, router, service := f.db, f.client, f.prefix, f.router, f.service
-	parameterStore := f.parameters
 	request := f.requester(t)
 	const username = "admin"
 	oldPassword := rand.Text()[:10]
@@ -219,35 +216,6 @@ func TestAuthenticationFlow(t *testing.T) {
 	grantCreator(system.UserCreate)
 	invalid := map[string]string{"username": " ", "display_name": "新用户"}
 	request(http.MethodPost, "/api/v1/users", invalid, operator, http.StatusBadRequest)
-	if unset := request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusConflict); !strings.Contains(unset.Body.String(), "INITIAL_PASSWORD_UNSET") {
-		t.Fatalf("expected missing initial password error: %s", unset.Body)
-	}
-	var initialParameter system.Parameter
-	if err := db.Table("sys_parameter").Where("key = ?", system.InitialPasswordKey).Take(&initialParameter).Error; err != nil || !initialParameter.Required {
-		t.Fatalf("expected required initial password parameter: %v", err)
-	}
-	initialParameterPath := fmt.Sprintf("/api/v1/parameters/%d", initialParameter.ID)
-	setInitialPassword := func(version int, password string, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		return request(http.MethodPatch, initialParameterPath, map[string]any{"version": version, "value": password}, token, status)
-	}
-	assertInitialPasswordRedacted := func(response *httptest.ResponseRecorder) {
-		t.Helper()
-		var result struct{ Data system.Parameter }
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || !result.Data.Sensitive || !result.Data.Configured || result.Data.Value != "" {
-			t.Fatal("initial password response must include only configuration state")
-		}
-	}
-	setInitialPassword(1, "short", http.StatusBadRequest)
-	firstInitial := rand.Text()[:12]
-	assertInitialPasswordRedacted(setInitialPassword(1, firstInitial, http.StatusOK))
-	assertInitialPasswordRedacted(request(http.MethodGet, initialParameterPath, nil, token, http.StatusOK))
-	if err := parameterStore.Warm(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Get(t.Context(), prefix+":cache:parameter:"+system.InitialPasswordKey).Err(); !errors.Is(err, redis.Nil) {
-		t.Fatalf("initial password generated a cache entry: %v", err)
-	}
 	yesNo := request(http.MethodGet, "/api/v1/dicts/sys_yes_no", nil, operator, http.StatusOK)
 	var yesNoOptions struct{ Data []system.DictionaryOption }
 	if err := json.Unmarshal(yesNo.Body.Bytes(), &yesNoOptions); err != nil || !slices.Equal(yesNoOptions.Data, []system.DictionaryOption{{Value: "true", Label: "是"}, {Value: "false", Label: "否"}}) {
@@ -268,21 +236,20 @@ func TestAuthenticationFlow(t *testing.T) {
 	}
 	request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusConflict)
 	request(http.MethodGet, "/api/v1/users?username=new-user", nil, operator, http.StatusOK)
-	activate := func(code, initial, next string, status int) *httptest.ResponseRecorder {
+	activate := func(code, next string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		return request(http.MethodPost, "/api/v1/auth/activate", map[string]string{
-			"username": "new-user", "code": code, "initial_password": initial, "new_password": next,
+			"username": "new-user", "code": code, "new_password": next,
 		}, "", status)
 	}
-	newLogin := map[string]string{"username": "new-user", "password": firstInitial}
+	newLogin := map[string]string{"username": "new-user", "password": rand.Text()}
 	request(http.MethodPost, "/api/v1/auth/login", newLogin, "", http.StatusUnauthorized)
 	personal := rand.Text()
 	firstCode := createdAccount.Data.Activation.Code
-	activate(rand.Text(), firstInitial, personal, http.StatusUnauthorized)
-	activate(firstCode, personal, personal, http.StatusUnauthorized)
-	activate(firstCode, firstInitial, firstInitial, http.StatusBadRequest)
-	activate(firstCode, firstInitial, personal, http.StatusNoContent)
-	activate(firstCode, firstInitial, personal, http.StatusUnauthorized)
+	activate(rand.Text(), personal, http.StatusUnauthorized)
+	activate(firstCode, "short", http.StatusBadRequest)
+	activate(firstCode, personal, http.StatusNoContent)
+	activate(firstCode, personal, http.StatusUnauthorized)
 	newLogin["password"] = personal
 	newSession := request(http.MethodPost, "/api/v1/auth/login", newLogin, "", http.StatusOK)
 	var newCredentials struct{ Data auth.LoginResult }
@@ -347,8 +314,6 @@ func TestAuthenticationFlow(t *testing.T) {
 	request(http.MethodDelete, newUserPath, nil, token, http.StatusBadRequest)
 	request(http.MethodDelete, newUserPath+"?version=4", nil, operator, http.StatusForbidden)
 
-	resetPassword := rand.Text()[:12]
-	assertInitialPasswordRedacted(setInitialPassword(2, resetPassword, http.StatusOK))
 	savePassword := func(path string, version int64, actor string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		return request(http.MethodPost, path+"/reset-password", map[string]any{"version": version}, actor, status)
@@ -376,17 +341,17 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatal("reset did not return a distinct activation code")
 	}
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusUnauthorized)
-	request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "new-user", "password": resetPassword}, "", http.StatusUnauthorized)
+	request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "new-user", "password": personal}, "", http.StatusUnauthorized)
 	nextPersonal := rand.Text()
-	activate(firstCode, resetPassword, nextPersonal, http.StatusUnauthorized)
+	activate(firstCode, nextPersonal, http.StatusUnauthorized)
 	if err := db.Exec(`UPDATE sys_user SET activation_expires_at = now() - interval '1 second' WHERE id = ?`, result.Data.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	activate(issued.Data.Code, resetPassword, nextPersonal, http.StatusUnauthorized)
+	activate(issued.Data.Code, nextPersonal, http.StatusUnauthorized)
 	if err := db.Exec(`UPDATE sys_user SET activation_expires_at = now() + interval '1 hour' WHERE id = ?`, result.Data.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	activate(issued.Data.Code, resetPassword, nextPersonal, http.StatusNoContent)
+	activate(issued.Data.Code, nextPersonal, http.StatusNoContent)
 	newSession = request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "new-user", "password": nextPersonal}, "", http.StatusOK)
 	if err := json.Unmarshal(newSession.Body.Bytes(), &newCredentials); err != nil {
 		t.Fatal(err)
@@ -781,7 +746,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	}
 	failed := auditPage.Data[0]
 	if failed.ActorUsername == nil || *failed.ActorUsername != "operator" || failed.TargetID == nil || *failed.TargetID != result.Data.ID ||
-		failed.ErrorCode == nil || *failed.ErrorCode != "VERSION_CONFLICT" || failed.Result != "FAILURE" || strings.Contains(logResponse.Body.String(), resetPassword) {
+		failed.ErrorCode == nil || *failed.ErrorCode != "VERSION_CONFLICT" || failed.Result != "FAILURE" || strings.Contains(logResponse.Body.String(), personal) {
 		t.Fatalf("unexpected failed audit event: %s", logResponse.Body)
 	}
 	logPath := fmt.Sprintf("%s/%d", auditAPI, failed.ID)
@@ -814,7 +779,7 @@ func TestAuthenticationFlow(t *testing.T) {
 		}
 		if err := json.Unmarshal(response.Body.Bytes(), &list); err != nil || list.Total != 1 || len(list.Data) != 1 ||
 			list.Data[0].Username != username || list.Data[0].Result != result ||
-			strings.Contains(response.Body.String(), resetPassword) || strings.Contains(response.Body.String(), "token") {
+			strings.Contains(response.Body.String(), personal) || strings.Contains(response.Body.String(), "token") {
 			t.Fatalf("unexpected login audit response: %s", response.Body)
 		}
 		return list.Data[0]
@@ -1095,7 +1060,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	throttled := request(http.MethodPost, "/api/v1/auth/login", wrong, "", http.StatusTooManyRequests)
 	unknown := request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "absent-account", "password": oldPassword}, "", http.StatusUnauthorized)
 	request(http.MethodPost, "/api/v1/users", map[string]string{"username": "disabled-account", "display_name": "停用账号", "status": "DISABLED"}, token, http.StatusCreated)
-	disabled := request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "disabled-account", "password": resetPassword}, "", http.StatusUnauthorized)
+	disabled := request(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "disabled-account", "password": personal}, "", http.StatusUnauthorized)
 	for _, item := range []struct {
 		response                 *httptest.ResponseRecorder
 		username, result, reason string

@@ -129,7 +129,7 @@ func registerEmail(router *gin.Engine, s Services, origin string) {
 		}
 		start := time.Now()
 		err := u.RegisterAccount(c.Request.Context(), c.Writer.Header().Get("X-Request-ID"), req.Username, req.Email, req.Code, req.Password)
-		finishEmailWrite(c, s.OperationLogs, "account:register", start, err)
+		finishAccountWrite(c, s.OperationLogs, "account:register", start, err)
 	})
 	// @Summary 使用已验证邮箱重置密码
 	// @Param body body EmailCredentials true "验证码和新密码"
@@ -142,16 +142,18 @@ func registerEmail(router *gin.Engine, s Services, origin string) {
 		}
 		start := time.Now()
 		err := u.RecoverPassword(c.Request.Context(), c.Writer.Header().Get("X-Request-ID"), req.Email, req.Code, req.Password)
-		finishEmailWrite(c, s.OperationLogs, "account:recover", start, err)
+		finishAccountWrite(c, s.OperationLogs, "account:recover", start, err)
 	})
 }
 
-func finishEmailWrite(c *gin.Context, logs system.OperationLogs, op string, start time.Time, err error) {
+func finishAccountWrite(c *gin.Context, logs system.OperationLogs, op string, start time.Time, err error) {
 	if err == nil {
 		c.Status(204)
 		return
 	}
-	if !emailError(c, err) {
+	if errors.Is(err, system.ErrActivation) {
+		writeError(c, 401, "INVALID_ACTIVATION", "激活信息不正确或已过期")
+	} else if !emailError(c, err) {
 		unavailable(c)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), time.Second)

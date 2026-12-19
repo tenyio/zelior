@@ -125,8 +125,6 @@ export type Parameter = {
   value: string
   description: string
   required: boolean
-  sensitive?: boolean
-  configured?: boolean
   version: number
   created_at: string
   updated_at: string
@@ -168,7 +166,7 @@ export type User = Account & {
   updated_at: string
 }
 
-export type UserActivation = { code: string; expires_at: string; delivery?: "sent" | "failed" }
+export type UserActivation = { code?: string; expires_at: string; delivery?: "sent" | "failed" }
 
 export type NewUser = Pick<User, "username" | "display_name" | "status"> & { invite_email?: string }
 

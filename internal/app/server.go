@@ -47,6 +47,11 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 	checkMigrations := func(ctx context.Context) error {
 		return migrations.CheckApplied(ctx, sqlDB, provider)
 	}
+	// Do not expose retired sensitive data through generic parameter reads
+	// before the database has been upgraded.
+	if err := checkMigrations(ctx); err != nil {
+		return fmt.Errorf("check database migrations before serving (run zelior migrate): %w", err)
+	}
 	pingRedis := func(ctx context.Context) error { return client.Ping(ctx).Err() }
 	if cfg.Cache.Backend == "redis" {
 		probe, cancel := context.WithTimeout(ctx, 3*time.Second)

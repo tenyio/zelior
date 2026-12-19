@@ -26,6 +26,7 @@ func TestMigrationUpgrade(t *testing.T) {
 	up(33)
 	exec("INSERT INTO sys_user (username, display_name, password_hash) VALUES ('upgrade', 'Upgrade', 'unused')")
 	exec("UPDATE sys_parameter SET value='Upgrade' WHERE key='ui.app_name'")
+	exec("INSERT INTO sys_user (username,display_name,password_hash,activation_code_hash,activation_expires_at) VALUES ('pending','Pending','obsolete','old-code',now()+interval '1 hour')")
 	up(36)
 	exec("INSERT INTO open_application(name) VALUES ('Upgrade')")
 	exec(`INSERT INTO open_client(application_id,client_id,kind,name,redirect_uris,origins,scopes,dictionaries,secret_digest)
@@ -55,7 +56,9 @@ func TestMigrationUpgrade(t *testing.T) {
 	var ok bool
 	err := db.QueryRowContext(ctx, `SELECT to_regclass('open_auth_code') IS NULL
  AND to_regclass('sys_business_cache_pending') IS NULL
- AND EXISTS (SELECT 1 FROM sys_user WHERE username='upgrade' AND NOT email_verified)
+ AND EXISTS (SELECT 1 FROM sys_user WHERE username='upgrade' AND NOT email_verified AND password_hash='unused' AND session_version=1)
+ AND NOT EXISTS (SELECT 1 FROM sys_parameter WHERE key='sys.init.password')
+ AND EXISTS (SELECT 1 FROM sys_user WHERE username='pending' AND activation_code_hash='revoked' AND activation_expires_at IS NULL AND password_hash='' AND session_version=2)
  AND EXISTS (SELECT 1 FROM sys_parameter WHERE key='sys.user.register.enabled' AND value='false')
  AND EXISTS (SELECT 1 FROM sys_parameter WHERE key='ui.app_name' AND value='Upgrade')
  AND EXISTS (SELECT 1 FROM open_client WHERE client_id='upgrade')`).Scan(&ok)

@@ -314,12 +314,12 @@ export function Users({
           <RecordDialog
             title="一次性账号激活码"
             description={issuedActivation.delivery === "sent"
-              ? "已向收件邮箱发送激活码，请另行告知账号和系统初始密码。"
+              ? "已向收件邮箱发送激活码，请告知用户登录账号。"
               : `${issuedActivation.delivery === "failed" ? "邮件发送失败。" : ""}请将激活码私下交给「${issuedActivation.username}」。用户可在登录页选择「激活账号」。`}
             onClose={() => setIssuedActivation(undefined)}
           >
             <div className="grid gap-3">
-              <Input aria-label="一次性激活码" className="font-mono" readOnly value={issuedActivation.code} onFocus={(event) => event.currentTarget.select()} />
+              {issuedActivation.code && <Input aria-label="一次性激活码" className="font-mono" readOnly value={issuedActivation.code} onFocus={(event) => event.currentTarget.select()} />}
               <p className="text-sm text-muted-foreground">
                 有效至 {new Date(issuedActivation.expires_at).toLocaleString()}。关闭后可重置密码获取新码。
               </p>
@@ -392,7 +392,7 @@ export function Users({
         ) : form ? (
           <RecordDialog
             title={editing ? "编辑用户" : "新增用户"}
-            description={editing ? undefined : "保存后生成一次性激活码，新用户使用激活码和系统初始密码设置个人密码。"}
+            description={editing ? undefined : "保存后生成一次性激活码，新用户使用账号和激活码设置个人密码。"}
             busy={saving}
             onClose={closeForm}
           >

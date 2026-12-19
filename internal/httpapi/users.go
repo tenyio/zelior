@@ -100,7 +100,7 @@ func RegisterUsers(router *gin.Engine, service *auth.Service, users system.Users
 	}))
 	// @Summary 新增用户
 	// @Tags 用户管理
-	// @Description 所需权限：system:user:create。返回一次性激活码，账号激活前不能登录。
+	// @Description 所需权限：system:user:create。邮件发送成功时仅返回投递状态和有效期，否则返回一次性激活码，账号激活前不能登录。
 	// @Security BearerAuth
 	// @Accept json
 	// @Produce json
@@ -287,7 +287,7 @@ func RegisterUsers(router *gin.Engine, service *auth.Service, users system.Users
 	}))
 	// @Summary 重置用户密码
 	// @Tags 用户管理
-	// @Description 所需权限：system:user:reset-password。普通用户返回新激活码，超管须提供专用密码。
+	// @Description 所需权限：system:user:reset-password。普通用户返回投递状态或新激活码，超管须提供专用密码。
 	// @Security BearerAuth
 	// @Accept json
 	// @Param id path string true "资源 ID"
@@ -350,8 +350,6 @@ func userError(c *gin.Context, err error) bool {
 		writeError(c, http.StatusConflict, "DUPLICATE_USERNAME", "账号已存在")
 	case errors.Is(err, system.ErrUserVersion):
 		writeError(c, http.StatusConflict, "VERSION_CONFLICT", "用户已被更新，请刷新列表后重试")
-	case errors.Is(err, system.ErrInitialPasswordUnset):
-		writeError(c, http.StatusConflict, "INITIAL_PASSWORD_UNSET", "请联系超级管理员在参数管理中设置 sys.init.password")
 	case errors.Is(err, system.ErrPersonalAdminPassword):
 		writeError(c, http.StatusBadRequest, "ADMIN_PASSWORD_REQUIRED", "请为超级管理员输入专用密码")
 	case errors.Is(err, system.ErrAdminRoleAssignment):

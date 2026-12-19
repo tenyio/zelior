@@ -215,8 +215,6 @@ func parameterError(c *gin.Context, err error) bool {
 		writeError(c, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "后台名称须为 1 至 40 个字符，首尾不能有空白")
 	case errors.Is(err, system.ErrUIPageSize):
 		writeError(c, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "每页条数须为 10、20、30、40 或 50")
-	case errors.Is(err, system.ErrInitialPasswordValue):
-		writeError(c, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "初始密码须为 10 至 128 个字符，首尾不能有空白，也不能包含控制字符")
 	case errors.Is(err, system.ErrParameterNotFound):
 		writeError(c, http.StatusNotFound, "NOT_FOUND", "参数不存在")
 	case errors.Is(err, system.ErrParameterKey):

@@ -103,14 +103,11 @@ func (u Users) Create(ctx context.Context, account auth.Account, requestID strin
 		if err := auth.Authorize(tx, account, UserCreate); err != nil {
 			return err
 		}
-		passwordHash, err := initialPasswordHash(tx)
-		if err != nil {
-			return err
-		}
 		if invite != "" {
 			if u.Mail == nil {
 				return ErrMailUnavailable
 			}
+			var err error
 			invite, err = normalizeEmail(invite)
 			if err != nil {
 				return err
@@ -122,8 +119,8 @@ func (u Users) Create(ctx context.Context, account auth.Account, requestID strin
 		row.Activation = newUserActivation()
 		insert := tx.Raw(`INSERT INTO sys_user (username, display_name, password_hash, status, activation_code_hash, activation_expires_at)
 			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO NOTHING RETURNING `+userColumns,
-			input.Username, input.DisplayName, auth.PendingPasswordHash(passwordHash), input.Status,
-			auth.ActivationCodeHash(row.Activation.Code), row.Activation.ExpiresAt).Scan(&row.User)
+			input.Username, input.DisplayName, "", input.Status,
+			activationCodeHash(row.Activation.Code), row.Activation.ExpiresAt).Scan(&row.User)
 		if insert.Error != nil {
 			return insert.Error
 		}
@@ -226,18 +223,12 @@ func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestI
 			}
 			passwordHash = auth.HashPassword(password)
 		} else {
-			var err error
-			passwordHash, err = initialPasswordHash(tx)
-			if err != nil {
-				return err
-			}
-			passwordHash = auth.PendingPasswordHash(passwordHash)
 			issued := newUserActivation()
-			digest := auth.ActivationCodeHash(issued.Code)
+			digest := activationCodeHash(issued.Code)
 			codeHash, expiresAt = &digest, &issued.ExpiresAt
 			activation = &issued
 			if u.Mail != nil {
-				if err = tx.Raw("SELECT email FROM sys_user WHERE id=? AND email_verified", id).Scan(&recipient).Error; err != nil {
+				if err := tx.Raw("SELECT email FROM sys_user WHERE id=? AND email_verified", id).Scan(&recipient).Error; err != nil {
 					return err
 				}
 			}

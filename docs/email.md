@@ -2,7 +2,7 @@
 
 ## 本地调试
 
-先执行 `go run ./cmd/zelior migrate` 升级到 00039。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
+先执行 `go run ./cmd/zelior migrate` 升级到 00040。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
 
 ```powershell
 docker run -d --name zelior-dev-mailpit --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
@@ -40,7 +40,7 @@ go run -tags devdocs ./cmd/zelior
 - 通过 `GET /api/v1/auth/email-options` 获取可用状态和注册后缀。注册后缀选项使用字典缓存，提交时再检查数据库。注册和找回分别向 `POST /api/v1/auth/email-code` 提交 email 与 purpose（register 或 recover），然后向 `/api/v1/auth/register` 或 `/api/v1/auth/recover` 提交 email、code、password。注册还需 username。成功均返回 204。
 - 历史资料邮箱默认未验证，允许保留历史重复值。已验证邮箱按小写唯一。账号登录优先匹配已有同名账号。找回只对启用、已验证、无需激活的用户生效，不受注册开关或后缀停用影响。重置密码会撤销旧会话。
 - 个人资料通过 `POST /api/v1/me/email-code` 申请绑定验证码。修改或验证邮箱时向 `PATCH /api/v1/me` 提交 email、email_code 和 current_password。清空时只需 email 为空和当前密码。不要把旧邮箱当作已验证凭据。
-- 管理员创建账号可传 invite_email，邮件只传激活码，不自动绑定收件邮箱。重置普通用户密码后向已验证邮箱发送激活码。系统初始密码需另行交付。发信失败时保留手动激活入口。
+- 管理员创建账号可传 invite_email，邮件只传激活码，不自动绑定收件邮箱。重置普通用户密码后向已验证邮箱发送激活码。邮件发送成功时激活码仅交付至收件箱。未使用邮件或发送失败时，管理员可通过私密渠道手动交付。用户在登录页选择激活账号，填写账号、激活码和个人密码。凭证 24 小时内有效，重新签发立即作废旧码。升级到 00040 前签发的未用激活码须由管理员通过重置密码重新签发。
 - `internal/mail.Sender` 负责单收件人文本邮件。新增验证码场景通过 `internal/verification.Service` 的 Issue 和 Consume 接口接入，使用独立用途、规范化目标和服务端生成的账号状态标识。Redis 只保存带密钥的摘要、次数和到期时间。验证码与凭据不可写入日志。
 
 升级前备份数据库。需要回退时先停止新服务，恢复迁移前备份并切回配套版本。跨版本混用旧资料写入接口可能破坏已验证邮箱的可信状态。

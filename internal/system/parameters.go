@@ -43,13 +43,10 @@ func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Para
 	return Parameters{DB: db, cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
 		Namespace: "parameter", Key: func(key string) string { return key }, Immutable: true, NotFound: ErrParameterNotFound,
 		Load: func(ctx context.Context, key string) (parameterValue, error) {
-			if key == InitialPasswordKey {
-				return parameterValue{}, ErrParameterFields
-			}
 			return readParameterValue(db.WithContext(ctx), key)
 		},
 		Validate: func(key string, v parameterValue) bool {
-			return key != InitialPasswordKey && validateParameter(key, v.Type, v.Value) == nil
+			return validateParameter(key, v.Type, v.Value) == nil
 		},
 	})}
 }
@@ -61,8 +58,6 @@ type Parameter struct {
 	Key         string    `json:"key"`
 	ValueType   string    `json:"value_type"`
 	Value       string    `json:"value"`
-	Sensitive   bool      `json:"sensitive,omitempty" gorm:"-"`
-	Configured  bool      `json:"configured,omitempty" gorm:"-"`
 	Description string    `json:"description"`
 	Required    bool      `json:"required"`
 	Version     int64     `json:"version"`
@@ -139,9 +134,6 @@ func (p Parameters) List(ctx context.Context, account auth.Account, filters Para
 		}
 		return query.Order("id").Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error
 	})
-	for i := range rows {
-		redactParameter(&rows[i])
-	}
 	return rows, total, err
 }
 
@@ -150,15 +142,11 @@ func (p Parameters) Get(ctx context.Context, account auth.Account, id int64) (Pa
 	err := readAuthorized(p.DB, ctx, account, ParameterRead, func(tx *gorm.DB) error {
 		return findParameter(tx.Where("id = ?", id), &row)
 	})
-	redactParameter(&row)
 	return row, err
 }
 
 // Value reads the current business configuration for an internal caller.
 func (p Parameters) Value(ctx context.Context, key string) (value, valueType string, err error) {
-	if key == InitialPasswordKey {
-		return "", "", ErrParameterFields
-	}
 	if len(key) > 100 || !parameterKeyPattern.MatchString(key) {
 		return "", "", ErrParameterFields
 	}
@@ -170,7 +158,7 @@ func (p Parameters) Warm(ctx context.Context) error {
 	return cache.Warm(ctx, func(ctx context.Context, cursor int64) ([]cache.WarmKey, error) {
 		var keys []cache.WarmKey
 		err := p.DB.WithContext(ctx).Table("sys_parameter").Select("id, key").
-			Where("id > ? AND key <> ?", cursor, InitialPasswordKey).Order("id").Limit(100).Find(&keys).Error
+			Where("id > ?", cursor).Order("id").Limit(100).Find(&keys).Error
 		return keys, err
 	}, func(ctx context.Context, key string) error {
 		return p.loadCache(ctx, key)
@@ -194,9 +182,6 @@ func (p Parameters) Create(ctx context.Context, account auth.Account, requestID 
 		}
 		if err := auth.Authorize(tx, account, ParameterCreate); err != nil {
 			return err
-		}
-		if input.Key == InitialPasswordKey {
-			return ErrParameterKey
 		}
 		if len(input.Key) > 100 || !parameterKeyPattern.MatchString(input.Key) || !IsParameterType(input.ValueType) ||
 			!validParameterText(input.Description, 300) {
@@ -236,18 +221,7 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 			}
 		}
 		changes := map[string]any{}
-		if row.Key == InitialPasswordKey {
-			if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
-				return err
-			}
-			if patch.Value != nil {
-				if !validInitialPassword(*patch.Value) {
-					return ErrInitialPasswordValue
-				}
-				changes["value"] = auth.HashPassword(*patch.Value)
-				changes["value_type"] = "STRING"
-			}
-		} else if patch.Value != nil && *patch.Value != row.Value {
+		if patch.Value != nil && *patch.Value != row.Value {
 			if err := validateParameter(row.Key, row.ValueType, *patch.Value); err != nil {
 				return err
 			}
@@ -273,10 +247,9 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		}
 		return auditWrite(tx, requestID, account.ID, ParameterUpdate, "PARAMETER", id, start)
 	})
-	if err == nil && valueChanged && row.Key != InitialPasswordKey {
+	if err == nil && valueChanged {
 		_ = p.cache.Invalidate(ctx, row.Key)
 	}
-	redactParameter(&row)
 	return row, err
 }
 
@@ -287,7 +260,7 @@ func (p Parameters) Delete(ctx context.Context, account auth.Account, requestID 
 		if err := lockParameter(tx, account, ParameterDelete, id, version, &row); err != nil {
 			return err
 		}
-		if row.Required || row.Key == InitialPasswordKey {
+		if row.Required {
 			return ErrParameterRequired
 		}
 		if err := tx.Exec("DELETE FROM sys_parameter WHERE id = ?", id).Error; err != nil {

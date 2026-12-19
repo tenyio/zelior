@@ -135,9 +135,6 @@ func TestTypedParameters(t *testing.T) {
 	if _, err := p.String(ctx, "test.enabled"); !errors.Is(err, system.ErrParameterValue) {
 		t.Fatal(err)
 	}
-	if _, err := p.String(ctx, system.InitialPasswordKey); !errors.Is(err, system.ErrParameterFields) {
-		t.Fatal(err)
-	}
 	for range 2 {
 		v, err := system.ReadJSON[map[string][]int](ctx, p, "test.json")
 		if err != nil || !slices.Equal(v["items"], []int{1}) {

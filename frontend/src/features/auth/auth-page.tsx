@@ -132,13 +132,6 @@ export function AuthPage({
                   maxLength={128}
                 />
                 <AuthField
-                  name="initial_password"
-                  label="系统初始密码"
-                  password
-                  autocomplete="off"
-                  maxLength={128}
-                />
-                <AuthField
                   name="new_password"
                   label="个人密码"
                   password

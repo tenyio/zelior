@@ -24,12 +24,16 @@ const typeOptions = Object.entries(typeLabels).map(([value, label]) => ({
   value,
   label,
 }))
+const adminOnlyKeys = new Set([
+  "sys.user.register.enabled", "sys.user.register.role",
+  "sys.email.code.ttl", "sys.email.code.interval",
+])
+
 const emptyFilters = { keyword: "", value_type: "" }
 const selectClass = "h-8 rounded-lg border border-input bg-background px-2.5"
 const defaultYesNoOptions = [{ value: "true", label: "是" }, { value: "false", label: "否" }]
 
 function parameterValueLabel(row: Parameter, yesNoOptions: DictionaryOption[]) {
-  if (row.sensitive) return row.configured ? "已设置" : "未设置"
   if (row.value_type === "BOOLEAN") return yesNoOptions.find(({ value }) => value === row.value)?.label ?? row.value
   return row.value || "—"
 }
@@ -254,7 +258,7 @@ export function Parameters({
         onView: can("system:parameter:read")
           ? () => setAction({ kind: "view", row })
           : undefined,
-        onEdit: can("system:parameter:update") && (!row.sensitive || isSuperAdmin)
+        onEdit: can("system:parameter:update") && (isSuperAdmin || !adminOnlyKeys.has(row.key))
           ? () => setAction({ kind: "edit", row })
           : undefined,
         onDelete:
@@ -379,9 +383,7 @@ function ParameterForm({
   const appName = editing?.key === "ui.app_name"
   const pageSize = editing?.key === "ui.default_page_size"
   const currentPageSize = Number(editing?.value)
-  const hint = editing?.sensitive
-    ? "请输入 10 至 128 个字符。系统只显示配置状态。"
-    : appName
+  const hint = appName
     ? "登录后显示在后台侧栏，限 1 至 40 个字符。"
     : pageSize
       ? "用于打开管理列表时的初始每页条数。"
@@ -466,9 +468,7 @@ function ParameterForm({
       </label>
       <div className="grid gap-1.5 text-sm">
         <label htmlFor={valueId}>参数值</label>
-        {editing?.sensitive ? (
-          <Input {...valueProps} type="password" autoComplete="new-password" minLength={10} required />
-        ) : pageSize ? (
+        {pageSize ? (
           <select
             {...valueProps}
             className={selectClass}

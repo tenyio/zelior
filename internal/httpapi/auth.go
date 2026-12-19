@@ -45,7 +45,6 @@ type loginRequest struct {
 type activationRequest struct {
 	Username string `json:"username" binding:"required,max=64"`
 	Code     string `json:"code" binding:"required,min=26,max=128,alphanum"`
-	Initial  string `json:"initial_password" binding:"required,max=128"`
 	Next     string `json:"new_password" binding:"required,min=10,max=128"`
 }
 
@@ -255,21 +254,18 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "账号不符合要求")
 			return
 		}
-		err := service.Activate(c.Request.Context(), username, input.Code, input.Initial, input.Next)
-		switch {
-		case errors.Is(err, auth.ErrActivation):
-			writeError(c, http.StatusUnauthorized, "INVALID_ACTIVATION", "激活信息不正确或已过期")
-		case errors.Is(err, auth.ErrPersonalPassword):
-			writeError(c, http.StatusBadRequest, "PERSONAL_PASSWORD_REQUIRED", "个人密码必须与系统初始密码不同")
-		case err != nil:
-			unavailable(c)
-		default:
+		start := time.Now()
+		err := users.Activate(c.Request.Context(), c.Writer.Header().Get("X-Request-ID"), username, input.Code, input.Next)
+		finishAccountWrite(c, system.OperationLogs{DB: users.DB}, system.AccountActivate, start, err)
+		if err == nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), time.Second)
 			defer cancel()
+			if strings.Contains(username, "@") {
+				username = strings.ToLower(username)
+			}
 			if err := limiter.ClearAccount(cleanup, username); err != nil {
 				_ = c.Error(err)
 			}
-			c.Status(http.StatusNoContent)
 		}
 	})
 	// @Summary 获取当前账号
