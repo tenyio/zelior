@@ -62,10 +62,7 @@ func (r Roles) List(ctx context.Context, account auth.Account, filters RoleListQ
 		if filters.Status != "" {
 			query = query.Where("status = ?", filters.Status)
 		}
-		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-			return err
-		}
-		if err := query.Order("id").Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error; err != nil {
+		if err := readPage(query, "*", "id", filters.Page, filters.Size, &rows, &total); err != nil {
 			return err
 		}
 		ids := make([]int64, len(rows))

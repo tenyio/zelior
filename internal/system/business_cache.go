@@ -3,10 +3,14 @@ package system
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gorm.io/gorm"
 	"zelior/internal/core/cache"
 )
+
+// Spread expirations of entries loaded together during startup.
+const businessCacheJitter = 3 * time.Second
 
 // The query projects id and key. Paginate on a fresh statement each time so
 // later pages cannot inherit earlier cursor predicates or result limits.

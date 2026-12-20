@@ -36,7 +36,7 @@ pnpm --dir frontend build
 
 ## 隔离发布验证
 
-release 需要临时 PostgreSQL、Redis 和 MinIO，MinIO 仅用于附件集成测试。按下方示例设置测试地址、桶名与临时凭据。按需配置 `ZELIOR_TEST_REDIS_PASSWORD`。仅使用可丢弃的隔离服务，脚本无法自动判断地址所属环境。
+release 需要临时 PostgreSQL、Redis 和 MinIO，MinIO 仅用于附件集成测试。测试 Compose 默认使用阿里云上的 `tenyon/minio`，可用 `ZELIOR_TEST_MINIO_IMAGE` 覆盖。按下方示例设置测试地址、桶名与临时凭据。按需配置 `ZELIOR_TEST_REDIS_PASSWORD`。仅使用可丢弃的隔离服务，脚本无法自动判断地址所属环境。
 
 也可使用以下 PowerShell 示例。需要 Docker 引擎、Compose 和镜像访问权限。每次创建随机项目、临时存储和本机随机端口。请在新的 PowerShell 窗口执行，结束后关闭窗口。
 

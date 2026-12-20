@@ -61,11 +61,7 @@ func (l LoginLogs) List(ctx context.Context, account auth.Account, filters Login
 		if !filters.To.IsZero() {
 			query = query.Where("created_at < ?", filters.To)
 		}
-		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-			return err
-		}
-		return query.Select(loginLogColumns).Order("created_at DESC, id DESC").
-			Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error
+		return readPage(query, loginLogColumns, "created_at DESC, id DESC", filters.Page, filters.Size, &rows, &total)
 	})
 	return rows, total, err
 }

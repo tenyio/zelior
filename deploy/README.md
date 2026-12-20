@@ -63,7 +63,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up --wait --wait-ti
 docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
 ```
 
-基线 `00061_baseinit.sql` 支持空库和 00033 至 00059 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
+基线 `00062_baseinit.sql` 支持空库、00033 至 00059 及 00061 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
 
 升级前核对[迁移历史与备份要求](../migrations/README.md)。Compose 使用只读根文件系统、移除所有 Linux capabilities 并禁止提权。`/app/logs` 必须单独挂载可写目录，部署前检查 UID 65532 的写权限。已有 `.env` 指定的镜像优先于默认标签。
 

@@ -20,7 +20,7 @@ DECLARE
     ];
 BEGIN
     SELECT COALESCE(max(version_id), 0) INTO prior_version FROM goose_db_version WHERE is_applied;
-    IF prior_version <> 0 AND prior_version NOT BETWEEN 33 AND 59 THEN
+    IF prior_version NOT IN (0, 61) AND prior_version NOT BETWEEN 33 AND 59 THEN
         RAISE EXCEPTION 'unsupported Zelior schema version %', prior_version;
     END IF;
 
@@ -3889,6 +3889,9 @@ DECLARE
     prior_version bigint;
 BEGIN
     SELECT COALESCE(max(version_id), 0) INTO prior_version FROM goose_db_version WHERE is_applied;
+    IF prior_version >= 61 THEN
+        RETURN;
+    END IF;
 
     IF prior_version < 45 THEN
         CREATE TABLE sys_workspace_layout (
@@ -4112,16 +4115,18 @@ BEGIN
     ELSE
         CREATE INDEX site_attachment_created_idx ON site_attachment (created_at) WHERE NOT is_avatar;
     END IF;
+
+    -- A bucket scan includes avatars and detached rows. Never merge conflicts.
+    CREATE UNIQUE INDEX site_attachment_policy_path_idx ON site_attachment(policy_id, storage_path);
+    DROP INDEX IF EXISTS site_attachment_policy_idx;
+    CREATE INDEX site_object_cleanup_path_idx ON site_object_cleanup(path) WHERE provider='minio';
+    CREATE INDEX site_object_cleanup_due_idx ON site_object_cleanup(due_at, object_key);
 END;
 $features$;
 -- +goose StatementEnd
 
--- A bucket scan matches on policy and the actual object path, including
--- avatars and detached rows. Never silently merge conflicting registrations.
-CREATE UNIQUE INDEX site_attachment_policy_path_idx ON site_attachment(policy_id, storage_path);
-DROP INDEX IF EXISTS site_attachment_policy_idx;
-CREATE INDEX site_object_cleanup_path_idx ON site_object_cleanup(path) WHERE provider='minio';
-CREATE INDEX site_object_cleanup_due_idx ON site_object_cleanup(due_at, object_key);
+-- A batch can record multiple operations under one request ID.
+CREATE INDEX sys_operation_log_request_idx ON sys_operation_log (request_id);
 
 -- +goose Down
 -- +goose StatementBegin

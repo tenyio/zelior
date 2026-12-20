@@ -1,6 +1,6 @@
 services:
   minio:
-    image: ${ZELIOR_TEST_MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    image: ${ZELIOR_TEST_MINIO_IMAGE:-crpi-34clqrbiadjqti1w.cn-shanghai.personal.cr.aliyuncs.com/tenyon/minio:RELEASE.2025-04-22T22-12-26Z}
     command: ["server", "/data"]
     tmpfs: [/data]
     ports:

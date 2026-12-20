@@ -61,11 +61,7 @@ func (l OperationLogs) List(ctx context.Context, account auth.Account, filters O
 		if !filters.To.IsZero() {
 			query = query.Where("log.created_at < ?", filters.To)
 		}
-		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-			return err
-		}
-		return query.Select("log.*, u.username AS actor_username").Order("log.created_at DESC, log.id DESC").
-			Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error
+		return readPage(query, "log.*, u.username AS actor_username", "log.created_at DESC, log.id DESC", filters.Page, filters.Size, &rows, &total)
 	})
 	return rows, total, err
 }

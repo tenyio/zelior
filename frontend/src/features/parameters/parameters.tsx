@@ -17,7 +17,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError, mutationFailure, type DictionaryOption, type Parameter, type ParameterType } from "@/lib/api"
-import { pageSizeOptions, type ListPage } from "@/lib/list-query"
+import { useAdminPage } from "@/hooks/use-admin-page"
+import { pageSizeOptions } from "@/lib/list-query"
 
 export type ParameterProps = {
   token: string
@@ -84,12 +85,10 @@ function ParameterList({
   const defaultPageSize = useDefaultPageSize()
   const [pageSize, setPageSize] = useState(defaultPageSize)
   const [revision, setRevision] = useState(0)
-  const requestKey = JSON.stringify([filters, page, pageSize, revision])
-  const [response, setResponse] = useState<{
-    key: string
-    result?: ListPage<Parameter>
-    error?: string
-  }>()
+  const current = useAdminPage({
+    load: api.parameters, token, onExpired, filters, page, pageSize, setPage, revision,
+    fallback: "无法加载参数。",
+  })
   const [action, setAction] = useState<Action>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ message: string; stale?: boolean }>()
@@ -107,35 +106,6 @@ function ParameterList({
     })
     return () => controller.abort()
   }, [onExpired, token])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const params = new URLSearchParams({
-      ...filters,
-      page: String(page),
-      page_size: String(pageSize),
-    })
-    api
-      .parameters(token, params, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return
-        const lastPage = Math.max(1, Math.ceil(result.total / result.page_size))
-        if (page > lastPage) setPage(lastPage)
-        else setResponse({ key: requestKey, result })
-      })
-      .catch((reason: unknown) => {
-        if (controller.signal.aborted) return
-        if (reason instanceof ApiError && reason.status === 401)
-          onExpired(token)
-        else
-          setResponse({
-            key: requestKey,
-            error:
-              reason instanceof ApiError ? reason.message : "无法加载参数。",
-          })
-      })
-    return () => controller.abort()
-  }, [filters, onExpired, page, pageSize, requestKey, token])
 
   function refresh() {
     setRevision((value) => value + 1)
@@ -198,7 +168,6 @@ function ParameterList({
       )}
     </div>
   )
-  const current = response?.key === requestKey ? response : undefined
   const editing = action?.kind === "edit" ? action.row : undefined
 
   return (

@@ -16,7 +16,7 @@
 
 ## 本地调试
 
-先执行 `go run ./cmd/zelior migrate` 升级到 00061。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
+先执行 `go run ./cmd/zelior migrate` 升级到 00062。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
 
 ```powershell
 docker run -d --name zelior-dev-mailpit --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721

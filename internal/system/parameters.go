@@ -44,7 +44,7 @@ func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Para
 		Namespace: "parameter", Key: func(key string) string { return key }, Immutable: true, NotFound: ErrParameterNotFound,
 		// Optional system settings may not exist on a fresh installation.
 		// Create, update and delete all invalidate this key after commit.
-		NegativeTTL: 3 * time.Second,
+		Jitter: businessCacheJitter, NegativeTTL: 3 * time.Second,
 		Load: func(ctx context.Context, key string) (parameterValue, error) {
 			return readParameterValue(db.WithContext(ctx), key)
 		},
@@ -136,10 +136,7 @@ func (p Parameters) List(ctx context.Context, account auth.Account, filters Para
 		if filters.ValueType != "" {
 			query = query.Where("value_type = ?", filters.ValueType)
 		}
-		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-			return err
-		}
-		return query.Order("id").Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error
+		return readPage(query, "*", "id", filters.Page, filters.Size, &rows, &total)
 	})
 	return rows, total, err
 }

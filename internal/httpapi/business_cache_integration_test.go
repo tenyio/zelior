@@ -120,6 +120,17 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 	checkLabel("A")
 	req("PATCH", fmt.Sprintf("%s/%d", itemPath, row.Data.ID), map[string]any{"version": 1, "label": "B"}, admin, 200)
 	checkLabel("B")
+	optionsBefore := entry("dict:cache_a", false)
+	rename := req("PATCH", types+"/"+kinds[0].ID, map[string]any{"version": 1, "name": "Renamed"}, admin, 200)
+	kinds[0].Version++
+	if entry("dict:cache_a", false) != optionsBefore {
+		t.Fatal("dictionary rename invalidated options")
+	}
+	var audits int64
+	if err := f.db.Table("sys_operation_log").Where("request_id=? AND operation_code=? AND result='SUCCESS'",
+		rename.Header().Get("X-Request-ID"), system.DictionaryUpdate).Count(&audits).Error; err != nil || audits != 1 {
+		t.Fatal("missing dictionary rename audit", audits, err)
+	}
 	stale := slices.Clone(items)
 	stale[1].Version++
 	req("POST", parameters+"/batch-delete", batchDeleteRequest{Items: stale}, admin, 409)

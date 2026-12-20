@@ -81,10 +81,7 @@ func (u Users) List(ctx context.Context, account auth.Account, filters UserListQ
 		if filters.Status != "" {
 			query = query.Where("status = ?", filters.Status)
 		}
-		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-			return err
-		}
-		if err := query.Select(userDetails).Order("id").Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error; err != nil {
+		if err := readPage(query, userDetails, "id", filters.Page, filters.Size, &rows, &total); err != nil {
 			return err
 		}
 		ids := make([]int64, len(rows))

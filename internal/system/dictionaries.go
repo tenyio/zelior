@@ -2,7 +2,6 @@ package system
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"slices"
 	"time"
@@ -36,7 +35,7 @@ type Dictionaries struct {
 func NewDictionaries(ctx context.Context, db *gorm.DB, backend cache.Backend) Dictionaries {
 	d := Dictionaries{DB: db}
 	d.cache = cache.MustNew(ctx, backend, cache.Config[string, []DictionaryOption]{
-		Namespace: "dict", Key: func(code string) string { return code }, Load: d.readOptions,
+		Namespace: "dict", Key: func(code string) string { return code }, Load: d.readOptions, Jitter: businessCacheJitter,
 		Validate: func(_ string, v []DictionaryOption) bool { return validDictionaryOptions(v) },
 		Clone:    slices.Clone[[]DictionaryOption], NotFound: ErrDictionaryNotFound,
 	})
@@ -84,24 +83,24 @@ func (d Dictionaries) Options(ctx context.Context, code string) ([]DictionaryOpt
 }
 
 func (d Dictionaries) readOptions(ctx context.Context, code string) ([]DictionaryOption, error) {
+	// One statement keeps the type and its options in the same snapshot.
+	// A real item cannot have an empty value (sys_dict_item_value_check).
 	var options []DictionaryOption
-	err := d.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var err error
-		options, err = readDictionaryOptions(tx, code)
-		return err
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	return options, err
-}
-
-func readDictionaryOptions(tx *gorm.DB, code string) ([]DictionaryOption, error) {
-	var kind DictionaryType
-	if err := dictionaryRow(tx.Table("sys_dict_type").Where("code = ? AND status = 'ENABLED'", code), &kind); err != nil {
+	err := d.DB.WithContext(ctx).Raw(`SELECT coalesce(i.value, '') AS value, coalesce(i.label, '') AS label
+		FROM sys_dict_type t
+		LEFT JOIN sys_dict_item i ON i.type_id = t.id AND i.status = 'ENABLED'
+		WHERE t.code = ? AND t.status = 'ENABLED'
+		ORDER BY i.sort_order, i.id`, code).Scan(&options).Error
+	if err != nil {
 		return nil, err
 	}
-	options := make([]DictionaryOption, 0)
-	err := tx.Table("sys_dict_item").Select("value, label").Where("type_id = ? AND status = 'ENABLED'", kind.ID).
-		Order("sort_order, id").Find(&options).Error
-	return options, err
+	if len(options) == 0 {
+		return nil, ErrDictionaryNotFound
+	}
+	if len(options) == 1 && options[0].Value == "" {
+		return []DictionaryOption{}, nil
+	}
+	return options, nil
 }
 
 func validDictionaryOptions(options []DictionaryOption) bool {
@@ -172,10 +171,7 @@ func dictionaryPage(query *gorm.DB, filters DictionaryQuery, key, text, order st
 	if filters.Status != "" {
 		query = query.Where("status = ?", filters.Status)
 	}
-	if err := query.Session(&gorm.Session{}).Count(total).Error; err != nil {
-		return err
-	}
-	return query.Order(order).Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(rows).Error
+	return readPage(query, "*", order, filters.Page, filters.Size, rows, total)
 }
 
 func (d Dictionaries) Type(ctx context.Context, actor auth.Account, id int64) (DictionaryType, error) {
@@ -242,13 +238,15 @@ func (d Dictionaries) UpdateType(ctx context.Context, actor auth.Account, reques
 		if patch.Name != nil && *patch.Name != row.Name {
 			changes["name"] = *patch.Name
 		}
+		var invalidate string
 		if patch.Status != nil && *patch.Status != row.Status {
 			changes["status"] = *patch.Status
+			invalidate = row.Code
 		}
 		if len(changes) == 0 {
-			return id, "", nil
+			return 0, "", nil
 		}
-		return id, row.Code, updateDictionaryRow(tx.Table("sys_dict_type").Where("id = ?", id), changes, &row)
+		return id, invalidate, updateDictionaryRow(tx.Table("sys_dict_type").Where("id = ?", id), changes, &row)
 	})
 	return row, err
 }
@@ -278,7 +276,7 @@ func (d Dictionaries) UpdateItem(ctx context.Context, actor auth.Account, reques
 			changes["status"] = *patch.Status
 		}
 		if len(changes) == 0 {
-			return id, "", nil
+			return 0, "", nil
 		}
 		return id, parent.Code, updateDictionaryRow(query, changes, &row)
 	})
@@ -386,7 +384,7 @@ func (d Dictionaries) changeItems(ctx context.Context, actor auth.Account, reque
 		if operation == DictionaryUpdate {
 			result := tx.Exec("UPDATE sys_dict_item SET status=?,version=version+1,updated_at=now() WHERE type_id=? AND id IN ? AND status<>?", status, parentID, ids, status)
 			if result.RowsAffected == 0 {
-				return parentID, "", result.Error
+				return 0, "", result.Error
 			}
 			return parentID, parent.Code, result.Error
 		}
@@ -405,7 +403,9 @@ func (d Dictionaries) write(ctx context.Context, actor auth.Account, requestID, 
 			return err
 		}
 		id, changedCode, err := run(tx)
-		if err != nil || changedCode == "" {
+		// A zero ID means no change. Metadata-only writes still need an
+		// audit, but return no code because the cached options are unchanged.
+		if err != nil || id == 0 {
 			return err
 		}
 		code = changedCode

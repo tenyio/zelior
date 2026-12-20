@@ -1,5 +1,5 @@
 import { requestPageLeave } from "@/lib/page-location"
-import { useEffect, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 
 import {
@@ -16,7 +16,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoleDetails } from "./role-details"
 import { api, ApiError, mutationFailure, type Role } from "@/lib/api"
-import { useListQuery, type ListPage } from "@/lib/list-query"
+import { useAdminPage } from "@/hooks/use-admin-page"
+import { useListQuery } from "@/lib/list-query"
 
 const emptyFilters = { keyword: "", status: "" }
 type RoleAction = { kind: "create" } | { kind: "edit" | "delete"; role: Role }
@@ -39,18 +40,10 @@ export function Roles({
   const defaultPageSize = useDefaultPageSize()
   const [pageSize, setPageSize] = useState(defaultPageSize)
   const [revision, setRevision] = useState(0)
-  const requestKey = JSON.stringify([
-    filters,
-    page,
-    pageSize,
-    revision,
-    permissionRevision,
-  ])
-  const [response, setResponse] = useState<{
-    key: string
-    result?: ListPage<Role>
-    error?: string
-  }>()
+  const current = useAdminPage({
+    load: api.roles, token, onExpired, filters, page, pageSize, setPage, revision, permissionRevision,
+    fallback: "无法加载角色列表。",
+  })
   const { params, update } = useListQuery()
   const roleID = params.get("role") ?? ""
   const canRead = can("system:role:read")
@@ -64,39 +57,6 @@ export function Roles({
     stale?: boolean
   }>()
   const [notice, setNotice] = useState("")
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const params = new URLSearchParams({
-      page: String(page),
-      page_size: String(pageSize),
-    })
-    for (const [key, value] of Object.entries(filters)) {
-      if (value) params.set(key, value)
-    }
-    api
-      .roles(token, params, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return
-        const lastPage = Math.max(1, Math.ceil(result.total / result.page_size))
-        if (page > lastPage) setPage(lastPage)
-        else setResponse({ key: requestKey, result })
-      })
-      .catch((reason: unknown) => {
-        if (controller.signal.aborted) return
-        if (reason instanceof ApiError && reason.status === 401)
-          onExpired(token)
-        else
-          setResponse({
-            key: requestKey,
-            error:
-              reason instanceof ApiError
-                ? reason.message
-                : "无法加载角色列表。",
-          })
-      })
-    return () => controller.abort()
-  }, [token, onExpired, filters, page, pageSize, requestKey])
 
   function search(next: typeof emptyFilters) {
     setFilters(next)
@@ -164,7 +124,7 @@ export function Roles({
         key={roleID + ":" + permissionRevision}
         id={roleID}
         token={token}
-        summary={response?.result?.data.find((row) => row.id === roleID)}
+        summary={current?.result?.data.find((row) => row.id === roleID)}
         canRead={canRead}
         canGrant={canGrant}
         permissions={params.get("tab") === "permissions"}
@@ -211,9 +171,9 @@ export function Roles({
     <AdminList
       title="角色管理"
       entity="角色"
-      result={response?.key === requestKey ? response.result : undefined}
-      error={response?.key === requestKey ? response.error : undefined}
-      loading={response?.key !== requestKey}
+      result={current?.result}
+      error={current?.error}
+      loading={!current}
       notice={notice}
       empty="没有符合条件的角色。"
       rowKey={(row) => row.id}

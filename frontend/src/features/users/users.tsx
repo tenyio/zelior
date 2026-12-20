@@ -1,6 +1,6 @@
 import { requestPageLeave } from "@/lib/page-location"
 import { NameAvatar } from "@/components/shared/name-avatar"
-import { useEffect, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { UserPlus } from "lucide-react"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { UserRolesDialog } from "./user-roles-dialog"
 import { api, ApiError, mutationFailure, type User, type UserActivation } from "@/lib/api"
-import type { ListPage } from "@/lib/list-query"
+import { useAdminPage } from "@/hooks/use-admin-page"
 
 const emptyFilters = { username: "", status: "" }
 type UserForm =
@@ -42,9 +42,10 @@ export function Users({
   const defaultPageSize = useDefaultPageSize()
   const [pageSize, setPageSize] = useState(defaultPageSize)
   const [refresh, setRefresh] = useState(0)
-  const [result, setResult] = useState<ListPage<User>>()
-  const [error, setError] = useState("")
-  const [loading, setLoading] = useState(true)
+  const current = useAdminPage({
+    load: api.users, token, onExpired, filters, page, pageSize, setPage, revision: refresh, permissionRevision,
+    fallback: "无法加载用户列表。",
+  })
   const [selected, setSelected] = useState<string>()
   const [form, setForm] = useState<UserForm>()
   const [issuedActivation, setIssuedActivation] = useState<(UserActivation & { username: string })>()
@@ -58,48 +59,8 @@ export function Users({
   }>()
   const [notice, setNotice] = useState("")
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const params = new URLSearchParams({
-      page: String(page),
-      page_size: String(pageSize),
-    })
-    for (const [key, value] of Object.entries(filters)) {
-      if (value) params.set(key, value)
-    }
-    let correctingPage = false
-    api
-      .users(token, params, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return
-        const lastPage = Math.max(1, Math.ceil(data.total / data.page_size))
-        if (page > lastPage) {
-          correctingPage = true
-          setPage(lastPage)
-        } else {
-          setResult(data)
-        }
-      })
-      .catch((reason: unknown) => {
-        if (controller.signal.aborted) return
-        if (reason instanceof ApiError && reason.status === 401)
-          onExpired(token)
-        else
-          setError(
-            reason instanceof ApiError ? reason.message : "无法加载用户列表。"
-          )
-      })
-      .finally(() => {
-        if (!controller.signal.aborted && !correctingPage) setLoading(false)
-      })
-    return () => controller.abort()
-  }, [token, filters, page, pageSize, refresh, onExpired, permissionRevision])
-
   function reload(nextPage: number) {
     setPage(nextPage)
-    setError("")
-    setLoading(true)
-    setResult(undefined)
     setSelected(undefined)
     setRefresh((value) => value + 1)
   }
@@ -220,9 +181,9 @@ export function Users({
       selectionCopy={{ label: "复制账号", value: (row) => row.username }}
       createIcon={<UserPlus aria-hidden="true" />}
       entity="用户"
-      result={result}
-      loading={loading}
-      error={error}
+      result={current?.result}
+      loading={!current}
+      error={current?.error}
       notice={notice}
       empty="没有符合条件的用户。"
       rowKey={(row) => row.id}

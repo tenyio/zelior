@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { useState, type FormEvent, type ReactNode } from "react"
 import { Blocks, KeyRound } from "lucide-react"
 
 import { AdminList, ListSearch, StatusBadge } from "@/components/shared/admin-list"
@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 import { ApiError, mutationFailure } from "@/lib/http"
 import { openApi, type OpenApplication, type OpenClient, type OpenClientKind } from "./api"
-import type { ListPage } from "@/lib/list-query"
+import { useAdminPage } from "@/hooks/use-admin-page"
 import { OpenGrants } from "./open-grants"
 
 const clientNames: Record<OpenClientKind, string> = { DESKTOP: "桌面 App", WEB: "Web 服务端", SPA: "纯静态 Web" }
@@ -25,10 +25,6 @@ type Action =
   | { kind: "grants"; app: string; client: OpenClient }
   | { kind: "secret"; app: string; client: OpenClient; secret: string }
 
-function openError(error: unknown) {
-  return error instanceof ApiError ? error.message : "无法连接开放平台。"
-}
-
 export function OpenApplications({ token, onExpired }: { token: string; onExpired: (token: string) => void }) {
   const defaultPageSize = useDefaultPageSize()
   const [filters, setFilters] = useState(emptyFilters)
@@ -40,25 +36,10 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
   const [stale, setStale] = useState(false)
   const [formError, setFormError] = useState("")
   const [notice, setNotice] = useState("")
-  const key = JSON.stringify([filters, page, size, revision])
-  const [response, setResponse] = useState<{ key: string; result?: ListPage<OpenApplication>; error?: string }>()
-  const current = response?.key === key ? response : undefined
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const params = new URLSearchParams({ ...filters, page: String(page), page_size: String(size) })
-    void openApi.openApplications(token, params, controller.signal).then((result) => {
-      if (controller.signal.aborted) return
-      const lastPage = Math.max(1, Math.ceil(result.total / result.page_size))
-      if (page > lastPage) setPage(lastPage)
-      else setResponse({ key, result })
-    }).catch((error: unknown) => {
-      if (controller.signal.aborted) return
-      if (error instanceof ApiError && error.status === 401) onExpired(token)
-      else setResponse({ key, error: openError(error) })
-    })
-    return () => controller.abort()
-  }, [filters, key, onExpired, page, size, token])
+  const current = useAdminPage({
+    load: openApi.openApplications, token, onExpired, filters, page, pageSize: size, setPage, revision,
+    fallback: "无法连接开放平台。",
+  })
 
   function show(next?: Action) {
     if (stale) refresh()

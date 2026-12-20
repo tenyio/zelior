@@ -188,7 +188,16 @@ func TestMigrationUpgrade(t *testing.T) {
 		files[name] = &fstest.MapFile{Data: show(name)}
 	}
 	history := developmentBaselines(t)
-	for version := int64(33); version <= 59; version++ {
+	const previous = "00061_baseinit.sql"
+	data, err := exec.Command("git", "show", "26e994569336a84ed0ac8106707bcfb677ce4c78:migrations/"+previous).Output()
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != "c5ad686cb8e7d4b170f904bb61b7813ee5de8f3afde06a4ae01129c73821f0fe" {
+		t.Fatalf("cannot verify historical %s: %v", previous, err)
+	}
+	history[61] = fstest.MapFS{previous: &fstest.MapFile{Data: data}}
+	for version := int64(33); version <= 61; version++ {
+		if version == 60 { // Never released.
+			continue
+		}
 		t.Run(fmt.Sprintf("from_%05d", version), func(t *testing.T) {
 			db, p := migrationFixture(t)
 			source := files
@@ -274,7 +283,7 @@ func TestMigrationUpgrade(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if version == 59 {
+			if version >= 59 {
 				if _, err = db.ExecContext(ctx, `INSERT INTO site_attachment_group(name) VALUES('kept'); UPDATE site_attachment SET s3_detached=true,group_id=1 WHERE object_key='stable';`); err != nil {
 					t.Fatal(err)
 				}
@@ -312,7 +321,7 @@ func TestMigrationUpgrade(t *testing.T) {
 			if applied, err := p.Up(ctx); err != nil || len(applied) != 1 {
 				t.Fatalf("upgrade: %v %v", applied, err)
 			}
-			if version == 59 {
+			if version >= 59 {
 				var kept bool
 				if err := db.QueryRowContext(ctx, "SELECT s3_detached AND group_id=1 AND storage_path='uploads/stable' FROM site_attachment WHERE object_key='stable'").Scan(&kept); err != nil || !kept {
 					t.Fatal("previous attachment changed", err)
@@ -374,6 +383,7 @@ func TestMigrationUpgrade(t *testing.T) {
 			err = db.QueryRowContext(ctx, `SELECT activation_code_hash FROM sys_user WHERE username='pending' AND NOT email_verified AND verified_phone=CASE WHEN $1 THEN '+8613800000000' ELSE '' END AND (SELECT value FROM sys_parameter WHERE key='sys.user.login.sms.enabled' AND required)=CASE WHEN $1 THEN 'true' ELSE 'false' END AND (SELECT count(*) FROM sys_parameter WHERE key IN ('sys.user.recover.sms.enabled','sys.user.register.sms.enabled') AND value='false' AND required)=2
  AND (SELECT count(*) FROM site_notifier)=2 AND (SELECT version FROM site_upload_defaults)=1 AND to_regclass('site_menu') IS NOT NULL AND to_regclass('site_attachment') IS NOT NULL AND to_regclass('sys_notification_preference') IS NOT NULL AND to_regclass('sys_login_device') IS NOT NULL AND to_regclass('sys_message') IS NOT NULL AND to_regclass('sys_workspace_layout') IS NOT NULL AND to_regclass('open_auth_code') IS NULL AND to_regclass('sys_business_cache_pending') IS NULL
  AND to_regclass('open_grant_code_digest_idx') IS NOT NULL
+ AND to_regclass('sys_operation_log_request_idx') IS NOT NULL
  AND (SELECT count(*) FROM pg_constraint WHERE conrelid IN ('open_client'::regclass,'open_grant'::regclass,'open_consent'::regclass) AND confrelid IN ('open_application'::regclass,'open_client'::regclass) AND confdeltype='c')=3`, version == 49).Scan(&code)
 			want := "revoked"
 			if version >= 40 {
