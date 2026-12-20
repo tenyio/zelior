@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react"
-import type { LucideIcon } from "lucide-react"
 
 import {
   SideNavigationItem,
@@ -25,7 +24,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
@@ -138,7 +136,7 @@ function AdminFrame({
   const compact =
     !isMobile && state === "collapsed" && collapseMode === "compact"
   const navigationGroups = navigationSearchGroups(navigation)
-  const sidebarGroups = sidebarNavigationGroups(navigation, compact)
+  const sidebarItems = workspace ? [workspace, ...navigation] : navigation
   if (workspace) {
     const general = {
       id: workspace.id,
@@ -146,7 +144,6 @@ function AdminFrame({
       items: [workspace],
     }
     navigationGroups.unshift(general)
-    sidebarGroups.unshift(general)
   }
 
   useEffect(() => {
@@ -205,41 +202,21 @@ function AdminFrame({
             </SidebarMenu>
           </SidebarHeader>
           <SidebarContent>
-            <nav
-              aria-label="后台导航"
-              className={cn("flex flex-col", !compact && "gap-2")}
-            >
-              {sidebarGroups.map(
-                ({ id, label, icon: Icon, iconColor, items }) => (
-                  <SidebarGroup key={id}>
-                    {label && (
-                      <SidebarGroupLabel asChild>
-                        <h2>
-                          {Icon && (
-                            <Icon
-                              className="mr-2"
-                              style={{ color: iconColor }}
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span className="truncate">{label}</span>
-                        </h2>
-                      </SidebarGroupLabel>
-                    )}
-                    <SidebarMenu className="gap-1">
-                      {items.map((node) => (
-                        <SideNavigationItem
-                          key={node.id}
-                          node={node}
-                          activeHref={activeHref}
-                          compact={compact}
-                          onNavigate={() => setOpenMobile(false)}
-                        />
-                      ))}
-                    </SidebarMenu>
-                  </SidebarGroup>
-                )
-              )}
+            <nav aria-label="后台导航">
+              <SidebarGroup>
+                <SidebarMenu className="gap-1">
+                  {sidebarItems.map((node) => (
+                    <SideNavigationItem
+                      key={node.id}
+                      storageKey={`zelior.sidebar.closed.${account.id}.${node.id}`}
+                      node={node}
+                      activeHref={activeHref}
+                      compact={compact}
+                      onNavigate={() => setOpenMobile(false)}
+                    />
+                  ))}
+                </SidebarMenu>
+              </SidebarGroup>
             </nav>
           </SidebarContent>
           <SidebarFooter>
@@ -323,33 +300,4 @@ function AdminFrame({
       </SidebarInset>
     </>
   )
-}
-
-function sidebarNavigationGroups(
-  navigation: NavigationNode[],
-  compact: boolean
-) {
-  const groups: {
-    id: string
-    label?: string
-    icon?: LucideIcon
-    iconColor?: string
-    items: NavigationNode[]
-  }[] = []
-  for (const node of navigation) {
-    if (!compact && "children" in node) {
-      groups.push({
-        id: node.id,
-        label: node.label,
-        icon: node.icon,
-        iconColor: node.iconColor,
-        items: node.children,
-      })
-    } else {
-      const preceding = groups.at(-1)
-      if (preceding && !preceding.label) preceding.items.push(node)
-      else groups.push({ id: node.id, items: [node] })
-    }
-  }
-  return groups
 }

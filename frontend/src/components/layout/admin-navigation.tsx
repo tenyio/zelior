@@ -32,6 +32,7 @@ type SideItemProps = {
   activeHref: string
   compact: boolean
   nested?: boolean
+  storageKey?: string
   onNavigate: () => void
 }
 
@@ -89,11 +90,26 @@ function SidebarFolder({
   node,
   activeHref,
   nested,
+  storageKey,
   onNavigate,
 }: SideItemProps & { node: FolderNode }) {
-  const [override, setOverride] = useState<{ href: string; open: boolean }>()
   const active = containsPage(node, activeHref)
-  const open = override?.href === activeHref ? override.open : active
+  const [open, setOpen] = useState(
+    () => active || (!nested && (!storageKey || !sessionStorage.getItem(storageKey)))
+  )
+  function changeOpen(next: boolean) {
+    setOpen(next)
+    if (!storageKey) return
+    if (next) sessionStorage.removeItem(storageKey)
+    else sessionStorage.setItem(storageKey, "1")
+  }
+  const [currentPage, setCurrentPage] = useState(active ? activeHref : null)
+  const page = active ? activeHref : null
+  // Reveal a newly visited page without resetting other folders.
+  if (page !== currentPage) {
+    setCurrentPage(page)
+    if (active) setOpen(true)
+  }
   const Item = nested ? SidebarMenuSubItem : SidebarMenuItem
   const Icon = node.icon
   const triggerContent = (
@@ -110,11 +126,7 @@ function SidebarFolder({
     </>
   )
   return (
-    <Collapsible.Root
-      asChild
-      open={open}
-      onOpenChange={(open) => setOverride({ href: activeHref, open })}
-    >
+    <Collapsible.Root asChild open={open} onOpenChange={changeOpen}>
       <Item>
         <Collapsible.Trigger asChild>
           {nested ? (
@@ -127,7 +139,7 @@ function SidebarFolder({
             </SidebarMenuSubButton>
           ) : (
             <SidebarMenuButton
-              className="data-open:bg-sidebar-accent/60"
+              className="w-full text-start text-xs font-medium text-sidebar-foreground/70 hover:text-sidebar-foreground"
               isActive={active && !open}
             >
               {triggerContent}
