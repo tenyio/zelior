@@ -51,7 +51,7 @@ type remoteStore[K comparable, V any] interface {
 	recheck(context.Context, K, string, string) (result[V], bool)
 	lookup(context.Context, K, string) (result[V], string, bool)
 	fill(context.Context, string, string, result[V], time.Time)
-	invalidate(context.Context, string) error
+	invalidate(context.Context, []string) error
 }
 
 type Cache[K comparable, V any] struct {
@@ -251,13 +251,26 @@ func (c *Cache[K, V]) complete(id flightKey, f *flight[V], r result[V], expires 
 
 // Invalidate runs after commit even if the request was canceled.
 func (c *Cache[K, V]) Invalidate(ctx context.Context, k K) error {
-	key := c.cfg.Key(k)
+	return c.InvalidateMany(ctx, []K{k})
+}
+
+// InvalidateMany detaches every affected key after one committed transaction.
+func (c *Cache[K, V]) InvalidateMany(ctx context.Context, changed []K) error {
+	if len(changed) == 0 {
+		return nil
+	}
+	keys := make([]string, len(changed))
+	for i, k := range changed {
+		keys[i] = c.cfg.Key(k)
+	}
 	if c.remote != nil {
-		return c.remote.invalidate(context.WithoutCancel(ctx), key)
+		return c.remote.invalidate(context.WithoutCancel(ctx), keys)
 	}
 	c.mu.Lock()
-	delete(c.items, key)
-	delete(c.flights, flightKey{key: key})
+	for _, key := range keys {
+		delete(c.items, key)
+		delete(c.flights, flightKey{key: key})
+	}
 	c.mu.Unlock()
 	return nil
 }

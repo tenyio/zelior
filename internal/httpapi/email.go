@@ -13,6 +13,7 @@ import (
 )
 
 type emailOptions struct {
+	SMS          system.SMSOptions         `json:"sms"`
 	Available    bool                      `json:"available"`
 	Registration bool                      `json:"registration"`
 	Domains      []system.DictionaryOption `json:"domains"`
@@ -22,7 +23,8 @@ type emailCodeRequest struct {
 	Purpose string `json:"purpose" binding:"required,oneof=register recover"`
 }
 type bindCodeRequest struct {
-	Email string `json:"email" binding:"required,max=254"`
+	Purpose string `json:"purpose" binding:"omitempty,oneof=bind change-password"`
+	Email   string `json:"email" binding:"required,max=254"`
 }
 type EmailCredentials struct {
 	Email    string `json:"email" binding:"required,max=254"`
@@ -36,6 +38,16 @@ type registrationRequest struct {
 
 func emailError(c *gin.Context, err error) bool {
 	switch {
+	case errors.Is(err, system.ErrReservedName):
+		writeError(c, 400, "RESERVED_NAME", "该用户名或显示名称已保留，请换一个名称。")
+	case errors.Is(err, system.ErrSMSClosed):
+		writeError(c, 403, "SMS_UNAVAILABLE", "当前未开放此短信验证方式，请刷新后重试")
+	case errors.Is(err, system.ErrPhoneFormat):
+		writeError(c, 400, "INVALID_PHONE", "请输入有效的手机号并检查区号")
+	case errors.Is(err, system.ErrPhoneConflict):
+		writeError(c, 409, "PHONE_CONFLICT", "账号或手机号已被使用，请更换后重新获取验证码")
+	case errors.Is(err, system.ErrDelivery):
+		writeError(c, 503, "DELIVERY_FAILED", "短信服务暂不可用，请稍后重试")
 	case errors.Is(err, verification.ErrLimited):
 		writeError(c, 429, "CODE_LIMIT", "发送过于频繁，请稍后重试")
 	case errors.Is(err, verification.ErrInvalid):
@@ -57,13 +69,19 @@ func emailError(c *gin.Context, err error) bool {
 func registerEmail(router *gin.Engine, s Services, origin string) {
 	api := router.Group("/api/v1")
 	u := s.Users
-	// @Summary 获取邮箱注册状态和可选后缀
+	// @Summary 获取邮箱及短信登录注册状态和可选后缀
 	// @Success 200 {object} swaggerData{data=emailOptions}
 	// @Router /api/v1/auth/email-options [get]
 	api.GET("/auth/email-options", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		ctx := c.Request.Context()
-		out := emailOptions{Available: u.Mail != nil, Domains: []system.DictionaryOption{}}
+		out := emailOptions{Available: u.MailAvailable(ctx), Domains: []system.DictionaryOption{}}
+		var err error
+		out.SMS, err = u.SMSOptions(ctx)
+		if err != nil {
+			unavailable(c)
+			return
+		}
 		enabled, err := u.RegistrationAvailable(ctx)
 		if err != nil {
 			unavailable(c)
@@ -102,7 +120,7 @@ func registerEmail(router *gin.Engine, s Services, origin string) {
 			send(c, req.Purpose, req.Email, auth.Account{})
 		}
 	})
-	// @Summary 申请绑定邮箱验证码
+	// @Summary 申请绑定邮箱或修改密码验证码
 	// @Security BearerAuth
 	// @Param body body bindCodeRequest true "邮箱"
 	// @Success 200 {object} swaggerData
@@ -110,6 +128,18 @@ func registerEmail(router *gin.Engine, s Services, origin string) {
 	api.POST("/me/email-code", protect(s.Auth, func(c *gin.Context, actor auth.Account, _ string) {
 		var req bindCodeRequest
 		if bindJSON(c, origin, &req) {
+			if req.Purpose == system.PasswordChange {
+				if !actor.EmailVerified || actor.Email == "" {
+					writeError(c, 400, "EMAIL_REQUIRED", "请先在个人资料中绑定并验证邮箱。")
+					return
+				}
+				if !strings.EqualFold(actor.Email, req.Email) {
+					writeError(c, 400, "EMAIL_CHANGED", "邮箱已变更，请刷新页面。")
+					return
+				}
+				send(c, system.PasswordChange, actor.Email, actor)
+				return
+			}
 			send(c, system.Bind, req.Email, actor)
 		}
 	}))

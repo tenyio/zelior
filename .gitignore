@@ -12,5 +12,6 @@
 /zelior
 /bin/
 /logs/
+/data/attachments/
 /coverage.out
 /deploy/artifacts/

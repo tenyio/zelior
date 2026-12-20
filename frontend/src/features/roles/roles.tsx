@@ -1,29 +1,34 @@
+import { requestPageLeave } from "@/lib/page-location"
 import { useEffect, useState, type FormEvent } from "react"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 
-import { AdminList, ListSearch, StatusBadge } from "@/components/shared/admin-list"
+import {
+  AdminList,
+  ListSearch,
+  StatusBadge,
+} from "@/components/shared/admin-list"
 import {
   DeleteRecordDialog,
-  RecordDetails,
   RecordDialog,
   RecordForm,
 } from "@/components/shared/record-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { RoleMenusDialog } from "./role-menus-dialog"
-import { api, ApiError, type Role } from "@/lib/api"
-import type { ListPage } from "@/lib/list-query"
+import { RoleDetails } from "./role-details"
+import { api, ApiError, mutationFailure, type Role } from "@/lib/api"
+import { useListQuery, type ListPage } from "@/lib/list-query"
 
 const emptyFilters = { keyword: "", status: "" }
-type RoleAction =
-  { kind: "create" } | { kind: "edit" | "delete" | "menus"; role: Role }
+type RoleAction = { kind: "create" } | { kind: "edit" | "delete"; role: Role }
 
 export function Roles({
   token,
   onExpired,
   can,
   onAccessChange,
+  permissionRevision,
 }: {
+  permissionRevision?: string
   token: string
   onExpired: (token: string) => void
   can: (permission: string) => boolean
@@ -34,13 +39,22 @@ export function Roles({
   const defaultPageSize = useDefaultPageSize()
   const [pageSize, setPageSize] = useState(defaultPageSize)
   const [revision, setRevision] = useState(0)
-  const requestKey = JSON.stringify([filters, page, pageSize, revision])
+  const requestKey = JSON.stringify([
+    filters,
+    page,
+    pageSize,
+    revision,
+    permissionRevision,
+  ])
   const [response, setResponse] = useState<{
     key: string
     result?: ListPage<Role>
     error?: string
   }>()
-  const [selected, setSelected] = useState<string>()
+  const { params, update } = useListQuery()
+  const roleID = params.get("role") ?? ""
+  const canRead = can("system:role:read")
+  const canGrant = can("system:role:grant")
   const [action, setAction] = useState<RoleAction>()
   const editing = action?.kind === "edit" ? action.role : undefined
   const deleting = action?.kind === "delete" ? action.role : undefined
@@ -97,7 +111,7 @@ export function Roles({
   }
 
   async function save(data?: FormData) {
-    if (!action || action.kind === "menus" || saving || saveError?.stale) return
+    if (!action || saving || saveError?.stale) return
     setSaving(true)
     setSaveError(undefined)
     setNotice("")
@@ -118,6 +132,7 @@ export function Roles({
                 version: action.role.version,
               })
             : await api.createRole(token, {
+                disallow_console: data.has("disallow_console"),
                 code: String(data.get("code") ?? "").trim(),
                 name,
                 status,
@@ -132,15 +147,7 @@ export function Roles({
       setRevision((value) => value + 1)
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) onExpired(token)
-      else
-        setSaveError(
-          reason instanceof ApiError
-            ? {
-                message: reason.message,
-                stale: reason.code === "VERSION_CONFLICT",
-              }
-            : { message: "无法确认操作结果，请刷新列表后重试。" }
-        )
+      else setSaveError(mutationFailure(reason))
     } finally {
       setSaving(false)
     }
@@ -149,6 +156,32 @@ export function Roles({
   function submitForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     void save(new FormData(event.currentTarget))
+  }
+
+  if (/^[1-9][0-9]{0,18}$/.test(roleID) && (canRead || canGrant)) {
+    return (
+      <RoleDetails
+        key={roleID + ":" + permissionRevision}
+        id={roleID}
+        token={token}
+        summary={response?.result?.data.find((row) => row.id === roleID)}
+        canRead={canRead}
+        canGrant={canGrant}
+        permissions={params.get("tab") === "permissions"}
+        onTab={(permissions) =>
+          requestPageLeave(() =>
+            update({ tab: permissions ? "permissions" : "" }, true)
+          )
+        }
+        onBack={() => update({ role: "", tab: "" })}
+        onExpired={onExpired}
+        onSaved={() => {
+          setNotice("")
+          setRevision((value) => value + 1)
+          onAccessChange()
+        }}
+      />
+    )
   }
 
   const feedback = saveError && (
@@ -161,10 +194,12 @@ export function Roles({
           type="button"
           variant="outline"
           className="justify-self-start"
-          onClick={() => {
-            closeForm()
-            setRevision((value) => value + 1)
-          }}
+          onClick={() =>
+            requestPageLeave(() => {
+              closeForm()
+              setRevision((value) => value + 1)
+            })
+          }
         >
           刷新列表
         </Button>
@@ -175,7 +210,6 @@ export function Roles({
   return (
     <AdminList
       title="角色管理"
-      description="管理角色及其菜单权限。"
       entity="角色"
       result={response?.key === requestKey ? response.result : undefined}
       error={response?.key === requestKey ? response.error : undefined}
@@ -183,6 +217,17 @@ export function Roles({
       notice={notice}
       empty="没有符合条件的角色。"
       rowKey={(row) => row.id}
+      batch={{
+        token,
+        onExpired,
+        setNotice,
+        resource: "roles",
+        record: (row) => row,
+        status: can("system:role:update"),
+        delete: can("system:role:delete"),
+        selectable: (row) => !row.outside_scope && row.code !== "SUPER_ADMIN",
+        onAccessChange,
+      }}
       onRefresh={() => setRevision((value) => value + 1)}
       onPageChange={setPage}
       onPageSizeChange={(size) => {
@@ -196,7 +241,8 @@ export function Roles({
       }
       search={
         <ListSearch
-          disabled={!!action || !!selected}
+          values={filters}
+          disabled={!!action}
           fields={[
             {
               name: "keyword",
@@ -221,51 +267,69 @@ export function Roles({
           title: "角色编码",
           render: (row) => <span className="font-mono">{row.code}</span>,
         },
-        { id: "name", title: "角色名称", render: (row) => row.name },
+        {
+          id: "name",
+          title: "角色名称",
+          render: (row) =>
+            canRead ||
+            (canGrant && !row.outside_scope && row.code !== "SUPER_ADMIN") ? (
+              <button
+                className="cursor-pointer text-left font-medium hover:underline"
+                onClick={() =>
+                  update({ role: row.id, tab: canRead ? "" : "permissions" })
+                }
+              >
+                {row.name}
+              </button>
+            ) : (
+              row.name
+            ),
+        },
         {
           id: "status",
           title: "状态",
           render: (row) => <StatusBadge status={row.status} />,
         },
+        {
+          id: "access",
+          title: "控制台",
+          render: (row) =>
+            row.disallow_console
+              ? "禁止访问"
+              : row.code === "SUPER_ADMIN"
+                ? "全部权限"
+                : "按权限访问",
+        },
       ]}
       rowActions={(row) => ({
         label: row.name,
-        onView: can("system:role:read") ? () => setSelected(row.id) : undefined,
+        onView: canRead ? () => update({ role: row.id, tab: "" }) : undefined,
         onEdit:
-          row.code === "SUPER_ADMIN" || !can("system:role:update")
+          row.outside_scope ||
+          row.code === "SUPER_ADMIN" ||
+          !can("system:role:update")
             ? undefined
             : () => setAction({ kind: "edit", role: row }),
         assignment:
-          row.code === "SUPER_ADMIN" || !can("system:role:grant")
+          row.outside_scope || row.code === "SUPER_ADMIN" || !canGrant
             ? undefined
             : {
-                label: "分配菜单权限",
-                onSelect: () => setAction({ kind: "menus", role: row }),
+                label: "权限设置",
+                onSelect: () => update({ role: row.id, tab: "permissions" }),
               },
         onDelete:
-          row.code === "SUPER_ADMIN" || !can("system:role:delete")
+          row.outside_scope ||
+          row.code === "SUPER_ADMIN" ||
+          !can("system:role:delete")
             ? undefined
             : () => setAction({ kind: "delete", role: row }),
       })}
       editor={
-        action?.kind === "menus" ? (
-          <RoleMenusDialog
-            token={token}
-            role={action.role}
-            onExpired={onExpired}
-            onClose={closeForm}
-            onSaved={() => {
-              setNotice(`已保存角色「${action.role.name}」的菜单权限。`)
-              closeForm()
-              setRevision((value) => value + 1)
-              onAccessChange()
-            }}
-          />
-        ) : deleting ? (
+        deleting ? (
           <DeleteRecordDialog
             title="删除角色"
             name={deleting.name}
-            description="此操作会解除已分配给用户的角色绑定，并清除该角色的菜单授权。"
+            description="此操作会解除已分配给用户的角色绑定，并清除该角色的权限绑定。"
             busy={saving}
             confirmDisabled={saveError?.stale}
             feedback={feedback}
@@ -315,35 +379,20 @@ export function Roles({
                   <option value="DISABLED">停用</option>
                 </select>
               </label>
+              {!editing && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    className="size-4 accent-primary"
+                    type="checkbox"
+                    name="disallow_console"
+                  />
+                  禁止访问控制台
+                </label>
+              )}
               {feedback}
             </RecordForm>
           </RecordDialog>
-        ) : (
-          selected && (
-            <RecordDetails
-              key={selected}
-              title="角色详情"
-              token={token}
-              id={selected}
-              load={api.role}
-              onExpired={onExpired}
-              onClose={() => setSelected(undefined)}
-              fields={(role) => [
-                { label: "角色编码", value: role.code },
-                { label: "角色名称", value: role.name },
-                { label: "状态", value: <StatusBadge status={role.status} /> },
-                {
-                  label: "创建时间",
-                  value: new Date(role.created_at).toLocaleString(),
-                },
-                {
-                  label: "更新时间",
-                  value: new Date(role.updated_at).toLocaleString(),
-                },
-              ]}
-            />
-          )
-        )
+        ) : null
       }
     />
   )

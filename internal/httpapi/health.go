@@ -35,6 +35,9 @@ func newEngine(log *slog.Logger, checkReady func(context.Context) error) *gin.En
 		if c.GetBool(operationAuditFailedKey) {
 			log.Warn("operation audit unavailable", "request_id", requestID, "method", c.Request.Method, "route", c.FullPath(), "status", c.Writer.Status())
 		}
+		if c.GetBool("login_message_failed") {
+			log.Warn("login message unavailable", "request_id", requestID)
+		}
 		if c.GetBool(loginAuditFailedKey) {
 			log.Warn("login audit unavailable", "request_id", requestID, "status", c.Writer.Status())
 		}

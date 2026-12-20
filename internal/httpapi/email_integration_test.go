@@ -29,6 +29,8 @@ func TestEmailAccounts(t *testing.T) {
 	enabled := func(v string) { sql("UPDATE sys_parameter SET value=? WHERE key='sys.user.register.enabled'", v) }
 	req("POST", send, input, "", 403)
 	enabled("true")
+	req("POST", send, input, "", 403)
+	sql("UPDATE sys_parameter SET value='true' WHERE key='sys.user.register.open'")
 	req("POST", send, map[string]string{"email": "no@example.test", "purpose": "register"}, "", 400)
 	req("POST", send, input, "", 200)
 	req("POST", send, input, "", 429)
@@ -42,6 +44,9 @@ func TestEmailAccounts(t *testing.T) {
 	sql("UPDATE sys_dict_type SET status='DISABLED' WHERE code='sys_email_domain'")
 	req("POST", register, data, "", 400)
 	sql("UPDATE sys_dict_type SET status='ENABLED' WHERE code='sys_email_domain'")
+	data["username"] = "AdMiN"
+	req("POST", register, data, "", 400)
+	data["username"] = "example"
 	req("POST", register, data, "", 204)
 	req("POST", register, data, "", 400)
 	var role string

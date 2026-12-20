@@ -1,4 +1,9 @@
-import { useEffect, useId, useState, type FormEvent } from "react"
+import { lazy, useEffect, useId, useState, type FormEvent } from "react"
+import { Settings } from "lucide-react"
+import { requestPageLeave, usePageSearch } from "@/lib/page-location"
+import { homeThemeKey } from "@/lib/home-theme"
+import { themeKey } from "@/lib/themes"
+import { systemSettingsHref } from "@/lib/console-menu"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 
 import { AdminList, ListSearch } from "@/components/shared/admin-list"
@@ -11,8 +16,16 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { api, ApiError, type DictionaryOption, type Parameter, type ParameterType } from "@/lib/api"
+import { api, ApiError, mutationFailure, type DictionaryOption, type Parameter, type ParameterType } from "@/lib/api"
 import { pageSizeOptions, type ListPage } from "@/lib/list-query"
+
+export type ParameterProps = {
+  token: string
+  onExpired: (token: string) => void
+  can: (permission: string) => boolean
+  onAccessChange: () => void
+  isSuperAdmin: boolean
+}
 
 const typeLabels: Record<ParameterType, string> = {
   STRING: "文本",
@@ -25,7 +38,9 @@ const typeOptions = Object.entries(typeLabels).map(([value, label]) => ({
   label,
 }))
 const adminOnlyKeys = new Set([
-  "sys.user.register.enabled", "sys.user.register.role",
+  homeThemeKey,
+  themeKey,
+  "sys.user.login.sms.enabled", "sys.user.recover.sms.enabled", "sys.user.register.open", "sys.user.register.reserved", "sys.user.register.sms.enabled", "sys.user.register.enabled", "sys.user.register.role",
   "sys.email.code.ttl", "sys.email.code.interval",
 ])
 
@@ -41,19 +56,29 @@ function parameterValueLabel(row: Parameter, yesNoOptions: DictionaryOption[]) {
 type Action =
   { kind: "create" } | { kind: "view" | "edit" | "delete"; row: Parameter }
 
-export function Parameters({
+const SystemSettings = lazy(() => import("./system-settings"))
+
+export function Parameters(props: ParameterProps) {
+  const tab = new URLSearchParams(usePageSearch()).get("tab")
+  if (
+    props.isSuperAdmin &&
+    (tab === "settings" || tab === "themes" || tab === "theme-library")
+  ) {
+    return <SystemSettings {...props} tab={tab} />
+  }
+  const permissions = ["read", "create", "update", "delete"].filter(action =>
+    props.can("system:parameter:" + action)
+  )
+  return <ParameterList key={permissions.join(",") + props.isSuperAdmin} {...props} />
+}
+
+function ParameterList({
   token,
   onExpired,
   can,
   onAccessChange,
   isSuperAdmin,
-}: {
-  token: string
-  onExpired: (token: string) => void
-  can: (permission: string) => boolean
-  onAccessChange: () => void
-  isSuperAdmin: boolean
-}) {
+}: ParameterProps) {
   const [filters, setFilters] = useState(emptyFilters)
   const [page, setPage] = useState(1)
   const defaultPageSize = useDefaultPageSize()
@@ -147,13 +172,7 @@ export function Parameters({
       }
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) onExpired(token)
-      else if (reason instanceof ApiError)
-        setFailure({
-          message: reason.message,
-          stale: reason.code === "VERSION_CONFLICT" || reason.status === 404,
-        })
-      else
-        setFailure({ message: "无法确认保存结果，请刷新列表。", stale: true })
+      else setFailure(mutationFailure(reason))
     } finally {
       setBusy(false)
     }
@@ -169,10 +188,10 @@ export function Parameters({
           type="button"
           variant="outline"
           className="justify-self-start"
-          onClick={() => {
+          onClick={() => requestPageLeave(() => {
             close()
             refresh()
-          }}
+          })}
         >
           刷新列表
         </Button>
@@ -185,7 +204,7 @@ export function Parameters({
   return (
     <AdminList
       title="参数管理"
-      description="管理应用运行时读取的业务配置。"
+      headerActions={isSuperAdmin ? [{label:"系统设置",icon:<Settings aria-hidden="true" />,href:systemSettingsHref}] : undefined}
       entity="参数"
       empty="没有符合条件的参数。"
       rowKey={(row) => row.id}
@@ -193,6 +212,17 @@ export function Parameters({
       loading={!current}
       error={current?.error}
       notice={notice}
+      batch={{
+        token,
+        onExpired,
+        setNotice,
+        resource: "parameters",
+        record: (row) => row,
+        delete: can("system:parameter:delete"),
+        selectable: (row) =>
+          !row.required && (isSuperAdmin || !adminOnlyKeys.has(row.key)),
+        onAccessChange,
+      }}
       onRefresh={refresh}
       onPageChange={setPage}
       onPageSizeChange={(size) => {
@@ -206,6 +236,7 @@ export function Parameters({
       }
       search={
         <ListSearch
+          values={filters}
           disabled={!!action}
           fields={[
             {
@@ -262,7 +293,7 @@ export function Parameters({
           ? () => setAction({ kind: "edit", row })
           : undefined,
         onDelete:
-          !row.required && can("system:parameter:delete")
+          !row.required && (isSuperAdmin || !adminOnlyKeys.has(row.key)) && can("system:parameter:delete")
             ? () => setAction({ kind: "delete", row })
             : undefined,
       })}

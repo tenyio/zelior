@@ -82,21 +82,21 @@ func TestDictionaries(t *testing.T) {
 	request(http.MethodDelete, itemPath+"?version=2", nil, token, http.StatusNoContent)
 	request(http.MethodPatch, typePath, map[string]any{"version": 2, "status": "ENABLED"}, token, http.StatusOK)
 	readOptions([]system.DictionaryOption{{Value: "done", Label: "完成"}})
-	var targets []dictionaryBatchDeleteItem
+	var targets []batchItem
 	for _, created := range []*httptest.ResponseRecorder{doneItem, hiddenItem} {
 		var row struct{ Data system.DictionaryItem }
 		if err := json.Unmarshal(created.Body.Bytes(), &row); err != nil || row.Data.ID < 1 {
 			t.Fatal("invalid batch deletion test item")
 		}
-		targets = append(targets, dictionaryBatchDeleteItem{ID: strconv.FormatInt(row.Data.ID, 10), Version: row.Data.Version})
+		targets = append(targets, batchItem{ID: strconv.FormatInt(row.Data.ID, 10), Version: row.Data.Version})
 	}
 	batchPath := itemsPath + "/batch-delete"
-	batch := dictionaryBatchDeleteRequest{Items: targets}
+	batch := batchDeleteRequest{Items: targets}
 	request(http.MethodPost, batchPath, batch, operator, http.StatusForbidden)
-	request(http.MethodPost, batchPath, dictionaryBatchDeleteRequest{Items: []dictionaryBatchDeleteItem{targets[0], targets[0]}}, token, http.StatusBadRequest)
+	request(http.MethodPost, batchPath, batchDeleteRequest{Items: []batchItem{targets[0], targets[0]}}, token, http.StatusBadRequest)
 	stale := targets[1]
 	stale.Version++
-	request(http.MethodPost, batchPath, dictionaryBatchDeleteRequest{Items: []dictionaryBatchDeleteItem{targets[0], stale}}, token, http.StatusConflict)
+	request(http.MethodPost, batchPath, batchDeleteRequest{Items: []batchItem{targets[0], stale}}, token, http.StatusConflict)
 	readOptions([]system.DictionaryOption{{Value: "done", Label: "完成"}})
 	deletedBatch := request(http.MethodPost, batchPath, batch, token, http.StatusNoContent)
 	readOptions(nil)

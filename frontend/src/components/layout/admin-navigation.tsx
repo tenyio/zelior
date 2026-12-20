@@ -7,6 +7,7 @@ import { PageLink } from "@/components/shared/page-link"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
+  DropdownMenuChevron,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -47,16 +48,15 @@ export function SideNavigationItem(props: SideItemProps) {
       <SidebarFolder {...props} node={node} />
     )
   }
-  const { href, label, icon: Icon, newWindow } = node
+  const { href, label, icon: Icon } = node
   const link = (
     <PageLink
       href={href}
-      newWindow={newWindow}
       aria-current={href === activeHref ? "page" : undefined}
       aria-label={label}
       onClick={onNavigate}
     >
-      {Icon && <Icon style={{ color: node.iconColor }} aria-hidden="true" />}
+      {Icon && <Icon aria-hidden="true" />}
       {(!compact || !Icon) && (
         <span>{compact ? Array.from(label)[0] : label}</span>
       )}
@@ -67,7 +67,7 @@ export function SideNavigationItem(props: SideItemProps) {
       <SidebarMenuSubItem>
         <SidebarMenuSubButton
           asChild
-          className="h-8"
+          className="h-8 gap-2.5 px-3 data-active:font-medium data-active:before:absolute data-active:before:start-0 data-active:before:h-4 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-sidebar-primary"
           isActive={href === activeHref}
         >
           {link}
@@ -95,7 +95,9 @@ function SidebarFolder({
 }: SideItemProps & { node: FolderNode }) {
   const active = containsPage(node, activeHref)
   const [open, setOpen] = useState(
-    () => active || (!nested && (!storageKey || !sessionStorage.getItem(storageKey)))
+    () =>
+      active ||
+      (!nested && (!storageKey || !sessionStorage.getItem(storageKey)))
   )
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -114,7 +116,7 @@ function SidebarFolder({
   const Icon = node.icon
   const triggerContent = (
     <>
-      {Icon && <Icon style={{ color: node.iconColor }} aria-hidden="true" />}
+      {Icon && <Icon aria-hidden="true" />}
       <span className="min-w-0 truncate">{node.label}</span>
       <ChevronRight
         className={cn(
@@ -127,7 +129,7 @@ function SidebarFolder({
   )
   return (
     <Collapsible.Root asChild open={open} onOpenChange={changeOpen}>
-      <Item>
+      <Item className={cn(!nested && "mt-1.5")}>
         <Collapsible.Trigger asChild>
           {nested ? (
             <SidebarMenuSubButton
@@ -139,7 +141,7 @@ function SidebarFolder({
             </SidebarMenuSubButton>
           ) : (
             <SidebarMenuButton
-              className="w-full text-start text-xs font-medium text-sidebar-foreground/70 hover:text-sidebar-foreground"
+              className="group/folder w-full px-3 text-start text-xs font-medium text-sidebar-foreground/65 hover:text-sidebar-foreground [&>svg:last-child]:size-3.5 [&>svg:last-child]:opacity-50"
               isActive={active && !open}
             >
               {triggerContent}
@@ -152,8 +154,8 @@ function SidebarFolder({
         >
           <SidebarMenuSub
             className={cn(
-              "translate-x-0 gap-0 px-2 py-0",
-              nested && "me-0 pe-1"
+              "mx-0 translate-x-0 gap-0 border-l-0 px-0 py-0",
+              nested && "ms-4 border-s ps-1"
             )}
           >
             {node.children.map((child) => (
@@ -182,7 +184,7 @@ export function TopNavigationItem({
 }) {
   if ("children" in node)
     return <NavigationDropdown node={node} activeHref={activeHref} />
-  const { href, label, icon: Icon, newWindow } = node
+  const { href, label, icon: Icon } = node
   return (
     <Button
       asChild
@@ -191,10 +193,9 @@ export function TopNavigationItem({
     >
       <PageLink
         href={href}
-        newWindow={newWindow}
         aria-current={href === activeHref ? "page" : undefined}
       >
-        {Icon && <Icon style={{ color: node.iconColor }} aria-hidden="true" />}
+        {Icon && <Icon aria-hidden="true" />}
         {label}
       </PageLink>
     </Button>
@@ -212,20 +213,25 @@ function NavigationDropdown({
 }) {
   const sidebarSide = useContext(AdminAppearanceContext)?.sidebarSide
   const active = containsPage(node, activeHref)
-  const Icon = node.icon
+  const Icon =
+    node.icon ??
+    (compact ? node.children.find((child) => child.icon)?.icon : undefined)
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         {compact ? (
           <SidebarMenuButton
             isActive={active}
+            className="justify-center group-data-[collapsible=icon]:p-0!"
             tooltip={node.label}
             aria-label={node.label}
           >
             {Icon ? (
-              <Icon style={{ color: node.iconColor }} aria-hidden="true" />
+              <Icon aria-hidden="true" />
             ) : (
-              <span>{Array.from(node.label)[0]}</span>
+              <span className="shrink-0 text-xs">
+                {Array.from(node.label).slice(-2).join("")}
+              </span>
             )}
           </SidebarMenuButton>
         ) : (
@@ -233,17 +239,15 @@ function NavigationDropdown({
             variant="ghost"
             className={cn(active && "bg-accent text-accent-foreground")}
           >
-            {Icon && (
-              <Icon style={{ color: node.iconColor }} aria-hidden="true" />
-            )}
+            {Icon && <Icon aria-hidden="true" />}
             {node.label}
+            <DropdownMenuChevron />
           </Button>
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         side={compact ? (sidebarSide === "right" ? "left" : "right") : "bottom"}
-        className={cn(compact && "w-44")}
       >
         {compact && (
           <>
@@ -275,10 +279,8 @@ function NavigationDropdownItem({
     return (
       <DropdownMenuSub>
         <DropdownMenuSubTrigger>
-          {Icon && (
-            <Icon style={{ color: node.iconColor }} aria-hidden="true" />
-          )}
-          <span className="min-w-0 wrap-break-word">{node.label}</span>
+          {Icon && <Icon aria-hidden="true" />}
+          <span className="min-w-0 truncate">{node.label}</span>
         </DropdownMenuSubTrigger>
         <DropdownMenuPortal>
           <DropdownMenuSubContent>
@@ -294,16 +296,15 @@ function NavigationDropdownItem({
       </DropdownMenuSub>
     )
   }
-  const { href, label, icon: Icon, newWindow } = node
+  const { href, label, icon: Icon } = node
   return (
     <DropdownMenuItem asChild className="aria-[current=page]:bg-secondary">
       <PageLink
         href={href}
-        newWindow={newWindow}
         aria-current={href === activeHref ? "page" : undefined}
       >
-        {Icon && <Icon style={{ color: node.iconColor }} aria-hidden="true" />}
-        <span className="min-w-0 wrap-break-word">{label}</span>
+        {Icon && <Icon aria-hidden="true" />}
+        <span className="min-w-0 truncate">{label}</span>
       </PageLink>
     </DropdownMenuItem>
   )

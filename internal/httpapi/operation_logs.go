@@ -124,12 +124,17 @@ func protectWrite(service *auth.Service, operation, targetType string, handler f
 		start := time.Now()
 		handler(c, actor, sid)
 		if c.Writer.Status() < http.StatusBadRequest {
+			switch operation {
+			case system.RoleGrant, system.RoleUpdate, system.RoleDelete, system.UserGrant,
+				system.UserUpdate, system.UserDelete, system.UserResetPassword:
+				service.NotifyAccessChanges(c.Request.Context())
+			}
 			return
 		}
 		var targetID *int64
 		target := c.Param("id")
 		switch {
-		case operation == system.ProfileUpdate:
+		case operation == system.ProfileUpdate || operation == system.WorkspaceUpdate || operation == system.PasswordUpdate || operation == system.PreferenceUpdate:
 			target = strconv.FormatInt(actor.ID, 10)
 		case targetType == "DICT_ITEM":
 			target = c.Param("itemID")

@@ -1,7 +1,7 @@
 package system
 
-func associationChanges(current, desired []int64) (added, removed []int64) {
-	wanted := make(map[int64]bool, len(desired))
+func associationChanges[T comparable](current, desired []T) (added, removed []T) {
+	wanted := make(map[T]bool, len(desired))
 	for _, id := range desired {
 		wanted[id] = true
 	}

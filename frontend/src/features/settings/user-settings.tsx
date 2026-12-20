@@ -1,29 +1,53 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react"
-import { CalendarIcon, Plus, X } from "lucide-react"
-import { format, parseISO } from "date-fns"
-import { zhCN } from "react-day-picker/locale"
+import { LinkIcon } from "@/components/shared/link-icon"
+import { ProfileLinks } from "./profile-links"
+import { usePersonalOptions, AvatarUpload } from "./personal-files"
+import { HeaderButton } from "@/components/shared/page-header"
+import { RecordDialog, RecordForm } from "@/components/shared/record-dialog"
+import {
+  DropdownMenu,
+  DropdownMenuChevron,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { NameAvatar } from "@/components/shared/name-avatar"
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react"
+import {
+  Camera,
+  BadgeCheck,
+  KeyRound,
+  ShieldCheck,
+  UserRoundPen,
+} from "lucide-react"
+import { BirthdayPicker } from "./birthday-picker"
 
-import { EmailCode } from "@/features/auth/email-code"
+import { ContactField, ContactDialog, type Contact } from "./profile-contact"
 import { PageLink } from "@/components/shared/page-link"
 import { Button } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
 import { Input } from "@/components/ui/input"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError, type Account, type DictionaryOption } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
+import { NotificationPreferences, LoginDevices } from "./personal-options"
 import { settingsSections } from "./settings-navigation"
-import { WorkspaceSettings } from "./workspace-settings"
 
 export function UserSettings({
   section,
+  isSuperAdmin,
   account,
   token,
   onProfileChanged,
   onExpired,
   onPassword,
 }: {
+  isSuperAdmin: boolean
   section: (typeof settingsSections)[number]
   account: Account
   token: string
@@ -31,75 +55,278 @@ export function UserSettings({
   onExpired: (token: string) => void
   onPassword: () => void
 }) {
+  const { options: personal, failure } = usePersonalOptions(token, onExpired)
+  const [editingAvatar, setEditingAvatar] = useState(false)
+  const [editing, setEditing] = useState<"profile" | "bind">()
+  const [notice, setNotice] = useState("")
+  const options = useProfileOptions(
+    token,
+    onExpired,
+    editing === "profile" || (section.id === "profile" && !!account.location)
+  )
+  const editor = {
+    account,
+    token,
+    onExpired,
+    onClose: () => setEditing(undefined),
+    onProfileChanged: (profile: Account) => {
+      onProfileChanged(profile)
+      setNotice("个人资料已保存。")
+      setEditing(undefined)
+    },
+  }
+  const displayName = account.display_name || account.username
   return (
-    <section className="grid gap-6">
-      <header className="border-b pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">个人设置</h1>
-        <p className="mt-1 text-sm text-muted-foreground">管理自己的资料、账户安全和界面偏好。</p>
-      </header>
-      <div className="grid min-w-0 items-start gap-5 md:grid-cols-[12rem_minmax(0,1fr)]">
-        <nav aria-label="个人设置" className="flex flex-wrap gap-1 md:grid">
-          {settingsSections.map(({ id, href, label, icon: Icon }) => (
-            <PageLink
-              key={id}
-              href={href}
-              aria-current={id === section.id ? "page" : undefined}
-              className={cn(
-                "flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                id === section.id && "bg-muted font-medium text-foreground",
-              )}
+    <section
+      data-profile-page=""
+      className="@container/profile flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <header className="flex shrink-0 items-center gap-3 bg-card p-4 text-card-foreground @lg/profile:gap-5">
+        <div className="relative shrink-0 rounded-full shadow-md ring-4 ring-card @lg/profile:[&>span]:size-20">
+          <NameAvatar large name={displayName} src={account.avatar} />
+          {personal?.can_avatar && (
+            <button
+              type="button"
+              aria-label="更换头像"
+              title="更换头像"
+              onClick={() => setEditingAvatar(true)}
+              className="absolute inset-0 cursor-pointer rounded-full transition-colors outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              <Icon className="size-4" aria-hidden="true" /> {label}
-            </PageLink>
-          ))}
-        </nav>
-        <div className="grid min-w-0 gap-5 rounded-xl border bg-card p-4 sm:p-6">
-          <header className="border-b pb-4">
-            <h2 className="text-lg font-semibold">{section.label}</h2>
-            {section.id === "profile" && (
-              <p className="mt-1 text-sm text-muted-foreground">更新你的显示名称、邮箱、所在地、简介和个人链接。</p>
+              <span className="absolute right-0 bottom-0 grid size-6 place-items-center rounded-full border bg-card text-foreground shadow-sm">
+                <Camera className="size-3.5" aria-hidden="true" />
+              </span>
+            </button>
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold">{displayName}</h1>
+          <p className="truncate text-sm text-muted-foreground">
+            @{account.username}
+          </p>
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <HeaderButton>
+              编辑
+              <DropdownMenuChevron />
+            </HeaderButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setEditing("profile")}>
+              <UserRoundPen aria-hidden="true" />
+              修改资料
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                account.email && account.email_verified
+                  ? onPassword()
+                  : setEditing("bind")
+              }
+            >
+              <KeyRound aria-hidden="true" />
+              修改密码
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
+      <nav
+        aria-label="个人设置"
+        className="mx-3 mt-3 mb-2 grid shrink-0 grid-cols-2 gap-1 rounded-md bg-muted p-1 @min-[22rem]/profile:grid-cols-4 @lg/profile:mx-4 @lg/profile:mt-4 @lg/profile:flex"
+      >
+        {settingsSections.map(({ id, href, label }) => (
+          <PageLink
+            key={id}
+            href={href}
+            aria-current={id === section.id ? "page" : undefined}
+            className={cn(
+              "rounded-sm py-1 text-center text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring @lg/profile:px-2.5",
+              id === section.id &&
+                "bg-card font-medium text-card-foreground shadow-xs"
             )}
-          </header>
+          >
+            {label}
+          </PageLink>
+        ))}
+      </nav>
+      <div
+        key={section.id}
+        data-profile-content=""
+        className="min-h-0 [scrollbar-width:thin] overflow-y-auto overscroll-contain px-3 pb-4 @lg/profile:px-4"
+      >
+        <h2 className="sr-only">{section.label}</h2>
+        {notice && (
+          <p role="status" className="mb-2 text-sm text-muted-foreground">
+            {notice}
+          </p>
+        )}
+        <div className="rounded-md border bg-card text-card-foreground">
+          {section.id === "notifications" && (
+            <NotificationPreferences
+              token={token}
+              onExpired={onExpired}
+              verified={!!account.email_verified}
+            />
+          )}
+          {section.id === "devices" && (
+            <LoginDevices token={token} onExpired={onExpired} />
+          )}
           {section.id === "profile" && (
-            <ProfileForm key={account.id} {...{ account, token, onProfileChanged, onExpired }} />
-          )}
-          {section.id === "security" && (
-            <>
-              <AccountDetailsForm key={account.id} {...{ account, token, onProfileChanged, onExpired }} />
-              <div className="grid justify-items-start gap-3 border-t pt-5">
-                <div>
-                  <h3 className="text-sm font-medium">登录密码</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">修改后，当前会话和其他设备的会话都需要重新登录。</p>
-                </div>
-                <Button variant="outline" onClick={onPassword}>修改密码</Button>
-              </div>
-            </>
-          )}
-          {(section.id === "appearance" || section.id === "display") && (
-            <WorkspaceSettings key={`${account.id}:${section.id}`} accountID={account.id} mode={section.id} />
+            <dl className="divide-y">
+              <Detail label="显示名称">{account.display_name}</Detail>
+              <Detail label="登录账号">{account.username}</Detail>
+              <Detail label="电子邮箱">
+                {account.email && (
+                  <span>
+                    {account.email}
+                    {account.email_verified && (
+                      <span
+                        className="ml-2 inline-block align-middle text-emerald-600 dark:text-emerald-400"
+                        title="邮箱已验证"
+                      >
+                        <BadgeCheck className="size-4" aria-hidden="true" />
+                        <span className="sr-only">邮箱已验证</span>
+                      </span>
+                    )}
+                  </span>
+                )}
+              </Detail>
+              <Detail label="生日">{account.birthday}</Detail>
+              <Detail label="手机号">
+                {account.phone_number && (
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    {account.phone_number}
+                    {account.phone_verified ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <BadgeCheck className="size-3.5" />
+                        已验证
+                      </span>
+                    ) : (
+                      personal?.sms && (
+                        <span className="text-xs text-muted-foreground">
+                          未验证
+                        </span>
+                      )
+                    )}
+                  </span>
+                )}
+              </Detail>
+              {isSuperAdmin && (
+                <Detail label="角色">
+                  <span className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs">
+                    <ShieldCheck className="size-3.5" aria-hidden="true" />
+                    超级管理员
+                  </span>
+                </Detail>
+              )}
+              <Detail label="所在地">
+                {locationLabel(account.location, options.locationTree.labels)}
+              </Detail>
+              <Detail label="个人简介">{account.bio}</Detail>
+              <Detail label="个人链接">
+                {!!account.profile_links?.length && (
+                  <ul className="grid gap-1">
+                    {account.profile_links.map((link, index) => (
+                      <li key={index}>
+                        <a
+                          className="inline-flex min-w-0 items-center gap-2 text-primary hover:underline"
+                          href={link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <LinkIcon
+                            icon={account.profile_link_icons?.[index]}
+                            faviconFor={link}
+                          />
+                          <span className="break-all">{link}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Detail>
+            </dl>
           )}
         </div>
       </div>
+      {editing === "bind" && (
+        <RecordDialog
+          title="请先验证邮箱"
+          description="修改密码需要邮箱验证码。请先在个人资料中绑定并验证你的邮箱。"
+          onClose={() => setEditing(undefined)}
+        >
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setEditing(undefined)}>
+              取消
+            </Button>
+            <Button onClick={() => setEditing("profile")}>去配置邮箱</Button>
+          </div>
+        </RecordDialog>
+      )}
+      {editing === "profile" && (
+        <ProfileForm
+          canUpload={!!personal?.can_upload}
+          sms={personal?.sms}
+          onContactChanged={onProfileChanged}
+          {...editor}
+          {...options}
+        />
+      )}
+      {failure && (
+        <p role="alert" className="mx-4 mb-2 text-sm text-destructive">
+          {failure}
+        </p>
+      )}
+      {editingAvatar && personal?.can_avatar && (
+        <AvatarUpload
+          name={displayName}
+          avatar={account.avatar}
+          token={token}
+          close={() => setEditingAvatar(false)}
+          onExpired={onExpired}
+          onAvatar={(avatar) => {
+            onProfileChanged({ ...account, avatar })
+            setEditingAvatar(false)
+            setNotice("头像已更新。")
+          }}
+        />
+      )}
     </section>
   )
 }
 
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-2 px-3 py-3.5 text-sm @lg/profile:grid-cols-[minmax(8rem,16%)_minmax(0,1fr)] @lg/profile:gap-3 @lg/profile:px-4 @lg/profile:py-5">
+      <dt>{label}</dt>
+      <dd className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+        {children || <span className="text-muted-foreground">未设置</span>}
+      </dd>
+    </div>
+  )
+}
+
+function locationLabel(
+  location: string | undefined,
+  labels: Map<string, string>
+) {
+  if (!location) return
+  const parts = location.split("/")
+  return parts
+    .map((_, i) => labels.get(parts.slice(0, i + 1).join("/")) ?? parts[i])
+    .join(" / ")
+}
+
 type ProfileEditorProps = {
+  onClose: () => void
   account: Account
   token: string
   onProfileChanged: (account: Account) => void
   onExpired: (token: string) => void
 }
 
-const profileSelectClass = "h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+const profileSelectClass =
+  "h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
 const overseasLocationCode = "99"
-
-function splitEmail(address = "") {
-  const separator = address.lastIndexOf("@")
-  return separator < 0
-    ? { local: address, domain: "" }
-    : { local: address.slice(0, separator), domain: address.slice(separator + 1).toLowerCase() }
-}
 
 function buildLocationTree(options: DictionaryOption[]) {
   const labels = new Map(options.map(({ value, label }) => [value, label]))
@@ -113,8 +340,15 @@ function buildLocationTree(options: DictionaryOption[]) {
     }
     const parts = value.split("/")
     const [province, cityCode, countyCode] = parts
-    if (parts.length !== 3 || province.length !== 2 || /[^0-9]/.test(province) ||
-      province === overseasLocationCode || !cityCode || !countyCode) continue
+    if (
+      parts.length !== 3 ||
+      province.length !== 2 ||
+      /[^0-9]/.test(province) ||
+      province === overseasLocationCode ||
+      !cityCode ||
+      !countyCode
+    )
+      continue
     const city = parts.slice(0, 2).join("/")
     if (!labels.has(province) || !labels.has(city)) continue
     visible.add(province)
@@ -125,7 +359,10 @@ function buildLocationTree(options: DictionaryOption[]) {
   const children = new Map<string, DictionaryOption[]>()
   for (const option of options) {
     if (!visible.has(option.value)) continue
-    const parent = option.value.slice(0, Math.max(0, option.value.lastIndexOf("/")))
+    const parent = option.value.slice(
+      0,
+      Math.max(0, option.value.lastIndexOf("/"))
+    )
     const siblings = children.get(parent)
     if (siblings) siblings.push(option)
     else children.set(parent, [option])
@@ -151,49 +388,67 @@ function LocationField({
   const levels = [
     { label: "省级地区", parent: "", selected: province, fallback: province },
     { label: "市级地区", parent: province, selected: cityPath, fallback: city },
-    { label: "区县或县级市", parent: cityPath, selected: county ? value : "", fallback: county },
+    {
+      label: "区县或县级市",
+      parent: cityPath,
+      selected: county ? value : "",
+      fallback: county,
+    },
   ]
   return (
-    <fieldset className="grid w-full gap-2">
+    <fieldset className="grid w-full min-w-0 gap-2">
       <legend className="mb-2 text-sm font-medium">所在地</legend>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {(province === overseasLocationCode ? levels.slice(0, 1) : levels).map(({ label, parent, selected, fallback }, index) => {
-          const choices = index === 0 || parent ? tree.children.get(parent) ?? [] : []
-          const hasSelected = choices.some(({ value }) => value === selected)
-          return (
-            <label key={label} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
-              {label}
-              <select
-                className={profileSelectClass}
-                value={selected}
-                onChange={(event) => onChange(event.target.value || parent)}
-                disabled={saving || (!selected && !choices.length)}
+      <div className="grid gap-2 @lg/profile:grid-cols-3">
+        {(province === overseasLocationCode ? levels.slice(0, 1) : levels).map(
+          ({ label, parent, selected, fallback }, index) => {
+            const choices =
+              index === 0 || parent ? (tree.children.get(parent) ?? []) : []
+            const hasSelected = choices.some(({ value }) => value === selected)
+            return (
+              <label
+                key={label}
+                className="grid min-w-0 gap-1 text-xs text-muted-foreground"
               >
-                <option value="">{loading && index === 0 ? "加载所在地…" : `请选择${label}`}</option>
-                {selected && !hasSelected && <option value={selected} disabled>{tree.labels.get(selected) ?? fallback}（已保存）</option>}
-                {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-          )
-        })}
+                {label}
+                <select
+                  className={profileSelectClass}
+                  value={selected}
+                  onChange={(event) => onChange(event.target.value || parent)}
+                  disabled={saving || (!selected && !choices.length)}
+                >
+                  <option value="">
+                    {loading && index === 0 ? "加载所在地…" : `请选择${label}`}
+                  </option>
+                  {selected && !hasSelected && (
+                    <option value={selected} disabled>
+                      {tree.labels.get(selected) ?? fallback}（已保存）
+                    </option>
+                  )}
+                  {choices.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
+          }
+        )}
       </div>
       {value && !tree.leaves.has(value) && !loading && (
-        <p className="text-xs text-muted-foreground">修改所在地时，请选择到区县或县级市。</p>
+        <p className="text-xs text-muted-foreground">
+          修改所在地时，请选择到区县或县级市。
+        </p>
       )}
     </fieldset>
   )
 }
 
-function ProfileForm({ account, token, onProfileChanged, onExpired }: ProfileEditorProps) {
-  const [name, setName] = useState(account.display_name)
-  const [verifyExisting, setVerifyExisting] = useState(false)
-  const [email, setEmail] = useState(() => splitEmail(account.email))
-  const [location, setLocation] = useState(account.location ?? "")
-  const [bio, setBio] = useState(account.bio ?? "")
-  const [links, setLinks] = useState(() => (account.profile_links ?? []).map((value, id) => ({ id, value })))
-  const nextLinkID = useRef(links.length)
-  const [feedback, setFeedback] = useState<{ error: boolean; text: string }>()
-  const [saving, setSaving] = useState(false)
+function useProfileOptions(
+  token: string,
+  onExpired: ProfileEditorProps["onExpired"],
+  active: boolean
+) {
   const [options, setOptions] = useState<{
     domains?: DictionaryOption[]
     locations?: DictionaryOption[]
@@ -202,197 +457,105 @@ function ProfileForm({ account, token, onProfileChanged, onExpired }: ProfileEdi
   const [optionsRevision, setOptionsRevision] = useState(0)
 
   useEffect(() => {
+    if (!active) return
     const controller = new AbortController()
     Promise.allSettled([
       api.dictionaryOptions(token, "sys_email_domain", controller.signal),
       api.dictionaryOptions(token, "sys_user_location", controller.signal),
     ]).then(([domains, locations]) => {
       if (controller.signal.aborted) return
-      if ([domains, locations].some((result) =>
-        result.status === "rejected" && result.reason instanceof ApiError && result.reason.status === 401
-      )) {
+      if (
+        [domains, locations].some(
+          (result) =>
+            result.status === "rejected" &&
+            result.reason instanceof ApiError &&
+            result.reason.status === 401
+        )
+      ) {
         onExpired(token)
         return
       }
       setOptions({
         domains: domains.status === "fulfilled" ? domains.value : undefined,
-        locations: locations.status === "fulfilled" ? locations.value : undefined,
+        locations:
+          locations.status === "fulfilled" ? locations.value : undefined,
         error: domains.status === "rejected" || locations.status === "rejected",
       })
     })
     return () => controller.abort()
-  }, [token, onExpired, optionsRevision])
+  }, [active, token, onExpired, optionsRevision])
 
-  const nextName = name.trim()
-  const emailLocal = email.local.trim()
-  const savedEmail = splitEmail(account.email)
-  const emailChanged = verifyExisting || emailLocal !== savedEmail.local || email.domain !== savedEmail.domain
-  const nextEmail = emailLocal ? `${emailLocal}@${email.domain}` : ""
-  const domains = [...new Map(options?.domains?.map((option) => [option.value.toLowerCase(), option.label])).entries()]
-  const domainAvailable = domains.some(([value]) => value === email.domain)
-  const validEmail = (!emailLocal && !email.domain) || (Boolean(emailLocal) && !emailLocal.includes("@") && domainAvailable)
-  const locationChanged = location !== (account.location ?? "")
-  const locationTree = useMemo(() => buildLocationTree(options?.locations ?? []), [options?.locations])
-  const nextBio = bio.trim()
-  const nextLinks = links.map(({ value }) => value.trim()).filter(Boolean)
-  const bioChanged = nextBio !== (account.bio ?? "")
-  const linksChanged = JSON.stringify(nextLinks) !== JSON.stringify(account.profile_links ?? [])
-  const nameChanged = nextName !== account.display_name
-  const canSave = !!nextName && !saving && (!emailChanged || validEmail) &&
-    (!locationChanged || !location || locationTree.leaves.has(location)) && (
-    nameChanged || emailChanged || locationChanged || bioChanged || linksChanged
+  const locationTree = useMemo(
+    () => buildLocationTree(options?.locations ?? []),
+    [options?.locations]
   )
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!canSave) return
-    setSaving(true)
-    setFeedback(undefined)
-    try {
-      const fields = new FormData(event.currentTarget)
-      const profile = await api.updateProfile(token, {
-        ...(nameChanged && { display_name: nextName }),
-        ...(emailChanged && {
-          email: nextEmail,
-          current_password: String(fields.get("current_password") ?? ""),
-          email_code: String(fields.get("email_code") ?? ""),
-        }),
-        ...(locationChanged && { location }),
-        ...(bioChanged && { bio: nextBio }),
-        ...(linksChanged && { profile_links: nextLinks }),
-      })
-      onProfileChanged(profile)
-      setName(profile.display_name)
-      setVerifyExisting(false)
-      setEmail(splitEmail(profile.email))
-      setLocation(profile.location ?? "")
-      setBio(profile.bio ?? "")
-      setLinks((profile.profile_links ?? []).map((value, id) => ({ id, value })))
-      nextLinkID.current = profile.profile_links?.length ?? 0
-      setFeedback({ error: false, text: "个人资料已保存。" })
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) onExpired(token)
-      else setFeedback({
-        error: true,
-        text: error instanceof ApiError ? error.message : "无法确认保存结果，请刷新后查看。",
-      })
-    } finally {
-      setSaving(false)
-    }
+  return {
+    options,
+    locationTree,
+    retry: () => {
+      setOptions(undefined)
+      setOptionsRevision((value) => value + 1)
+    },
   }
-
-  return (
-    <form onSubmit={save} onChange={() => setFeedback(undefined)} className="grid max-w-lg justify-items-start gap-5">
-      <label className="grid w-full gap-2 text-sm font-medium">
-        登录账号
-        <Input value={account.username} disabled />
-      </label>
-      <label className="grid w-full gap-2 text-sm font-medium">
-        显示名称
-        <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required disabled={saving} />
-      </label>
-      <fieldset className="grid w-full gap-2">
-        <legend className="mb-2 text-sm font-medium">邮箱</legend>
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,11rem)]">
-          <Input
-            aria-label="邮箱前缀"
-            placeholder="邮箱前缀"
-            value={email.local}
-            onChange={(event) => {
-              const local = event.target.value
-              setEmail((current) => ({ local, domain: local.trim() ? current.domain : "" }))
-            }}
-            maxLength={64}
-            disabled={saving}
-            autoComplete="off"
-          />
-          <select
-            aria-label="邮箱后缀"
-            className={profileSelectClass}
-            value={email.domain}
-            onChange={(event) => setEmail((current) => ({ ...current, domain: event.target.value }))}
-            disabled={saving || !domains.length}
-          >
-            <option value="">{options ? "请选择邮箱后缀" : "加载后缀…"}</option>
-            {email.domain && !domainAvailable && <option value={email.domain} disabled>@{email.domain}</option>}
-            {domains.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </div>
-        {!emailChanged && account.email && (account.email_verified
-          ? <p className="text-xs text-muted-foreground">已验证，可用于登录和找回密码。</p>
-          : <Button type="button" variant="outline" onClick={() => setVerifyExisting(true)}>验证当前邮箱</Button>)}
-        {emailChanged && validEmail && (
-          <>
-            {nextEmail && <EmailCode key={nextEmail} email={nextEmail} purpose="bind" token={token} disabled={saving} />}
-            <Input name="current_password" type="password" placeholder="输入当前密码确认邮箱变更" aria-label="当前密码" required autoComplete="current-password" maxLength={128} />
-          </>
-        )}
-        {verifyExisting && <Button type="button" variant="ghost" onClick={() => setVerifyExisting(false)}>取消验证</Button>}
-        {emailChanged && !validEmail && <p className="text-xs text-muted-foreground">填写邮箱前缀并选择已启用的后缀，或清空邮箱前缀。</p>}
-      </fieldset>
-      <LocationField value={location} onChange={setLocation} tree={locationTree} loading={!options} saving={saving} />
-      {options?.error && (
-        <div className="flex items-center gap-2">
-          <p role="status" className="text-sm text-muted-foreground">部分资料选项加载失败。</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => {
-            setOptions(undefined)
-            setOptionsRevision((value) => value + 1)
-          }}>重试</Button>
-        </div>
-      )}
-      <label className="grid w-full gap-2 text-sm font-medium">
-        个人简介
-        <Textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={500} disabled={saving} rows={3} />
-      </label>
-      <fieldset disabled={saving} className="grid w-full gap-2">
-        <legend className="mb-1 text-sm font-medium">个人链接</legend>
-        <p className="text-xs text-muted-foreground">可添加最多 5 条 HTTP 或 HTTPS 链接。</p>
-        {links.map(({ id, value }, index) => (
-          <div key={id} className="flex gap-2">
-            <Input type="url" aria-label={`个人链接 ${index + 1}`} value={value} maxLength={512} placeholder="https://example.com" onChange={(event) => {
-              const nextValue = event.target.value
-              setLinks((current) => current.map((link) => link.id === id ? { id, value: nextValue } : link))
-            }} />
-            <Button type="button" size="icon" variant="ghost" aria-label={`移除个人链接 ${index + 1}`} onClick={() => {
-              setLinks((current) => current.filter((link) => link.id !== id))
-              setFeedback(undefined)
-            }}><X /></Button>
-          </div>
-        ))}
-        <Button type="button" variant="outline" className="justify-self-start" disabled={links.length >= 5} onClick={() => {
-          const id = nextLinkID.current++
-          setLinks((current) => [...current, { id, value: "" }])
-        }}><Plus /> 添加链接</Button>
-      </fieldset>
-      {feedback && (
-        <p role={feedback.error ? "alert" : "status"} className={cn("text-sm", feedback.error && "text-destructive")}>
-          {feedback.text}
-        </p>
-      )}
-      <Button type="submit" disabled={!canSave}>{saving ? "正在保存…" : "保存资料"}</Button>
-    </form>
-  )
 }
 
-function AccountDetailsForm({ account, token, onProfileChanged, onExpired }: ProfileEditorProps) {
-  const [birthday, setBirthday] = useState(account.birthday ?? "")
-  const [birthdayOpen, setBirthdayOpen] = useState(false)
-  const birthdayID = useId()
-  const [phone, setPhone] = useState(account.phone_number ?? "")
+function ProfileForm({
+  canUpload,
+  sms,
+  onContactChanged,
+  account,
+  token,
+  onProfileChanged,
+  onExpired,
+  onClose,
+  options,
+  locationTree,
+  retry,
+}: ProfileEditorProps & {
+  canUpload: boolean
+  sms?: boolean
+  onContactChanged: (profile: Account) => void
+} & ReturnType<typeof useProfileOptions>) {
+  const [name, setName] = useState(account.display_name)
+  const [contact, setContact] = useState<Contact>()
+  const [location, setLocation] = useState(account.location ?? "")
+  const [bio, setBio] = useState(account.bio ?? "")
+  const [links, setLinks] = useState(() =>
+    (account.profile_links ?? []).map((value, id) => ({
+      id,
+      value,
+      icon: account.profile_link_icons?.[id] ?? "",
+    }))
+  )
+  const [feedback, setFeedback] = useState<string>()
   const [saving, setSaving] = useState(false)
-  const [feedback, setFeedback] = useState<{ error: boolean; text: string }>()
+  const [birthday, setBirthday] = useState(account.birthday ?? "")
   const birthdayChanged = birthday !== (account.birthday ?? "")
-  const nextPhone = phone.trim()
-  const phoneChanged = nextPhone !== (account.phone_number ?? "")
-  const canSave = !saving && (birthdayChanged || phoneChanged)
-  const [today] = useState(() => parseISO(new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)))
-  const selectedBirthday = birthday ? parseISO(birthday) : undefined
-
-  function chooseBirthday(value?: Date) {
-    setBirthday(value ? format(value, "yyyy-MM-dd") : "")
-    setBirthdayOpen(false)
-    setFeedback(undefined)
-  }
+  const nextName = name.trim()
+  const locationChanged = location !== (account.location ?? "")
+  const nextBio = bio.trim()
+  const filledLinks = links.filter((link) => link.value.trim())
+  const nextLinks = filledLinks.map(({ value }) => value.trim())
+  const nextIcons = filledLinks.map((link) => link.icon)
+  const bioChanged = nextBio !== (account.bio ?? "")
+  const linksChanged =
+    JSON.stringify(nextLinks) !== JSON.stringify(account.profile_links ?? []) ||
+    nextIcons.some(
+      (icon, index) => icon !== (account.profile_link_icons?.[index] ?? "")
+    )
+  const nameChanged = nextName !== account.display_name
+  const dirty =
+    birthdayChanged ||
+    nameChanged ||
+    locationChanged ||
+    bioChanged ||
+    linksChanged
+  const canSave =
+    dirty &&
+    !!nextName &&
+    !saving &&
+    !!account.email &&
+    (!locationChanged || !location || locationTree.leaves.has(location))
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -402,74 +565,147 @@ function AccountDetailsForm({ account, token, onProfileChanged, onExpired }: Pro
     try {
       const profile = await api.updateProfile(token, {
         ...(birthdayChanged && { birthday }),
-        ...(phoneChanged && { phone_number: nextPhone }),
+        ...(nameChanged && { display_name: nextName }),
+        ...(locationChanged && { location }),
+        ...(bioChanged && { bio: nextBio }),
+        ...(linksChanged && {
+          profile_links: nextLinks,
+          profile_link_icons: nextIcons,
+        }),
       })
       onProfileChanged(profile)
-      setBirthday(profile.birthday ?? "")
-      setPhone(profile.phone_number ?? "")
-      setFeedback({ error: false, text: "账户资料已保存。" })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onExpired(token)
-      else setFeedback({
-        error: true,
-        text: error instanceof ApiError ? error.message : "无法确认保存结果，请刷新后查看。",
-      })
+      else
+        setFeedback(
+          error instanceof ApiError
+            ? error.message
+            : "无法确认保存结果，请刷新后查看。"
+        )
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <form onSubmit={save} onChange={() => setFeedback(undefined)} className="grid max-w-lg justify-items-start gap-5">
-      <div className="grid w-full gap-2 text-sm font-medium">
-        <label htmlFor={birthdayID}>生日</label>
-        <Popover open={birthdayOpen} onOpenChange={setBirthdayOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              id={birthdayID}
-              type="button"
-              variant="outline"
-              disabled={saving}
-              className={cn("w-full max-w-60 justify-between font-normal", !birthday && "text-muted-foreground")}
-            >
-              {birthday || "请选择日期"}
-              <CalendarIcon aria-hidden="true" className="text-muted-foreground" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="start" aria-label="选择生日" className="w-auto gap-0 p-0">
-            <Calendar
-              mode="single"
+    <RecordDialog
+      title="编辑资料"
+      busy={saving}
+      onClose={onClose}
+      className="@container/profile sm:max-w-2xl"
+    >
+      <RecordForm
+        busy={saving}
+        error={feedback}
+        dirty={dirty}
+        submitLabel="保存资料"
+        submitDisabled={!canSave}
+        onCancel={onClose}
+        onSubmit={save}
+      >
+        <div
+          className="grid min-w-0 gap-4"
+          onChange={() => setFeedback(undefined)}
+        >
+          <label className="grid w-full gap-2 text-sm font-medium">
+            登录账号
+            <Input value={account.username} disabled />
+          </label>
+          <label className="grid w-full gap-2 text-sm font-medium">
+            <span>
+              显示名称{" "}
+              <span className="text-destructive" aria-hidden="true">
+                *
+              </span>
+            </span>
+            <Input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={100}
               required
-              captionLayout="dropdown"
-              locale={zhCN}
-              selected={selectedBirthday}
-              defaultMonth={selectedBirthday ?? today}
-              today={today}
-              startMonth={parseISO("0001-01-01")}
-              endMonth={today}
-              disabled={{ after: today }}
-              onSelect={chooseBirthday}
-              autoFocus
+              disabled={saving}
             />
-            {birthday && (
-              <div className="flex justify-end border-t p-1.5">
-                <Button type="button" variant="ghost" size="sm" onClick={() => chooseBirthday()}>清除生日</Button>
-              </div>
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
-      <label className="grid w-full gap-2 text-sm font-medium">
-        手机号
-        <Input type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} maxLength={32} disabled={saving} />
-        <span className="text-xs font-normal text-muted-foreground">可填写国际区号。手机号用于记录联系方式。</span>
-      </label>
-      {feedback && (
-        <p role={feedback.error ? "alert" : "status"} className={cn("text-sm", feedback.error && "text-destructive")}>
-          {feedback.text}
-        </p>
+          </label>
+          <ContactField
+            label="电子邮箱"
+            value={account.email}
+            required
+            onEdit={() => setContact("email")}
+          />
+          <ContactField
+            label="手机号"
+            value={account.phone_number}
+            onEdit={() => setContact("phone")}
+          />
+          <BirthdayPicker
+            value={birthday}
+            disabled={saving}
+            onChange={(value) => {
+              setBirthday(value)
+              setFeedback(undefined)
+            }}
+          />
+          <LocationField
+            value={location}
+            onChange={setLocation}
+            tree={locationTree}
+            loading={!options}
+            saving={saving}
+          />
+          {options?.error && (
+            <div className="flex items-center gap-2">
+              <p role="status" className="text-sm text-muted-foreground">
+                部分资料选项加载失败。
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onClick={retry}
+              >
+                重试
+              </Button>
+            </div>
+          )}
+          <label className="grid w-full gap-2 text-sm font-medium">
+            个人简介
+            <Textarea
+              value={bio}
+              onChange={(event) => setBio(event.target.value)}
+              maxLength={500}
+              disabled={saving}
+              rows={3}
+            />
+          </label>
+          <ProfileLinks
+            links={links}
+            setLinks={(next) => {
+              setFeedback(undefined)
+              setLinks(next)
+            }}
+            token={token}
+            onExpired={onExpired}
+            canUpload={canUpload}
+          />
+        </div>
+      </RecordForm>
+      {contact && (
+        <ContactDialog
+          kind={contact}
+          account={account}
+          token={token}
+          sms={sms}
+          domains={options?.domains}
+          onExpired={onExpired}
+          onClose={() => setContact(undefined)}
+          onSaved={(updated) => {
+            onContactChanged(updated)
+            setFeedback(undefined)
+            setContact(undefined)
+          }}
+        />
       )}
-      <Button type="submit" disabled={!canSave}>{saving ? "正在保存…" : "保存账户资料"}</Button>
-    </form>
+    </RecordDialog>
   )
 }

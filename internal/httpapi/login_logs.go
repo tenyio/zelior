@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -97,13 +100,34 @@ func normalizeLoginIP(value string) *string {
 	return &text
 }
 
-func recordLoginAudit(c *gin.Context, service *auth.Service, event system.LoginLog, start time.Time) {
+const deviceCookie = "Zelior-Device"
+
+func rememberBrowser(c *gin.Context, sid, origin string) {
+	value, err := c.Cookie(deviceCookie)
+	if err != nil || len(value) != 26 {
+		value = rand.Text()
+	}
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(deviceCookie, value, 100*24*60*60, "/", "", strings.HasPrefix(origin, "https://") || c.Request.TLS != nil, true)
+	c.Set("device_hash", fmt.Sprintf("%x", sha256.Sum256([]byte(value))))
+	c.Set("device_session", sid)
+}
+func recordLoginAudit(c *gin.Context, users system.Users, event system.LoginLog, start time.Time) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), time.Second)
 	defer cancel()
 	event.RequestID = c.Writer.Header().Get("X-Request-ID")
 	event.DurationMS = time.Since(start).Milliseconds()
-	if err := (system.LoginLogs{DB: service.DB}).Record(ctx, event); err != nil {
+	logs := system.LoginLogs{DB: users.DB}
+	id, err := logs.Record(ctx, event)
+	if err != nil {
 		c.Set(loginAuditFailedKey, true)
+		return
+	}
+	// Delivery must never roll back the login audit or invalidate a successful session.
+	if event.Result == "SUCCESS" && event.UserID != nil {
+		if err := users.NotifyLogin(ctx, *event.UserID, id, c.Request.UserAgent(), c.GetString("device_hash"), c.GetString("device_session")); err != nil {
+			c.Set("login_message_failed", true)
+		}
 	}
 }
 

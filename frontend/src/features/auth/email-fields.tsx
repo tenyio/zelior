@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Input } from "@/components/ui/input"
 import type { DictionaryOption } from "@/lib/api"
 import { AuthField } from "./auth-field"
@@ -13,6 +13,7 @@ export function EmailFields({
   domains: DictionaryOption[]
   busy: boolean
 }) {
+  const address = useRef<HTMLInputElement>(null)
   const [local, setLocal] = useState("")
   const [domain, setDomain] = useState(domains[0]?.value ?? "")
   const register = purpose === "register"
@@ -33,6 +34,7 @@ export function EmailFields({
         </label>
         <div className="flex gap-2">
           <Input
+            ref={address}
             id="email-local"
             type={register ? "text" : "email"}
             value={local}
@@ -61,6 +63,8 @@ export function EmailFields({
       </div>
       <input type="hidden" name="email" value={email} />
       <EmailCode
+        key={email}
+        validate={() => address.current?.reportValidity() ?? false}
         purpose={purpose}
         email={email}
         disabled={

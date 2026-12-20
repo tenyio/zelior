@@ -17,12 +17,13 @@ import (
 
 // Services holds the application services used by the HTTP routes.
 type Services struct {
-	Auth          *auth.Service
-	LoginLimiter  auth.LoginLimiter
-	APILimiter    auth.APILimiter
-	Users         system.Users
-	Roles         system.Roles
-	Menus         system.Menus
+	Auth         *auth.Service
+	LoginLimiter auth.LoginLimiter
+	APILimiter   auth.APILimiter
+	Storage      system.ObjectStore
+	Users        system.Users
+	Roles        system.Roles
+
 	Parameters    system.Parameters
 	Dictionaries  system.Dictionaries
 	OperationLogs system.OperationLogs
@@ -50,13 +51,21 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 	router.Use(limitAPI(services.APILimiter))
 
 	origin := options.PublicOrigin
+	services.Users.Storage = services.Storage
+	registerSiteSettings(router, services, origin)
 	RegisterAuth(router, services.Auth, services.LoginLimiter, services.Parameters, services.Users, origin)
+	registerWorkspace(router, services.Auth, services.Users, origin)
+	registerMessages(router, services.Auth, services.Users, origin)
+	registerPersonal(router, services.Auth, services.Users, origin)
+	registerContent(router, services, origin)
 	registerEmail(router, services, origin)
+	registerSMSAuth(router, services, origin)
 	RegisterUsers(router, services.Auth, services.Users, origin)
 	RegisterRoles(router, services.Auth, services.Roles, origin)
 	RegisterParameters(router, services.Auth, services.Parameters, origin)
 	RegisterDictionaries(router, services.Auth, services.Dictionaries, origin)
-	RegisterMenus(router, services.Auth, services.Menus, origin)
+
+	registerBatches(router, services, origin)
 	RegisterOperationLogs(router, services.Auth, services.OperationLogs)
 	RegisterLoginLogs(router, services.Auth, services.LoginLogs)
 	RegisterJobs(router, services.Auth, services.Jobs, origin, log)
@@ -64,17 +73,15 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 	registerOpenApplications(router, services.Auth, services.OpenRegistry, origin)
 	if services.OpenProvider != nil {
 		registerOpenProtocol(router, openProtocol{
-			provider: services.OpenProvider, accounts: services.Auth, loginLimiter: services.LoginLimiter,
+			provider: services.OpenProvider, accounts: services.Auth, loginLimiter: services.LoginLimiter, users: services.Users, origin: origin,
 			apiLimiter: services.APILimiter,
 		})
 	}
 	if options.SwaggerEnabled {
 		registerSwagger(router)
 	}
-	if options.Frontend != nil {
-		if err := registerFrontend(router, options.Frontend); err != nil {
-			return nil, err
-		}
+	if err := registerFrontend(router, options.Frontend, system.Content{DB: services.Users.DB, Storage: services.Storage}); err != nil {
+		return nil, err
 	}
 	return router, nil
 }

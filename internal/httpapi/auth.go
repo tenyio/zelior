@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,11 +21,13 @@ import (
 )
 
 type setupState struct {
-	Initialized bool `json:"initialized"`
+	Initialized bool              `json:"initialized"`
+	Theme       *system.AuthTheme `json:"theme,omitempty"`
 }
 
-type accountMenus struct {
-	auth.MenuAccess
+type accountAccess struct {
+	auth.Access
+	Revision   string            `json:"revision"`
 	UISettings system.UISettings `json:"ui_settings"`
 }
 
@@ -49,18 +53,21 @@ type activationRequest struct {
 }
 
 type changePasswordRequest struct {
-	Current string `json:"current_password" binding:"required,max=128"`
-	Next    string `json:"new_password" binding:"required,min=10,max=128"`
+	EmailCode string `json:"email_code" binding:"required,len=6,numeric"`
+	Current   string `json:"current_password" binding:"required,max=128"`
+	Next      string `json:"new_password" binding:"required,min=10,max=128"`
 }
 
 type profileRequest struct {
 	DisplayName     *string         `json:"display_name" binding:"omitempty,max=100"`
 	Bio             *string         `json:"bio" binding:"omitempty,max=500"`
-	Links           *[]string       `json:"profile_links" binding:"omitempty,max=5"`
+	LinkIcons       *[]string       `json:"profile_link_icons" binding:"omitempty,max=10"`
+	Links           *[]string       `json:"profile_links" binding:"omitempty,max=10"`
 	EmailCode       string          `json:"email_code" binding:"omitempty,len=6,numeric"`
 	CurrentPassword string          `json:"current_password" binding:"omitempty,max=128"`
 	Email           *string         `json:"email" binding:"omitempty,max=254"`
 	Birthday        *string         `json:"birthday" binding:"omitempty,max=10" format:"date"`
+	PhoneCode       string          `json:"phone_code" binding:"omitempty,numeric,min=4,max=8"`
 	PhoneNumber     *string         `json:"phone_number" binding:"omitempty,max=32"`
 	Location        *string         `json:"location" binding:"omitempty,max=100"`
 	Username        json.RawMessage `json:"username" swaggerignore:"true"`
@@ -109,8 +116,11 @@ func (p profileRequest) validateContactDetails() string {
 }
 
 func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginLimiter, parameters system.Parameters, users system.Users, origin string) {
+	if service != nil && service.AccessEvents == nil {
+		service.AccessEvents = auth.NewAccessEvents()
+	}
 	api := router.Group("/api/v1")
-	// @Summary 检查系统初始化状态
+	// @Summary 检查系统初始化状态并读取认证页主题
 	// @Tags 认证与会话
 	// @Produce json
 	// @Success 200 {object} swaggerData{data=setupState} "操作成功"
@@ -122,7 +132,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			unavailable(c)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"data": setupState{Initialized: initialized}})
+		c.JSON(http.StatusOK, gin.H{"data": setupState{Initialized: initialized, Theme: parameters.AuthTheme(c.Request.Context())}})
 	})
 	// @Summary 初始化超级管理员
 	// @Tags 认证与会话
@@ -190,7 +200,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		ip := c.ClientIP()
 		reason := "SERVICE_UNAVAILABLE"
 		event := system.LoginLog{Username: username, IPAddress: normalizeLoginIP(ip), Result: "FAILURE", Reason: &reason}
-		defer func() { recordLoginAudit(c, service, event, start) }()
+		defer func() { recordLoginAudit(c, users, event, start) }()
 		limitStart := time.Now()
 		identity := username
 		if strings.Contains(identity, "@") {
@@ -209,7 +219,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			writeError(c, http.StatusTooManyRequests, "RATE_LIMITED", "登录次数过多，请稍后重试")
 			return
 		}
-		result, err := service.Login(ctx, username, input.Password)
+		result, err := service.Login(auth.WithDevice(ctx, c.Request.UserAgent(), event.IPAddress), username, input.Password)
 		if result.UserID != 0 {
 			event.UserID = &result.UserID
 		}
@@ -230,6 +240,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			unavailable(c)
 			return
 		}
+		rememberBrowser(c, result.SessionID, origin)
 		event.Result, event.Reason = "SUCCESS", nil
 		c.JSON(http.StatusOK, gin.H{"data": result})
 	})
@@ -331,6 +342,10 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 				return
 			}
 		}
+		if input.LinkIcons != nil && (input.Links == nil || len(*input.Links) != len(*input.LinkIcons)) {
+			writeError(c, 400, "VALIDATION_FAILED", "请为每条个人链接提供对应的图标")
+			return
+		}
 		if input.Links != nil {
 			for i, link := range *input.Links {
 				link = strings.TrimSpace(link)
@@ -343,8 +358,8 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			}
 		}
 		changes := system.ProfileChanges{
-			DisplayName: input.DisplayName, Bio: input.Bio, Links: input.Links,
-			Email: input.Email, EmailCode: input.EmailCode, CurrentPassword: input.CurrentPassword, Birthday: input.Birthday, PhoneNumber: input.PhoneNumber, Location: input.Location,
+			DisplayName: input.DisplayName, Bio: input.Bio, Links: input.Links, LinkIcons: input.LinkIcons,
+			Email: input.Email, EmailCode: input.EmailCode, CurrentPassword: input.CurrentPassword, Birthday: input.Birthday, PhoneCode: input.PhoneCode, PhoneNumber: input.PhoneNumber, Location: input.Location,
 		}
 		profile, err := users.UpdateOwnProfile(c.Request.Context(), user, c.Writer.Header().Get("X-Request-ID"), changes)
 		switch {
@@ -354,6 +369,10 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			writeError(c, 400, "PASSWORD_INVALID", "请输入正确的当前密码")
 		case emailError(c, err):
 			return
+		case errors.Is(err, system.ErrProfileIcon):
+			writeError(c, 400, "PROFILE_ICON_INVALID", "图标无效，请重新选择或上传图片")
+		case errors.Is(err, system.ErrProfileRequired):
+			writeError(c, 400, "PROFILE_REQUIRED", "显示名称和电子邮箱不能为空")
 		case errors.Is(err, system.ErrProfileLocation):
 			writeError(c, http.StatusBadRequest, "PROFILE_LOCATION_INVALID", "请选择已启用的区县或县级市")
 		case err != nil:
@@ -362,24 +381,18 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			c.JSON(http.StatusOK, gin.H{"data": profile})
 		}
 	}))
-	// @Summary 获取当前账号菜单与权限
+	// @Summary 获取当前账号权限
+	// @Param watch query string false "上一份权限的 revision，最多等待 8 秒，不延长空闲会话"
+	// @Success 204 "权限没有变化"
 	// @Tags 认证与会话
 	// @Security BearerAuth
 	// @Produce json
-	// @Success 200 {object} swaggerData{data=accountMenus} "操作成功"
+	// @Success 200 {object} swaggerData{data=accountAccess} "操作成功"
 	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
 	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
-	// @Router /api/v1/me/menus [get]
-	api.GET("/me/menus", protect(service, func(c *gin.Context, user auth.Account, _ string) {
-		access, err := service.Menus(c.Request.Context(), user)
-		switch {
-		case errors.Is(err, auth.ErrSession):
-			unauthorized(c)
-		case err != nil:
-			unavailable(c)
-		default:
-			c.JSON(http.StatusOK, gin.H{"data": accountMenus{access, parameters.UISettings(c.Request.Context())}})
-		}
+	// @Router /api/v1/me/permissions [get]
+	api.GET("/me/permissions", protect(service, func(c *gin.Context, user auth.Account, _ string) {
+		readAccess(c, service, parameters, user)
 	}))
 	// @Summary 退出当前会话
 	// @Tags 认证与会话
@@ -408,12 +421,19 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
 	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
 	// @Router /api/v1/me/password [post]
-	api.POST("/me/password", protect(service, func(c *gin.Context, user auth.Account, _ string) {
+	api.POST("/me/password", protectWrite(service, system.PasswordUpdate, "USER", func(c *gin.Context, user auth.Account, _ string) {
 		var input changePasswordRequest
 		if !bindJSON(c, origin, &input) {
 			return
 		}
-		err := service.ChangePassword(c.Request.Context(), user, input.Current, input.Next)
+		if !user.EmailVerified || user.Email == "" {
+			writeError(c, 400, "EMAIL_REQUIRED", "请先在个人资料中绑定并验证邮箱。")
+			return
+		}
+		err := users.ChangePassword(c.Request.Context(), user, c.Writer.Header().Get("X-Request-ID"), input.Current, input.Next, input.EmailCode)
+		if err != nil && emailError(c, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, auth.ErrCredentials):
 			writeError(c, http.StatusBadRequest, "INVALID_CURRENT_PASSWORD", "当前密码错误")
@@ -422,9 +442,61 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 		case err != nil:
 			unavailable(c)
 		default:
+			if err := users.NotifyPassword(c.Request.Context(), user.ID); err != nil {
+				c.Set("login_message_failed", true)
+			}
 			c.Status(http.StatusNoContent)
 		}
 	}))
+}
+
+func readAccess(c *gin.Context, service *auth.Service, parameters system.Parameters, user auth.Account) {
+	ctx := c.Request.Context()
+	watch := c.Query("watch")
+	timer := time.NewTimer(8 * time.Second)
+	defer timer.Stop()
+	for {
+		// Subscribe before opening the snapshot so a concurrent commit cannot be lost.
+		changed := service.AccessEvents.Next()
+		access, err := service.Access(ctx, user)
+		if errors.Is(err, auth.ErrSession) {
+			unauthorized(c)
+			return
+		}
+		if err != nil {
+			unavailable(c)
+			return
+		}
+		data, err := json.Marshal(access)
+		if err != nil {
+			unavailable(c)
+			return
+		}
+		hash := sha256.Sum256(data)
+		revision := hex.EncodeToString(hash[:])
+		if watch != revision {
+			c.JSON(http.StatusOK, gin.H{"data": accountAccess{Access: access, Revision: revision, UISettings: parameters.UISettings(ctx)}})
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			c.Status(http.StatusNoContent)
+			return
+		case <-changed:
+			// No open database transaction or connection while waiting. Check
+			// logout and expiration again before returning any changed data.
+			if _, _, err := service.ObserveSession(ctx, strings.Fields(c.GetHeader("Authorization"))[1]); err != nil {
+				if errors.Is(err, auth.ErrSession) {
+					unauthorized(c)
+				} else {
+					unavailable(c)
+				}
+				return
+			}
+		}
+	}
 }
 
 func protect(service *auth.Service, handler func(*gin.Context, auth.Account, string)) gin.HandlerFunc {
@@ -436,7 +508,11 @@ func protect(service *auth.Service, handler func(*gin.Context, auth.Account, str
 			unauthorized(c)
 			return
 		}
-		user, sid, err := service.Authenticate(ctx, parts[1])
+		authenticate := service.Authenticate
+		if c.FullPath() == "/api/v1/me/permissions" && c.Query("watch") != "" {
+			authenticate = service.ObserveSession
+		}
+		user, sid, err := authenticate(auth.WithDevice(ctx, c.Request.UserAgent(), normalizeLoginIP(c.ClientIP())), parts[1])
 		if errors.Is(err, auth.ErrSession) {
 			unauthorized(c)
 			return

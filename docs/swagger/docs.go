@@ -15,6 +15,816 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/v1/attachment-groups": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "新建附件分组",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FolderInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/attachment-groups/{id}": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "重命名附件分组",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "资源 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FolderInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "删除附件分组",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "资源 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FolderInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/attachments": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "筛选附件",
+                "parameters": [
+                    {
+                        "maxLength": 18,
+                        "type": "string",
+                        "name": "group",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1000000,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 18,
+                        "type": "string",
+                        "name": "policy",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 128,
+                        "type": "string",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "newest",
+                            "oldest",
+                            "largest",
+                            "smallest",
+                            "name"
+                        ],
+                        "type": "string",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "image",
+                            "video",
+                            "audio",
+                            "other"
+                        ],
+                        "type": "string",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 64,
+                        "type": "string",
+                        "name": "uploader",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.Library"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "post": {
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "上传公开附件",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "公开附件",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "存储策略",
+                        "name": "policy_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "分组",
+                        "name": "group_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.Attachment"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/attachments/delete": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "删除附件",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FileChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/attachments/detach": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "取消 S3 关联，保留文件和公开链接",
+                "parameters": [
+                    {
+                        "description": "取消关联仅传 items，保留原分组",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FileChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或关联状态冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/attachments/move": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "移动或重命名附件",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FileChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/attachments/public-links": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "获取可分享的附件地址，私有桶返回站内相对路径",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "附件 ID，最多 100 项",
+                        "name": "id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "按附件 ID 返回地址",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "附件不存在",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/auth/activate": {
             "post": {
                 "consumes": [
@@ -92,7 +902,7 @@ const docTemplate = `{
         },
         "/api/v1/auth/email-options": {
             "get": {
-                "summary": "获取邮箱注册状态和可选后缀",
+                "summary": "获取邮箱及短信登录注册状态和可选后缀",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -280,6 +1090,222 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/auth/sms-code": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "获取登录、注册或找回密码的短信验证码",
+                "parameters": [
+                    {
+                        "description": "手机号和用途",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.smsCodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "再次发送间隔",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.swaggerData"
+                        }
+                    },
+                    "400": {
+                        "description": "号码无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "渠道未开启或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "发送过于频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/auth/sms-login": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "已验证手机号使用短信验证码登录",
+                "parameters": [
+                    {
+                        "description": "手机号和验证码",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.SMSCredentials"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/auth.LoginResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "号码或验证码无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "登录未开启或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "登录过于频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/auth/sms-recover": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "通过已验证的手机号和短信验证码重置密码",
+                "parameters": [
+                    {
+                        "description": "手机号、验证码和新密码",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.smsRecoveryRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "密码已重置，原会话失效"
+                    },
+                    "400": {
+                        "description": "参数或验证码无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "短信找回未开启或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/auth/sms-register": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "通过手机号和验证码注册普通账号",
+                "parameters": [
+                    {
+                        "description": "注册资料",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.smsRegistrationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "注册成功"
+                    },
+                    "400": {
+                        "description": "注册资料或验证码无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "注册未开启或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "账号或手机号已使用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/dict-types": {
             "get": {
                 "description": "所需权限：system:dict:list",
@@ -459,6 +1485,144 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/dict-types/batch-delete": {
+            "post": {
+                "description": "system:dict:delete。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "字典管理"
+                ],
+                "summary": "批量删除字典",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchDeleteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/dict-types/batch-status": {
+            "post": {
+                "description": "system:dict:update。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "字典管理"
+                ],
+                "summary": "批量启用或停用字典",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -956,7 +2120,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpapi.dictionaryBatchDeleteRequest"
+                            "$ref": "#/definitions/httpapi.batchDeleteRequest"
                         }
                     }
                 ],
@@ -996,6 +2160,82 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/dict-types/{id}/items/batch-status": {
+            "post": {
+                "description": "system:dict:update。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "字典明细管理"
+                ],
+                "summary": "批量启用或停用字典明细",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "字典 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -1391,6 +2631,75 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/jobs/batch-status": {
+            "post": {
+                "description": "system:job:update。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "定时任务管理"
+                ],
+                "summary": "批量启用或停用定时任务",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -2024,9 +3333,306 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v1/me/attachment-options": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "查看个人上传和手机验证选项",
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.PersonalOptions"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/attachments": {
+            "post": {
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "上传个人公开附件或头像",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "公开附件",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "avatar",
+                            "personal",
+                            "link-icon"
+                        ],
+                        "type": "string",
+                        "description": "上传用途",
+                        "name": "purpose",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.Attachment"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "配置冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/devices": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "获取本人有效的登录设备",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/system.LoginDevice"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/devices/{id}": {
+            "delete": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "撤销本人其他设备的登录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "设备编号",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "空对象",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "已撤销"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/me/email-code": {
             "post": {
-                "summary": "申请绑定邮箱验证码",
+                "summary": "申请绑定邮箱或修改密码验证码",
                 "parameters": [
                     {
                         "description": "邮箱",
@@ -2053,7 +3659,7 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v1/me/menus": {
+        "/api/v1/me/messages": {
             "get": {
                 "produces": [
                     "application/json"
@@ -2061,10 +3667,41 @@ const docTemplate = `{
                 "tags": [
                     "认证与会话"
                 ],
-                "summary": "获取当前账号菜单与权限",
+                "summary": "获取本人的站内消息",
+                "parameters": [
+                    {
+                        "enum": [
+                            "all",
+                            "unread",
+                            "read"
+                        ],
+                        "type": "string",
+                        "description": "消息状态",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "同时返回本人的指定消息",
+                        "name": "selected",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
-                        "description": "操作成功",
+                        "description": "消息列表",
                         "schema": {
                             "allOf": [
                                 {
@@ -2074,7 +3711,290 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/httpapi.accountMenus"
+                                            "$ref": "#/definitions/system.Inbox"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "查询参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话过期",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "删除本人选中的通知",
+                "parameters": [
+                    {
+                        "description": "传 id 或 ids，最多 100 条",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.messageChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作完成"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话过期",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "消息不存在",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体超出限制",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "请求必须使用 JSON",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/messages/read": {
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "标为已读：本人选中的通知",
+                "parameters": [
+                    {
+                        "description": "传 id 或 ids，最多 100 条，全部已读传 through_id",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.messageChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作完成"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话过期",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "消息不存在",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体超出限制",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "请求必须使用 JSON",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/messages/unread": {
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "标为未读：本人选中的通知",
+                "parameters": [
+                    {
+                        "description": "传 id 或 ids，最多 100 条",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.messageChange"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作完成"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话过期",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "消息不存在",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体超出限制",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "请求必须使用 JSON",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/notifications": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "获取个人通知配置",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.Preferences"
                                         }
                                     }
                                 }
@@ -2082,13 +4002,88 @@ const docTemplate = `{
                         }
                     },
                     "401": {
-                        "description": "认证失败或会话过期",
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     },
                     "503": {
-                        "description": "服务暂不可用",
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "保存个人通知配置",
+                "parameters": [
+                    {
+                        "description": "当前版本和通知渠道",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.PreferenceInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "保存成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -2169,16 +4164,23 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v1/menus": {
+        "/api/v1/me/permissions": {
             "get": {
-                "description": "所需权限：system:menu:list",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "菜单管理"
+                    "认证与会话"
                 ],
-                "summary": "查询菜单列表",
+                "summary": "获取当前账号权限",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "上一份权限的 revision，最多等待 8 秒，不延长空闲会话",
+                        "name": "watch",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "操作成功",
@@ -2191,24 +4193,18 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "array",
-                                            "items": {
-                                                "$ref": "#/definitions/system.Menu"
-                                            }
+                                            "$ref": "#/definitions/httpapi.accountAccess"
                                         }
                                     }
                                 }
                             ]
                         }
                     },
+                    "204": {
+                        "description": "权限没有变化"
+                    },
                     "401": {
                         "description": "认证失败或会话过期",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足或请求来源不受信任",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -2225,9 +4221,10 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ]
-            },
+            }
+        },
+        "/api/v1/me/phone-code": {
             "post": {
-                "description": "所需权限：system:menu:create\n仅超级管理员可修改菜单。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2235,243 +4232,18 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "菜单管理"
+                    "系统设置"
                 ],
-                "summary": "新增菜单",
+                "summary": "发送手机号绑定验证码",
                 "parameters": [
                     {
-                        "description": "请求数据",
+                        "description": "请求参数",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpapi.menuCreateRequest"
+                            "$ref": "#/definitions/httpapi.phoneRequest"
                         }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "操作成功",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/httpapi.swaggerData"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/system.Menu"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "参数无效",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "认证失败或会话过期",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足或请求来源不受信任",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "资源冲突或版本冲突",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "413": {
-                        "description": "请求体超出限制",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "415": {
-                        "description": "请求必须使用 JSON",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "服务暂不可用",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
-            }
-        },
-        "/api/v1/menus/tree": {
-            "get": {
-                "description": "节点使用 parent_id 表示上下级关系。\n所需权限：system:menu:list",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "菜单管理"
-                ],
-                "summary": "查询菜单层级节点",
-                "responses": {
-                    "200": {
-                        "description": "操作成功",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/httpapi.swaggerData"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "type": "array",
-                                            "items": {
-                                                "$ref": "#/definitions/system.Menu"
-                                            }
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "401": {
-                        "description": "认证失败或会话过期",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足或请求来源不受信任",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "服务暂不可用",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
-            }
-        },
-        "/api/v1/menus/{id}": {
-            "get": {
-                "description": "所需权限：system:menu:read",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "菜单管理"
-                ],
-                "summary": "获取菜单详情",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "资源 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "操作成功",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/httpapi.swaggerData"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/system.Menu"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "参数无效",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "认证失败或会话过期",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "权限不足或请求来源不受信任",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "资源不存在",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "503": {
-                        "description": "服务暂不可用",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ]
-            },
-            "delete": {
-                "description": "所需权限：system:menu:delete\n仅超级管理员可删除菜单。删除会清理后代与角色关联，含内置节点的分支受保护。",
-                "tags": [
-                    "菜单管理"
-                ],
-                "summary": "删除菜单",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "资源 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "minimum": 1,
-                        "type": "integer",
-                        "description": "当前记录版本",
-                        "name": "version",
-                        "in": "query",
-                        "required": true
                     }
                 ],
                 "responses": {
@@ -2485,25 +4257,91 @@ const docTemplate = `{
                         }
                     },
                     "401": {
-                        "description": "认证失败或会话过期",
+                        "description": "会话失效",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     },
                     "403": {
-                        "description": "权限不足或请求来源不受信任",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "资源不存在",
+                        "description": "权限不足",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     },
                     "409": {
-                        "description": "资源冲突或版本冲突",
+                        "description": "配置冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/workspace": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "获取本人的工作台布局",
+                "responses": {
+                    "200": {
+                        "description": "按当前页面权限过滤",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.WorkspaceLayouts"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "会话过期",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "无控制台权限",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -2522,7 +4360,6 @@ const docTemplate = `{
                 ]
             },
             "patch": {
-                "description": "所需权限：system:menu:update\n仅超级管理员可修改菜单。类型和权限标识不可编辑，自定义页面可更改打开方式。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2530,30 +4367,23 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "菜单管理"
+                    "认证与会话"
                 ],
-                "summary": "更新菜单",
+                "summary": "保存本人工作台变更的桌面端或手机端布局",
                 "parameters": [
                     {
-                        "type": "string",
-                        "description": "资源 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "请求数据",
+                        "description": "首次保存使用版本 0，省略的设备保持不变",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpapi.menuUpdateRequest"
+                            "$ref": "#/definitions/system.WorkspacePatch"
                         }
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "操作成功",
+                        "description": "保存后的布局",
                         "schema": {
                             "allOf": [
                                 {
@@ -2563,7 +4393,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/system.Menu"
+                                            "$ref": "#/definitions/system.WorkspaceLayouts"
                                         }
                                     }
                                 }
@@ -2571,31 +4401,25 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "参数无效",
+                        "description": "布局参数无效",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     },
                     "401": {
-                        "description": "认证失败或会话过期",
+                        "description": "会话过期",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     },
                     "403": {
-                        "description": "权限不足或请求来源不受信任",
-                        "schema": {
-                            "$ref": "#/definitions/httpapi.apiErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "资源不存在",
+                        "description": "无控制台或部件权限，或来源不受信任",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     },
                     "409": {
-                        "description": "资源冲突或版本冲突",
+                        "description": "布局版本冲突",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -2694,6 +4518,144 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/open-applications/batch-delete": {
+            "post": {
+                "description": "仅超级管理员。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "开放平台应用管理"
+                ],
+                "summary": "批量删除开放平台应用",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchDeleteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/open-applications/batch-status": {
+            "post": {
+                "description": "仅超级管理员。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "开放平台应用管理"
+                ],
+                "summary": "批量启用或停用开放平台应用",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
                 },
@@ -3379,6 +5341,75 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v1/parameters/batch-delete": {
+            "post": {
+                "description": "system:parameter:delete。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "参数管理"
+                ],
+                "summary": "批量删除参数",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchDeleteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/parameters/{id}": {
             "get": {
                 "description": "所需权限：system:parameter:read",
@@ -3629,6 +5660,62 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v1/public/files/{key}": {
+            "get": {
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "公开访问附件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "文件标识",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "附件内容",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/public/navigation": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "站点菜单"
+                ],
+                "summary": "读取主菜单和公开首页主题",
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.publicNavigation"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/roles": {
             "get": {
                 "description": "所需权限：system:role:list",
@@ -3808,6 +5895,144 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/roles/batch-delete": {
+            "post": {
+                "description": "system:role:delete。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "角色管理"
+                ],
+                "summary": "批量删除角色",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchDeleteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/roles/batch-status": {
+            "post": {
+                "description": "system:role:update。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "角色管理"
+                ],
+                "summary": "批量启用或停用角色",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -4070,7 +6295,7 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v1/roles/{id}/menus": {
+        "/api/v1/roles/{id}/permissions": {
             "get": {
                 "description": "所需权限：system:role:grant",
                 "produces": [
@@ -4079,7 +6304,7 @@ const docTemplate = `{
                 "tags": [
                     "角色管理"
                 ],
-                "summary": "查询角色菜单授权",
+                "summary": "查询角色权限",
                 "parameters": [
                     {
                         "type": "string",
@@ -4101,7 +6326,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/system.RoleMenuSelection"
+                                            "$ref": "#/definitions/system.RolePermissionSelection"
                                         }
                                     }
                                 }
@@ -4156,7 +6381,7 @@ const docTemplate = `{
                 "tags": [
                     "角色管理"
                 ],
-                "summary": "替换角色菜单授权",
+                "summary": "替换角色权限",
                 "parameters": [
                     {
                         "type": "string",
@@ -4171,7 +6396,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/httpapi.roleMenuAssignmentRequest"
+                            "$ref": "#/definitions/httpapi.rolePermissionAssignmentRequest"
                         }
                     }
                 ],
@@ -4238,6 +6463,595 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/s3-associations": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "扫描 S3 年月目录，查询已登记和未登记的对象",
+                "parameters": [
+                    {
+                        "maxLength": 18,
+                        "type": "string",
+                        "name": "group",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "month",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1000000,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 18,
+                        "type": "string",
+                        "name": "policy",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 128,
+                        "type": "string",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "newest",
+                            "oldest",
+                            "largest",
+                            "smallest",
+                            "name"
+                        ],
+                        "type": "string",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "linked",
+                            "detached",
+                            "new"
+                        ],
+                        "type": "string",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "image",
+                            "video",
+                            "audio",
+                            "other"
+                        ],
+                        "type": "string",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 64,
+                        "type": "string",
+                        "name": "uploader",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.Library"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/s3-associations/associate": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "登记桶内对象或恢复 S3 附件",
+                "parameters": [
+                    {
+                        "description": "已登记传 items，未登记传 month 和 objects，共 1 至 100 条。可选 group_id 仅用于未登记对象，默认未分组",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.S3Change"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或关联状态冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/settings/attachments": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "查看附件设置",
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.UploadSettings"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "保存附件设置",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.UploadDefaults"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "配置冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/settings/notifications": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "查看通知设置",
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.NotificationSettings"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/settings/notifications/{channel}": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "保存通知渠道",
+                "parameters": [
+                    {
+                        "enum": [
+                            "email",
+                            "sms"
+                        ],
+                        "type": "string",
+                        "description": "渠道",
+                        "name": "channel",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.NotifierInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "配置冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/settings/notifications/{channel}/test": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "测试已保存的通知渠道",
+                "parameters": [
+                    {
+                        "enum": [
+                            "email",
+                            "sms"
+                        ],
+                        "type": "string",
+                        "description": "渠道",
+                        "name": "channel",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.testDelivery"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "配置冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -4339,7 +7153,7 @@ const docTemplate = `{
                 "tags": [
                     "认证与会话"
                 ],
-                "summary": "检查系统初始化状态",
+                "summary": "检查系统初始化状态并读取认证页主题",
                 "responses": {
                     "200": {
                         "description": "操作成功",
@@ -4366,6 +7180,816 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/api/v1/site-menus": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "站点菜单"
+                ],
+                "summary": "查看菜单组",
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/system.SiteMenu"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "站点菜单"
+                ],
+                "summary": "新建或克隆菜单",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.MenuInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/site-menus/{id}": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "站点菜单"
+                ],
+                "summary": "修改菜单及其菜单项",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "资源 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.MenuInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "站点菜单"
+                ],
+                "summary": "删除菜单",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "资源 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.MenuInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/site-menus/{id}/primary": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "站点菜单"
+                ],
+                "summary": "设置为主菜单",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "资源 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.MenuInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/storage-policies": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "新建存储策略",
+                "parameters": [
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FolderInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/storage-policies/verify": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "验证对象存储桶连接",
+                "parameters": [
+                    {
+                        "description": "对象存储配置",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.ProbeInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "可访问存储桶"
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/storage-policies/{id}": {
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "重命名存储策略",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "资源 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FolderInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "删除存储策略",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "资源 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "请求参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/system.FolderInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "操作成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "参数无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "未授权或来源不受信任",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本或名称冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "不支持的内容类型",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
             }
         },
         "/api/v1/system/monitor": {
@@ -4602,6 +8226,144 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/users/batch-delete": {
+            "post": {
+                "description": "system:user:delete。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "用户管理"
+                ],
+                "summary": "批量删除用户",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchDeleteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/users/batch-status": {
+            "post": {
+                "description": "system:user:update。1 至 100 个不同 ID 和版本，任一失败整批回滚。",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "用户管理"
+                ],
+                "summary": "批量启用或停用用户",
+                "parameters": [
+                    {
+                        "description": "批量操作",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.batchStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "操作成功"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -5150,6 +8912,51 @@ const docTemplate = `{
                 ]
             }
         },
+        "/files/{year}/{month}/{filename}": {
+            "get": {
+                "tags": [
+                    "附件库"
+                ],
+                "summary": "按公开地址访问附件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "年份",
+                        "name": "year",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "月份",
+                        "name": "month",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "公开文件名",
+                        "name": "filename",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "附件内容",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "附件不存在",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/health/live": {
             "get": {
                 "produces": [
@@ -5199,6 +9006,9 @@ const docTemplate = `{
         "auth.Account": {
             "type": "object",
             "properties": {
+                "avatar": {
+                    "type": "string"
+                },
                 "bio": {
                     "type": "string"
                 },
@@ -5225,6 +9035,15 @@ const docTemplate = `{
                 "phone_number": {
                     "type": "string"
                 },
+                "phone_verified": {
+                    "type": "boolean"
+                },
+                "profile_link_icons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "profile_links": {
                     "type": "array",
                     "items": {
@@ -5249,43 +9068,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "token_type": {
-                    "type": "string"
-                }
-            }
-        },
-        "auth.Menu": {
-            "type": "object",
-            "properties": {
-                "icon": {
-                    "type": "string"
-                },
-                "icon_color": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "0"
-                },
-                "kind": {
-                    "type": "string"
-                },
-                "open_mode": {
-                    "type": "string"
-                },
-                "parent_id": {
-                    "type": "string",
-                    "example": "0"
-                },
-                "permission_code": {
-                    "type": "string"
-                },
-                "route_path": {
-                    "type": "string"
-                },
-                "target_url": {
-                    "type": "string"
-                },
-                "title": {
                     "type": "string"
                 }
             }
@@ -5335,23 +9117,41 @@ const docTemplate = `{
                 }
             }
         },
-        "httpapi.accountMenus": {
+        "httpapi.SMSCredentials": {
+            "type": "object",
+            "required": [
+                "code",
+                "phone"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "minLength": 4
+                },
+                "phone": {
+                    "type": "string",
+                    "maxLength": 32
+                }
+            }
+        },
+        "httpapi.accountAccess": {
             "type": "object",
             "properties": {
-                "is_super_admin": {
+                "can_access_console": {
                     "type": "boolean"
                 },
-                "menus": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/auth.Menu"
-                    }
+                "is_super_admin": {
+                    "type": "boolean"
                 },
                 "permissions": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "revision": {
+                    "type": "string"
                 },
                 "ui_settings": {
                     "$ref": "#/definitions/system.UISettings"
@@ -5404,37 +9204,23 @@ const docTemplate = `{
                 }
             }
         },
-        "httpapi.bindCodeRequest": {
+        "httpapi.batchDeleteRequest": {
             "type": "object",
             "required": [
-                "email"
+                "items"
             ],
             "properties": {
-                "email": {
-                    "type": "string",
-                    "maxLength": 254
+                "items": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/httpapi.batchItem"
+                    }
                 }
             }
         },
-        "httpapi.changePasswordRequest": {
-            "type": "object",
-            "required": [
-                "current_password",
-                "new_password"
-            ],
-            "properties": {
-                "current_password": {
-                    "type": "string",
-                    "maxLength": 128
-                },
-                "new_password": {
-                    "type": "string",
-                    "maxLength": 128,
-                    "minLength": 10
-                }
-            }
-        },
-        "httpapi.dictionaryBatchDeleteItem": {
+        "httpapi.batchItem": {
             "type": "object",
             "required": [
                 "id",
@@ -5450,10 +9236,11 @@ const docTemplate = `{
                 }
             }
         },
-        "httpapi.dictionaryBatchDeleteRequest": {
+        "httpapi.batchStatusRequest": {
             "type": "object",
             "required": [
-                "items"
+                "items",
+                "status"
             ],
             "properties": {
                 "items": {
@@ -5461,8 +9248,56 @@ const docTemplate = `{
                     "maxItems": 100,
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/httpapi.dictionaryBatchDeleteItem"
+                        "$ref": "#/definitions/httpapi.batchItem"
                     }
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "ENABLED",
+                        "DISABLED"
+                    ]
+                }
+            }
+        },
+        "httpapi.bindCodeRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 254
+                },
+                "purpose": {
+                    "type": "string",
+                    "enum": [
+                        "bind",
+                        "change-password"
+                    ]
+                }
+            }
+        },
+        "httpapi.changePasswordRequest": {
+            "type": "object",
+            "required": [
+                "current_password",
+                "email_code",
+                "new_password"
+            ],
+            "properties": {
+                "current_password": {
+                    "type": "string",
+                    "maxLength": 128
+                },
+                "email_code": {
+                    "type": "string"
+                },
+                "new_password": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 10
                 }
             }
         },
@@ -5572,6 +9407,9 @@ const docTemplate = `{
                 },
                 "registration": {
                     "type": "boolean"
+                },
+                "sms": {
+                    "$ref": "#/definitions/system.SMSOptions"
                 }
             }
         },
@@ -5604,118 +9442,26 @@ const docTemplate = `{
                 }
             }
         },
-        "httpapi.menuCreateRequest": {
+        "httpapi.messageChange": {
             "type": "object",
-            "required": [
-                "kind"
-            ],
             "properties": {
-                "icon": {
+                "id": {
                     "type": "string",
-                    "x-nullable": true
+                    "minimum": 0,
+                    "example": "0"
                 },
-                "icon_color": {
+                "ids": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "through_id": {
                     "type": "string",
-                    "x-nullable": true
-                },
-                "kind": {
-                    "type": "string",
-                    "enum": [
-                        "CATALOG",
-                        "PAGE",
-                        "BUTTON"
-                    ]
-                },
-                "open_mode": {
-                    "type": "string",
-                    "enum": [
-                        "INTERNAL",
-                        "IFRAME",
-                        "NEW_WINDOW"
-                    ]
-                },
-                "parent_id": {
-                    "description": "Omit this field to keep the parent on update. Use null for a root menu.",
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "permission_code": {
-                    "type": "string"
-                },
-                "route_path": {
-                    "type": "string"
-                },
-                "sort_order": {
-                    "type": "integer",
-                    "maximum": 999999,
-                    "minimum": 0
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "ENABLED",
-                        "DISABLED"
-                    ]
-                },
-                "target_url": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                }
-            }
-        },
-        "httpapi.menuUpdateRequest": {
-            "type": "object",
-            "required": [
-                "version"
-            ],
-            "properties": {
-                "icon": {
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "icon_color": {
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "open_mode": {
-                    "type": "string",
-                    "enum": [
-                        "INTERNAL",
-                        "IFRAME",
-                        "NEW_WINDOW"
-                    ]
-                },
-                "parent_id": {
-                    "description": "Omit this field to keep the parent on update. Use null for a root menu.",
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "route_path": {
-                    "type": "string"
-                },
-                "sort_order": {
-                    "type": "integer",
-                    "maximum": 999999,
-                    "minimum": 0
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "ENABLED",
-                        "DISABLED"
-                    ]
-                },
-                "target_url": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                },
-                "version": {
-                    "type": "integer",
-                    "minimum": 1
+                    "minimum": 0,
+                    "example": "0"
                 }
             }
         },
@@ -5765,6 +9511,18 @@ const docTemplate = `{
                 }
             }
         },
+        "httpapi.phoneRequest": {
+            "type": "object",
+            "required": [
+                "phone"
+            ],
+            "properties": {
+                "phone": {
+                    "type": "string",
+                    "maxLength": 32
+                }
+            }
+        },
         "httpapi.profileRequest": {
             "type": "object",
             "properties": {
@@ -5796,16 +9554,42 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 100
                 },
+                "phone_code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "minLength": 4
+                },
                 "phone_number": {
                     "type": "string",
                     "maxLength": 32
                 },
-                "profile_links": {
+                "profile_link_icons": {
                     "type": "array",
-                    "maxItems": 5,
+                    "maxItems": 10,
                     "items": {
                         "type": "string"
                     }
+                },
+                "profile_links": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "httpapi.publicNavigation": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.MenuEntry"
+                    }
+                },
+                "home_theme": {
+                    "$ref": "#/definitions/system.HomeTheme"
                 }
             }
         },
@@ -5847,6 +9631,9 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 64
                 },
+                "disallow_console": {
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string",
                     "maxLength": 100
@@ -5860,14 +9647,17 @@ const docTemplate = `{
                 }
             }
         },
-        "httpapi.roleMenuAssignmentRequest": {
+        "httpapi.rolePermissionAssignmentRequest": {
             "type": "object",
             "required": [
-                "menu_ids",
+                "permission_codes",
                 "version"
             ],
             "properties": {
-                "menu_ids": {
+                "disallow_console": {
+                    "type": "boolean"
+                },
+                "permission_codes": {
                     "description": "An empty array removes all assignments.",
                     "type": "array",
                     "items": {
@@ -5907,6 +9697,83 @@ const docTemplate = `{
             "properties": {
                 "initialized": {
                     "type": "boolean"
+                },
+                "theme": {
+                    "$ref": "#/definitions/system.AuthTheme"
+                }
+            }
+        },
+        "httpapi.smsCodeRequest": {
+            "type": "object",
+            "required": [
+                "phone",
+                "purpose"
+            ],
+            "properties": {
+                "phone": {
+                    "type": "string",
+                    "maxLength": 32
+                },
+                "purpose": {
+                    "type": "string",
+                    "enum": [
+                        "login",
+                        "register",
+                        "recover"
+                    ]
+                }
+            }
+        },
+        "httpapi.smsRecoveryRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "password",
+                "phone"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "minLength": 4
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 10
+                },
+                "phone": {
+                    "type": "string",
+                    "maxLength": 32
+                }
+            }
+        },
+        "httpapi.smsRegistrationRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "password",
+                "phone",
+                "username"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "minLength": 4
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 10
+                },
+                "phone": {
+                    "type": "string",
+                    "maxLength": 32
+                },
+                "username": {
+                    "type": "string",
+                    "maxLength": 64
                 }
             }
         },
@@ -5977,6 +9844,23 @@ const docTemplate = `{
                 },
                 "total": {
                     "type": "integer"
+                }
+            }
+        },
+        "httpapi.testDelivery": {
+            "type": "object",
+            "required": [
+                "version"
+            ],
+            "properties": {
+                "destination": {
+                    "description": "SMS requires a number. Email defaults to the saved SMTP sender.",
+                    "type": "string",
+                    "maxLength": 254
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },
@@ -6425,6 +10309,123 @@ const docTemplate = `{
                 }
             }
         },
+        "system.Attachment": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "group_id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "object_key": {
+                    "type": "string"
+                },
+                "policy_id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "public_path": {
+                    "type": "string"
+                },
+                "s3_detached": {
+                    "type": "boolean"
+                },
+                "s3_etag": {
+                    "type": "string"
+                },
+                "s3_new": {
+                    "type": "boolean"
+                },
+                "s3_path": {
+                    "type": "string"
+                },
+                "s3_problem": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "uploader": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.AttachmentFolder": {
+            "type": "object",
+            "properties": {
+                "configured": {
+                    "type": "boolean"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "custom": {
+                    "$ref": "#/definitions/system.StorageConnection"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "$ref": "#/definitions/system.PolicyOptions"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.AuthPalette": {
+            "type": "object",
+            "properties": {
+                "base": {
+                    "type": "string"
+                },
+                "color": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.AuthTheme": {
+            "type": "object",
+            "properties": {
+                "allow_appearance": {
+                    "type": "boolean"
+                },
+                "appearance": {
+                    "type": "string"
+                },
+                "dark": {
+                    "$ref": "#/definitions/system.AuthPalette"
+                },
+                "light": {
+                    "$ref": "#/definitions/system.AuthPalette"
+                }
+            }
+        },
         "system.CreatedUser": {
             "type": "object",
             "properties": {
@@ -6447,6 +10448,9 @@ const docTemplate = `{
                 "is_super_admin": {
                     "type": "boolean"
                 },
+                "outside_scope": {
+                    "type": "boolean"
+                },
                 "status": {
                     "type": "string"
                 },
@@ -6458,6 +10462,40 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "integer"
+                }
+            }
+        },
+        "system.CustomTheme": {
+            "type": "object",
+            "properties": {
+                "base": {
+                    "type": "string"
+                },
+                "dark": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "light": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.DeviceLayout": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "type": "integer"
+                },
+                "widgets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.WorkspaceWidget"
+                    }
                 }
             }
         },
@@ -6533,6 +10571,190 @@ const docTemplate = `{
                 }
             }
         },
+        "system.FileChange": {
+            "type": "object",
+            "required": [
+                "items"
+            ],
+            "properties": {
+                "group_id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "items": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/system.FileSelection"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.FileSelection": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.FolderInput": {
+            "type": "object",
+            "properties": {
+                "connection": {
+                    "$ref": "#/definitions/system.StorageConnection"
+                },
+                "delete_files": {
+                    "type": "boolean"
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "$ref": "#/definitions/system.PolicyOptions"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.FooterInfo": {
+            "type": "object",
+            "properties": {
+                "icon": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.HomeExtension": {
+            "type": "object",
+            "properties": {
+                "css": {
+                    "type": "string"
+                },
+                "footer": {
+                    "type": "string"
+                },
+                "header": {
+                    "type": "string"
+                },
+                "js": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.HomeTheme": {
+            "type": "object",
+            "properties": {
+                "avatar_breathing": {
+                    "type": "boolean"
+                },
+                "bio": {
+                    "type": "boolean"
+                },
+                "colorful": {
+                    "type": "boolean"
+                },
+                "designer": {
+                    "type": "string"
+                },
+                "extension": {
+                    "$ref": "#/definitions/system.HomeExtension"
+                },
+                "footer": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.FooterInfo"
+                    }
+                },
+                "links": {
+                    "type": "boolean"
+                },
+                "messages": {
+                    "type": "boolean"
+                },
+                "motion": {
+                    "type": "boolean"
+                },
+                "navigation": {
+                    "type": "boolean"
+                },
+                "palette": {
+                    "type": "string"
+                },
+                "portrait": {
+                    "type": "string"
+                },
+                "profile": {
+                    "type": "boolean"
+                },
+                "satellite": {
+                    "type": "string"
+                },
+                "shortcuts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.FooterInfo"
+                    }
+                },
+                "stellar": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "system.Inbox": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.Message"
+                    }
+                },
+                "latest_id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "read": {
+                    "type": "integer"
+                },
+                "selected": {
+                    "$ref": "#/definitions/system.Message"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "unread": {
+                    "type": "integer"
+                }
+            }
+        },
         "system.JobPatch": {
             "type": "object",
             "required": [
@@ -6598,6 +10820,111 @@ const docTemplate = `{
                 }
             }
         },
+        "system.LayoutChange": {
+            "type": "object",
+            "required": [
+                "version",
+                "widgets"
+            ],
+            "properties": {
+                "version": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "widgets": {
+                    "type": "array",
+                    "maxItems": 7,
+                    "items": {
+                        "$ref": "#/definitions/system.WorkspaceWidget"
+                    }
+                }
+            }
+        },
+        "system.Library": {
+            "type": "object",
+            "properties": {
+                "admin_group": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "admin_policy": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "can_store_keys": {
+                    "type": "boolean"
+                },
+                "current_month": {
+                    "type": "string"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.Attachment"
+                    }
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.AttachmentFolder"
+                    }
+                },
+                "minio": {
+                    "type": "boolean"
+                },
+                "month": {
+                    "type": "string"
+                },
+                "policies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.AttachmentFolder"
+                    }
+                },
+                "s3_warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "uploaders": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "system.LoginDevice": {
+            "type": "object",
+            "properties": {
+                "browser": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "current": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                }
+            }
+        },
         "system.LoginLog": {
             "type": "object",
             "properties": {
@@ -6632,48 +10959,225 @@ const docTemplate = `{
                 }
             }
         },
-        "system.Menu": {
+        "system.MenuEntry": {
             "type": "object",
             "properties": {
-                "built_in": {
-                    "type": "boolean"
-                },
                 "icon": {
                     "type": "string"
                 },
-                "icon_color": {
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "new_window": {
+                    "type": "boolean"
+                },
+                "parent": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.MenuInput": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.MenuEntry"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.Message": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "created_at": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string",
                     "example": "0"
                 },
-                "kind": {
+                "ip_address": {
                     "type": "string"
                 },
-                "open_mode": {
-                    "type": "string"
-                },
-                "parent_id": {
-                    "type": "string",
-                    "example": "0"
-                },
-                "permission_code": {
-                    "type": "string"
-                },
-                "route_path": {
-                    "type": "string"
-                },
-                "sort_order": {
-                    "type": "integer"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "target_url": {
+                "read_at": {
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.NotificationSettings": {
+            "type": "object",
+            "properties": {
+                "can_store_keys": {
+                    "type": "boolean"
+                },
+                "email": {
+                    "$ref": "#/definitions/system.Notifier"
+                },
+                "fallback": {
+                    "type": "boolean"
+                },
+                "local": {
+                    "type": "boolean"
+                },
+                "sms": {
+                    "$ref": "#/definitions/system.Notifier"
+                }
+            }
+        },
+        "system.Notifier": {
+            "type": "object",
+            "properties": {
+                "app_id": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "global_signature": {
+                    "type": "string"
+                },
+                "global_template": {
+                    "type": "string"
+                },
+                "has_secret": {
+                    "type": "boolean"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "international": {
+                    "type": "boolean"
+                },
+                "length": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "server_default": {
+                    "type": "boolean"
+                },
+                "signature": {
+                    "type": "string"
+                },
+                "template": {
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "integer"
+                },
+                "username": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.NotifierInput": {
+            "type": "object",
+            "properties": {
+                "access_id": {
+                    "type": "string"
+                },
+                "app_id": {
+                    "type": "string"
+                },
+                "clear_secret": {
+                    "type": "boolean"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "global_signature": {
+                    "type": "string"
+                },
+                "global_template": {
+                    "type": "string"
+                },
+                "has_secret": {
+                    "type": "boolean"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "international": {
+                    "type": "boolean"
+                },
+                "length": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "server_default": {
+                    "type": "boolean"
+                },
+                "signature": {
+                    "type": "string"
+                },
+                "template": {
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "integer"
+                },
+                "username": {
                     "type": "string"
                 },
                 "version": {
@@ -6755,6 +11259,144 @@ const docTemplate = `{
                 }
             }
         },
+        "system.PermissionOption": {
+            "type": "object",
+            "properties": {
+                "assigned": {
+                    "type": "boolean"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "grantable": {
+                    "type": "boolean"
+                },
+                "module": {
+                    "type": "string"
+                },
+                "page": {
+                    "type": "boolean"
+                },
+                "super_admin_only": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.PersonalOptions": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "type": "string"
+                },
+                "can_avatar": {
+                    "type": "boolean"
+                },
+                "can_upload": {
+                    "type": "boolean"
+                },
+                "sms": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "system.PolicyOptions": {
+            "type": "object",
+            "properties": {
+                "domain": {
+                    "type": "string"
+                },
+                "duplicate": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "priority": {
+                    "type": "integer"
+                },
+                "random_length": {
+                    "type": "integer"
+                },
+                "rename": {
+                    "type": "string"
+                },
+                "suffixes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.URLSuffix"
+                    }
+                },
+                "template": {
+                    "type": "string"
+                },
+                "thumbnail": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.PreferenceInput": {
+            "type": "object",
+            "properties": {
+                "login_email": {
+                    "type": "boolean"
+                },
+                "login_inbox": {
+                    "type": "boolean"
+                },
+                "password_email": {
+                    "type": "boolean"
+                },
+                "password_inbox": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "system.Preferences": {
+            "type": "object",
+            "properties": {
+                "email_available": {
+                    "type": "boolean"
+                },
+                "login_email": {
+                    "type": "boolean"
+                },
+                "login_inbox": {
+                    "type": "boolean"
+                },
+                "password_email": {
+                    "type": "boolean"
+                },
+                "password_inbox": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "system.ProbeInput": {
+            "type": "object",
+            "properties": {
+                "connection": {
+                    "$ref": "#/definitions/system.StorageConnection"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
         "system.Role": {
             "type": "object",
             "properties": {
@@ -6764,12 +11406,18 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "disallow_console": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string",
                     "example": "0"
                 },
                 "name": {
                     "type": "string"
+                },
+                "outside_scope": {
+                    "type": "boolean"
                 },
                 "status": {
                     "type": "string"
@@ -6782,48 +11430,88 @@ const docTemplate = `{
                 }
             }
         },
-        "system.RoleMenuOption": {
+        "system.RolePermissionSelection": {
             "type": "object",
             "properties": {
-                "assigned": {
+                "disallow_console": {
                     "type": "boolean"
                 },
-                "enabled": {
+                "outside_scope": {
                     "type": "boolean"
                 },
-                "grantable": {
-                    "type": "boolean"
-                },
-                "id": {
-                    "type": "string",
-                    "example": "0"
-                },
-                "kind": {
-                    "type": "string"
-                },
-                "parent_id": {
-                    "type": "string",
-                    "example": "0"
-                },
-                "permission_code": {
-                    "type": "string"
-                },
-                "title": {
-                    "type": "string"
-                }
-            }
-        },
-        "system.RoleMenuSelection": {
-            "type": "object",
-            "properties": {
-                "menus": {
+                "permissions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/system.RoleMenuOption"
+                        "$ref": "#/definitions/system.PermissionOption"
                     }
                 },
                 "version": {
                     "type": "integer"
+                }
+            }
+        },
+        "system.S3Change": {
+            "type": "object",
+            "properties": {
+                "group_id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.FileSelection"
+                    }
+                },
+                "month": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "objects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.S3Object"
+                    }
+                }
+            }
+        },
+        "system.S3Object": {
+            "type": "object",
+            "properties": {
+                "etag": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "policy_id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "policy_version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.SMSOptions": {
+            "type": "object",
+            "properties": {
+                "international": {
+                    "type": "boolean"
+                },
+                "length": {
+                    "type": "integer"
+                },
+                "login": {
+                    "type": "boolean"
+                },
+                "recovery": {
+                    "type": "boolean"
+                },
+                "registration": {
+                    "type": "boolean"
                 }
             }
         },
@@ -6866,6 +11554,93 @@ const docTemplate = `{
                 }
             }
         },
+        "system.SiteMenu": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "is_primary": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.MenuEntry"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.StorageConnection": {
+            "type": "object",
+            "properties": {
+                "access_key": {
+                    "type": "string"
+                },
+                "agent": {
+                    "type": "string"
+                },
+                "bucket": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "secret_key": {
+                    "type": "string"
+                },
+                "style": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.ThemePolicy": {
+            "type": "object",
+            "properties": {
+                "allow_appearance": {
+                    "type": "boolean"
+                },
+                "allow_theme": {
+                    "type": "boolean"
+                },
+                "appearance": {
+                    "type": "string"
+                },
+                "dark": {
+                    "type": "string"
+                },
+                "light": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.ThemeSettings": {
+            "type": "object",
+            "properties": {
+                "console": {
+                    "$ref": "#/definitions/system.ThemePolicy"
+                },
+                "custom": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.CustomTheme"
+                    }
+                },
+                "personal": {
+                    "$ref": "#/definitions/system.ThemePolicy"
+                }
+            }
+        },
         "system.UISettings": {
             "type": "object",
             "properties": {
@@ -6874,6 +11649,86 @@ const docTemplate = `{
                 },
                 "default_page_size": {
                     "type": "integer"
+                },
+                "theme": {
+                    "$ref": "#/definitions/system.ThemeSettings"
+                }
+            }
+        },
+        "system.URLSuffix": {
+            "type": "object",
+            "properties": {
+                "extensions": {
+                    "type": "string"
+                },
+                "query": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.UploadChoice": {
+            "type": "object",
+            "properties": {
+                "allows_images": {
+                    "type": "boolean"
+                },
+                "available": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "system.UploadDefaults": {
+            "type": "object",
+            "properties": {
+                "admin_group": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "admin_policy": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "avatar_policy": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "personal_group": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "personal_policy": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.UploadSettings": {
+            "type": "object",
+            "properties": {
+                "defaults": {
+                    "$ref": "#/definitions/system.UploadDefaults"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.UploadChoice"
+                    }
+                },
+                "policies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/system.UploadChoice"
+                    }
                 }
             }
         },
@@ -6894,6 +11749,9 @@ const docTemplate = `{
                     "example": "0"
                 },
                 "is_super_admin": {
+                    "type": "boolean"
+                },
+                "outside_scope": {
                     "type": "boolean"
                 },
                 "status": {
@@ -6933,6 +11791,9 @@ const docTemplate = `{
                 "code": {
                     "type": "string"
                 },
+                "grantable": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string",
                     "example": "0"
@@ -6948,6 +11809,9 @@ const docTemplate = `{
         "system.UserRoleSelection": {
             "type": "object",
             "properties": {
+                "outside_scope": {
+                    "type": "boolean"
+                },
                 "roles": {
                     "type": "array",
                     "items": {
@@ -6955,6 +11819,57 @@ const docTemplate = `{
                     }
                 },
                 "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.WorkspaceLayouts": {
+            "type": "object",
+            "properties": {
+                "desktop": {
+                    "$ref": "#/definitions/system.DeviceLayout"
+                },
+                "mobile": {
+                    "$ref": "#/definitions/system.DeviceLayout"
+                },
+                "tablet": {
+                    "$ref": "#/definitions/system.DeviceLayout"
+                }
+            }
+        },
+        "system.WorkspacePatch": {
+            "type": "object",
+            "properties": {
+                "desktop": {
+                    "$ref": "#/definitions/system.LayoutChange"
+                },
+                "mobile": {
+                    "$ref": "#/definitions/system.LayoutChange"
+                },
+                "tablet": {
+                    "$ref": "#/definitions/system.LayoutChange"
+                }
+            }
+        },
+        "system.WorkspaceWidget": {
+            "type": "object",
+            "properties": {
+                "height": {
+                    "type": "integer"
+                },
+                "hidden": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "span": {
                     "type": "integer"
                 }
             }

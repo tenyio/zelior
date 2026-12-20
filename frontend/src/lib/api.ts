@@ -1,23 +1,28 @@
+import type { StoredWorkspace } from "../features/workspace/workspace-layout.ts"
+import type { AuthTheme, ThemeSettings } from "./themes.ts"
 import { openApi } from "../features/open-platform/api.ts"
 import { request } from "./http.ts"
 import type { ListPage } from "@/lib/list-query"
 
-export { ApiError } from "./http.ts"
+export { ApiError, mutationFailure } from "./http.ts"
 export type { OpenApplication, OpenClient, OpenClientInput, OpenClientKind, OpenGrant } from "../features/open-platform/api.ts"
 
 const tokenCookie = "Admin-Token"
 
 export type Account = {
+  avatar?: string
   id: string
   username: string
   display_name: string
   version: number
   bio?: string
   profile_links?: string[]
+  profile_link_icons?: string[]
   email_verified?: boolean
   email?: string
   birthday?: string
   phone_number?: string
+  phone_verified?: boolean
   location?: string
 }
 
@@ -114,8 +119,6 @@ export type LoginLog = {
   created_at: string
 }
 
-export type MenuOpenMode = "INTERNAL" | "IFRAME" | "NEW_WINDOW"
-
 export type ParameterType = "STRING" | "INTEGER" | "BOOLEAN" | "JSON"
 
 export type Parameter = {
@@ -130,23 +133,10 @@ export type Parameter = {
   updated_at: string
 }
 
-export type MenuDestination = {
-  route_path: string | null
-  open_mode: MenuOpenMode
-  target_url: string | null
-}
-
-export type MenuAccess = {
-  ui_settings?: { app_name: string; default_page_size: number }
-  menus: ({
-    id: string
-    parent_id: string | null
-    kind: "CATALOG" | "PAGE"
-    title: string
-    icon?: string | null
-    icon_color?: string | null
-    permission_code: string | null
-  } & MenuDestination)[]
+export type PermissionAccess = {
+  revision?: string
+  can_access_console: boolean
+  ui_settings?: { app_name: string; default_page_size: number; theme?: ThemeSettings }
   permissions: string[]
   is_super_admin: boolean
 }
@@ -157,7 +147,8 @@ export type Credentials = {
   expires_at: string
 }
 
-export type User = Account & {
+export type User = Pick<Account, "id" | "username" | "display_name"> & {
+  outside_scope?: boolean
   activation_required: boolean
   status: "ENABLED" | "DISABLED"
   is_super_admin: boolean
@@ -178,6 +169,8 @@ export type Role = Pick<
 > & {
   code: string
   name: string
+  disallow_console: boolean
+  outside_scope?: boolean
 }
 
 type DictionaryRecordBase = Pick<
@@ -214,49 +207,30 @@ type DictionaryChanges =
   | Pick<DictionaryItem, "label" | "sort_order" | "status" | "version">
 
 export type UserRoleSelection = {
+  outside_scope?: boolean
   version: number
   roles: (Pick<Role, "id" | "code" | "name" | "status"> & {
     assigned: boolean
+    grantable: boolean
   })[]
 }
 
-export type MenuOption = {
-  id: string
-  parent_id: string | null
-  title: string
-  kind: "CATALOG" | "PAGE" | "BUTTON"
-  permission_code: string | null
-  enabled: boolean
-  assigned: boolean
-  grantable: boolean
+export type PermissionOption = {
+ code:string
+ module:string
+ title:string
+ page:boolean
+ assigned:boolean
+ grantable:boolean
+ super_admin_only?:boolean
 }
 
-export type RoleMenuSelection = {
-  version: number
-  menus: MenuOption[]
+export type RolePermissionSelection = {
+ outside_scope?: boolean
+ disallow_console: boolean
+ version: number
+ permissions: PermissionOption[]
 }
-
-export type MenuRecord = Omit<
-  MenuOption,
-  "enabled" | "assigned" | "grantable"
-> &
-  MenuDestination & {
-    icon?: string | null
-    icon_color?: string | null
-    sort_order: number
-    status: User["status"]
-    version: number
-    built_in: boolean
-  }
-
-export type MenuChanges = Pick<
-  MenuRecord,
-  "parent_id" | "title" | "sort_order" | "status" | "icon" | "icon_color"
-> &
-  Partial<MenuDestination>
-export type NewMenu = MenuChanges &
-  MenuDestination &
-  Pick<MenuRecord, "kind" | "permission_code">
 
 export function getToken() {
   return document.cookie
@@ -283,15 +257,38 @@ function dictionaryPath(parentID?: string, id?: string) {
   return id ? `${collection}/${id}` : collection
 }
 
-export type EmailOptions = { available: boolean; registration: boolean; domains: DictionaryOption[] }
+export type SMSOptions = { recovery: boolean; login: boolean; registration: boolean; length: number; international: boolean }
+export type EmailOptions = { sms: SMSOptions; available: boolean; registration: boolean; domains: DictionaryOption[] }
+
+export type BatchResource = "users" | "roles" | "dict-types" | "jobs" | "parameters" | "open-applications" | { dictionary: string }
+export type BatchOperation = "ENABLED" | "DISABLED" | "DELETE"
+export type BatchRecord = { id: string; version: number; status?: string; enabled?: boolean }
 
 export const api = {
+  batch(token: string, resource: BatchResource, operation: BatchOperation, rows: BatchRecord[]) {
+    const path = typeof resource === "string" ? "/" + resource : dictionaryPath(resource.dictionary)
+    const items = rows.map(({ id, version }) => ({ id, version }))
+    const deleting = operation === "DELETE"
+    return request<void>(path + (deleting ? "/batch-delete" : "/batch-status"), {
+      method: "POST", token,
+      body: deleting ? { items } : { items, status: operation },
+    })
+  },
   async emailOptions(signal: AbortSignal) {
     return (await request<{ data: EmailOptions }>("/auth/email-options", { signal })).data
   },
-  async sendEmailCode(email: string, purpose: "register" | "recover" | "bind", token?: string) {
+  async sendSMSCode(phone: string, purpose: "login" | "register" | "recover") {
+    return (await request<{ data: { interval: number } }>("/auth/sms-code", { method: "POST", body: { phone, purpose } })).data
+  },
+  recoverPhone(body: Record<string, FormDataEntryValue>) {
+    return request<void>("/auth/sms-recover", { method: "POST", body })
+  },
+  registerPhone(body: Record<string, FormDataEntryValue>) {
+    return request<void>("/auth/sms-register", { method: "POST", body })
+  },
+  async sendEmailCode(email: string, purpose: "register" | "recover" | "bind" | "change-password", token?: string) {
     const bind = purpose === "bind"
-    return (await request<{ data: { interval: number } }>(bind ? "/me/email-code" : "/auth/email-code", {
+    return (await request<{ data: { interval: number } }>(bind || purpose === "change-password" ? "/me/email-code" : "/auth/email-code", {
       method: "POST", token, body: bind ? { email } : { email, purpose },
     })).data
   },
@@ -383,13 +380,6 @@ export const api = {
       token,
     })
   },
-  deleteDictionaryItems(token: string, parentID: string, items: { id: string; version: number }[]) {
-    return request<void>(`${dictionaryPath(parentID)}/batch-delete`, {
-      method: "POST",
-      token,
-      body: { items },
-    })
-  },
   async monitor(token: string, signal: AbortSignal) {
     return (
       await request<{ data: MonitorSnapshot }>("/system/monitor", {
@@ -422,40 +412,6 @@ export const api = {
         signal,
       })
     ).data
-  },
-  async menus(token: string, signal: AbortSignal) {
-    return (
-      await request<{ data: MenuRecord[] }>("/menus/tree", { token, signal })
-    ).data
-  },
-  async menu(token: string, id: string, signal: AbortSignal) {
-    return (
-      await request<{ data: MenuRecord }>(`/menus/${id}`, { token, signal })
-    ).data
-  },
-  createMenu(token: string, body: NewMenu) {
-    return request<{ data: MenuRecord }>("/menus", {
-      method: "POST",
-      token,
-      body,
-    })
-  },
-  updateMenu(
-    token: string,
-    id: string,
-    body: MenuChanges & { version: number }
-  ) {
-    return request<{ data: MenuRecord }>(`/menus/${id}`, {
-      method: "PATCH",
-      token,
-      body,
-    })
-  },
-  deleteMenu(token: string, id: string, version: number) {
-    return request<void>(`/menus/${id}?version=${version}`, {
-      method: "DELETE",
-      token,
-    })
   },
   parameters(token: string, params: URLSearchParams, signal: AbortSignal) {
     return request<ListPage<Parameter>>(`/parameters?${params}`, {
@@ -521,29 +477,30 @@ export const api = {
     return (await request<{ data: Role }>(`/roles/${id}`, { token, signal }))
       .data
   },
-  async roleMenus(token: string, id: string, signal: AbortSignal) {
+  async rolePermissions(token: string, id: string, signal: AbortSignal) {
     return (
-      await request<{ data: RoleMenuSelection }>(`/roles/${id}/menus`, {
+      await request<{ data: RolePermissionSelection }>(`/roles/${id}/permissions`, {
         token,
         signal,
       })
     ).data
   },
-  replaceRoleMenus(
+  replaceRolePermissions(
     token: string,
     id: string,
     version: number,
-    menuIds: string[]
+    permissionCodes: string[],
+    disallowConsole?: boolean
   ) {
-    return request<{ data: Role }>(`/roles/${id}/menus`, {
+    return request<{ data: Role }>(`/roles/${id}/permissions`, {
       method: "PUT",
       token,
-      body: { version, menu_ids: menuIds },
+      body: { version, permission_codes: permissionCodes, disallow_console: disallowConsole },
     })
   },
   async createRole(
     token: string,
-    body: Pick<Role, "code" | "name" | "status">
+    body: Pick<Role, "code" | "name" | "status" | "disallow_console">
   ) {
     return (
       await request<{ data: Role }>("/roles", { method: "POST", token, body })
@@ -615,7 +572,7 @@ export const api = {
   },
   async setupStatus(signal: AbortSignal) {
     return (
-      await request<{ data: { initialized: boolean } }>("/setup/status", {
+      await request<{ data: { initialized: boolean; theme?: AuthTheme } }>("/setup/status", {
         signal,
       })
     ).data
@@ -628,7 +585,7 @@ export const api = {
   },
   async login(body: Record<string, FormDataEntryValue>) {
     return (
-      await request<{ data: Credentials }>("/auth/login", {
+      await request<{ data: Credentials }>("phone" in body ? "/auth/sms-login" : "/auth/login", {
         method: "POST",
         body,
       })
@@ -637,16 +594,29 @@ export const api = {
   async account(token: string, signal?: AbortSignal) {
     return (await request<{ data: Account }>("/me", { token, signal })).data
   },
-  async updateProfile(token: string, body: Partial<Pick<Account, "display_name" | "bio" | "profile_links" | "email" | "birthday" | "phone_number" | "location">> & { current_password?: string; email_code?: string }) {
+  async updateProfile(token: string, body: Partial<Pick<Account, "display_name" | "bio" | "profile_links" | "profile_link_icons" | "email" | "birthday" | "phone_number" | "location">> & { current_password?: string; email_code?: string; phone_code?: string }) {
     return (await request<{ data: Account }>("/me", {
       method: "PATCH",
       token,
       body,
     })).data
   },
-  async menuAccess(token: string, signal: AbortSignal) {
-    return (await request<{ data: MenuAccess }>("/me/menus", { token, signal }))
+  async workspace(token: string, signal?: AbortSignal) {
+    return (await request<{ data: StoredWorkspace }>("/me/workspace", { token, signal })).data
+  },
+  async saveWorkspace(token: string, body: Partial<StoredWorkspace>) {
+    return (await request<{ data: StoredWorkspace }>("/me/workspace", { method: "PATCH", token, body })).data
+  },
+  async permissionAccess(token: string, signal: AbortSignal) {
+    return (await request<{ data: PermissionAccess }>("/me/permissions", { token, signal }))
       .data
+  },
+  async watchPermissionAccess(token: string, revision: string, signal: AbortSignal) {
+    const response = await request<{ data: PermissionAccess } | undefined>(
+      "/me/permissions?watch=" + encodeURIComponent(revision),
+      { token, signal }
+    )
+    return response?.data
   },
   logout(token: string) {
     return request<void>("/auth/logout", { method: "POST", token })

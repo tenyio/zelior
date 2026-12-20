@@ -83,8 +83,12 @@ type parameterValue struct {
 
 func readParameterValue(tx *gorm.DB, key string) (parameterValue, error) {
 	var row Parameter
-	err := findParameter(tx.Select("value", "value_type").Where("key = ?", key), &row)
-	return parameterValue{Value: row.Value, Type: row.ValueType}, err
+	// An optional UI setting may be absent when loading console settings.
+	result := tx.Table("sys_parameter").Select("value", "value_type").Where("key = ?", key).Limit(1).Find(&row)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return parameterValue{}, ErrParameterNotFound
+	}
+	return parameterValue{Value: row.Value, Type: row.ValueType}, result.Error
 }
 
 func IsParameterType(valueType string) bool {
@@ -173,6 +177,14 @@ func (p Parameters) loadCache(ctx context.Context, key string) error {
 	return err
 }
 
+func adminOnlyParameter(key string) bool {
+	switch key {
+	case RegistrationOpen, ReservedNames, UIThemeKey, HomeThemeKey, SMSLoginEnabled, SMSRegisterEnabled, SMSRecoverEnabled, RegisterEnabled, RegisterRole, CodeTTL, CodeInterval:
+		return true
+	}
+	return false
+}
+
 func (p Parameters) Create(ctx context.Context, account auth.Account, requestID string, input Parameter) (Parameter, error) {
 	var row Parameter
 	start := time.Now()
@@ -182,6 +194,11 @@ func (p Parameters) Create(ctx context.Context, account auth.Account, requestID 
 		}
 		if err := auth.Authorize(tx, account, ParameterCreate); err != nil {
 			return err
+		}
+		if adminOnlyParameter(input.Key) {
+			if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
+				return err
+			}
 		}
 		if len(input.Key) > 100 || !parameterKeyPattern.MatchString(input.Key) || !IsParameterType(input.ValueType) ||
 			!validParameterText(input.Description, 300) {
@@ -214,11 +231,6 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 	err := p.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockParameter(tx, account, ParameterUpdate, id, patch.Version, &row); err != nil {
 			return err
-		}
-		if row.Key == RegisterEnabled || row.Key == RegisterRole || row.Key == CodeTTL || row.Key == CodeInterval {
-			if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
-				return err
-			}
 		}
 		changes := map[string]any{}
 		if patch.Value != nil && *patch.Value != row.Value {
@@ -254,10 +266,15 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 }
 
 func (p Parameters) Delete(ctx context.Context, account auth.Account, requestID string, id, version int64) error {
+	return p.BatchDelete(ctx, account, requestID, map[int64]int64{id: version})
+}
+
+func (p Parameters) BatchDelete(ctx context.Context, account auth.Account, requestID string, versions map[int64]int64) error {
 	start := time.Now()
-	var row Parameter
-	err := p.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockParameter(tx, account, ParameterDelete, id, version, &row); err != nil {
+	var keys []string
+	err := batchWrite(ctx, p.DB, account, ParameterDelete, versions, func(tx *gorm.DB, id, version int64) error {
+		var row Parameter
+		if err := lockParameterRow(tx, account, id, version, &row); err != nil {
 			return err
 		}
 		if row.Required {
@@ -266,10 +283,11 @@ func (p Parameters) Delete(ctx context.Context, account auth.Account, requestID 
 		if err := tx.Exec("DELETE FROM sys_parameter WHERE id = ?", id).Error; err != nil {
 			return err
 		}
+		keys = append(keys, row.Key)
 		return auditWrite(tx, requestID, account.ID, ParameterDelete, "PARAMETER", id, start)
 	})
 	if err == nil {
-		_ = p.cache.Invalidate(ctx, row.Key)
+		_ = p.cache.InvalidateMany(ctx, keys)
 	}
 	return err
 }
@@ -281,8 +299,17 @@ func lockParameter(tx *gorm.DB, account auth.Account, operation string, id, vers
 	if err := auth.Authorize(tx, account, operation); err != nil {
 		return err
 	}
+	return lockParameterRow(tx, account, id, version, row)
+}
+
+func lockParameterRow(tx *gorm.DB, account auth.Account, id, version int64, row *Parameter) error {
 	if err := findParameter(tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id), row); err != nil {
 		return err
+	}
+	if adminOnlyParameter(row.Key) {
+		if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
+			return err
+		}
 	}
 	if row.Version != version {
 		return ErrParameterVersion

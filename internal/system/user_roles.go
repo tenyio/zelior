@@ -18,16 +18,18 @@ var (
 )
 
 type UserRoleOption struct {
-	ID       int64  `json:"id,string"`
-	Code     string `json:"code"`
-	Name     string `json:"name"`
-	Status   string `json:"status"`
-	Assigned bool   `json:"assigned"`
+	Grantable bool   `json:"grantable"`
+	ID        int64  `json:"id,string"`
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Assigned  bool   `json:"assigned"`
 }
 
 type UserRoleSelection struct {
-	Version int64            `json:"version"`
-	Roles   []UserRoleOption `json:"roles"`
+	OutsideScope bool             `json:"outside_scope,omitempty"`
+	Version      int64            `json:"version"`
+	Roles        []UserRoleOption `json:"roles"`
 }
 
 func (u Users) RoleSelection(ctx context.Context, account auth.Account, id int64) (UserRoleSelection, error) {
@@ -41,10 +43,27 @@ func (u Users) RoleSelection(ctx context.Context, account auth.Account, id int64
 			return ErrAdminRoles
 		}
 		selection.Version = user.Version
-		return tx.Raw(`SELECT r.id, r.code, r.name, r.status, ur.role_id IS NOT NULL AS assigned
+		if err := tx.Raw(`SELECT r.id, r.code, r.name, r.status, ur.role_id IS NOT NULL AS assigned
 			FROM sys_role r LEFT JOIN sys_user_role ur ON ur.role_id = r.id AND ur.user_id = ?
 			WHERE r.code <> 'SUPER_ADMIN' AND (r.status = 'ENABLED' OR ur.role_id IS NOT NULL)
-			ORDER BY r.id`, id).Scan(&selection.Roles).Error
+			ORDER BY r.id`, id).Scan(&selection.Roles).Error; err != nil {
+			return err
+		}
+		ids := make([]int64, len(selection.Roles))
+		for i, r := range selection.Roles {
+			ids[i] = r.ID
+		}
+		denied, err := outsideScope(tx, account, false, ids)
+		if err != nil {
+			return err
+		}
+		for i, r := range selection.Roles {
+			if r.Assigned && denied[r.ID] {
+				selection.OutsideScope = true
+			}
+			selection.Roles[i].Grantable = r.Status == "ENABLED" && !denied[r.ID]
+		}
+		return nil
 	})
 	return selection, err
 }
@@ -110,5 +129,5 @@ func checkRoleGrant(tx *gorm.DB, account auth.Account, roleID int64) error {
 	if role.Status != "ENABLED" {
 		return ErrDisabledRole
 	}
-	return checkRoleMenuGrants(tx, account, roleID)
+	return checkRoleGrants(tx, account, roleID)
 }

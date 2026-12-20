@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
-import { ApiError } from "@/lib/http"
+import { ApiError, mutationFailure } from "@/lib/http"
 import { openApi, type OpenApplication, type OpenClient, type OpenClientKind } from "./api"
 import type { ListPage } from "@/lib/list-query"
 import { OpenGrants } from "./open-grants"
@@ -37,6 +37,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
   const [revision, setRevision] = useState(0)
   const [action, setAction] = useState<Action>()
   const [busy, setBusy] = useState(false)
+  const [stale, setStale] = useState(false)
   const [formError, setFormError] = useState("")
   const [notice, setNotice] = useState("")
   const key = JSON.stringify([filters, page, size, revision])
@@ -60,6 +61,8 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
   }, [filters, key, onExpired, page, size, token])
 
   function show(next?: Action) {
+    if (stale) refresh()
+    setStale(false)
     setFormError("")
     setAction(next)
   }
@@ -68,11 +71,24 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
     setRevision((previous) => previous + 1)
   }
 
+  function handleFailure(error: unknown) {
+    if (error instanceof ApiError && error.status === 401) {
+      onExpired(token)
+      return
+    }
+    const creating = (action?.kind === "application" && !action.app) ||
+      (action?.kind === "client" && !action.client)
+    const failure = mutationFailure(error, !creating)
+    setStale(failure.stale)
+    setFormError(failure.message + (failure.stale ? " 关闭弹窗后将自动刷新列表。" : ""))
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!action) return
+    if (!action || busy || stale) return
     const form = new FormData(event.currentTarget)
     setBusy(true)
+    setNotice("")
     setFormError("")
     try {
       if (action.kind === "application") {
@@ -101,15 +117,16 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
       setNotice(action.kind === "rotate" ? "客户端密钥已轮换。" : "已保存配置。")
       refresh()
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) onExpired(token)
-      else setFormError(openError(error))
+      handleFailure(error)
     } finally {
       setBusy(false)
     }
   }
 
   async function deleteApplication(app: OpenApplication) {
+    if (busy || stale) return
     setBusy(true)
+    setNotice("")
     setFormError("")
     try {
       await openApi.deleteOpenApplication(token, app)
@@ -117,8 +134,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
       setNotice("应用及其客户端和授权已删除。")
       refresh()
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) onExpired(token)
-      else setFormError(openError(error))
+      handleFailure(error)
     } finally {
       setBusy(false)
     }
@@ -128,7 +144,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
   if (action?.kind === "application") {
     editor = (
       <RecordDialog title={action.app ? "编辑应用" : "新增应用"} busy={busy} onClose={() => show()}>
-        <RecordForm busy={busy} onCancel={() => show()} onSubmit={submit}>
+        <RecordForm busy={busy} submitDisabled={stale} onCancel={() => show()} onSubmit={submit}>
           <Field label="应用名称"><Input name="name" maxLength={100} required defaultValue={action.app?.name} /></Field>
           <Toggle name="enabled" checked={action.app?.enabled ?? true}>启用应用</Toggle>
           {action.app?.enabled && <p className="text-xs text-muted-foreground">停用应用会撤销其所有客户端的授权会话。</p>}
@@ -144,6 +160,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
         name={app.name}
         description={`将一并删除 ${app.clients.length} 个客户端及其授权记录和令牌。已有登录会话将失效，删除后无法恢复。`}
         busy={busy}
+        confirmDisabled={stale}
         feedback={<FormError message={formError} />}
         onCancel={() => show()}
         onConfirm={() => void deleteApplication(app)}
@@ -153,7 +170,13 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
     const app = current?.result?.data.find((row) => row.id === action.app)
     editor = (
       <RecordDialog title={app ? `${app.name} · 客户端` : "客户端"} onClose={() => show()}>
-        {current?.error && <FormError message={current.error} />}
+        {current?.error && (
+          <>
+            <FormError message={current.error} />
+            <Button variant="outline" onClick={refresh}>重试</Button>
+          </>
+        )}
+        {current?.result && !app && <p role="status">该应用已不在当前列表中，请返回列表重新查询。</p>}
         {!current && <p role="status">正在读取客户端…</p>}
         {app && (
           <div className="grid gap-3">
@@ -181,12 +204,12 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
     )
   } else if (action?.kind === "client") {
     const back = () => show({ kind: "clients", app: action.app })
-    editor = <ClientEditor key={action.client?.id ?? "new"} client={action.client} busy={busy} error={formError} onClose={back} onSubmit={submit} />
+    editor = <ClientEditor key={action.client?.id ?? "new"} client={action.client} busy={busy} stale={stale} error={formError} onClose={back} onSubmit={submit} />
   } else if (action?.kind === "rotate") {
     const back = () => show({ kind: "clients", app: action.app })
     editor = (
       <RecordDialog title="轮换客户端密钥" busy={busy} onClose={back}>
-        <RecordForm busy={busy} onCancel={back} onSubmit={submit}>
+        <RecordForm busy={busy} submitDisabled={stale} onCancel={back} onSubmit={submit}>
           <p className="text-sm">「{action.client.name}」的旧密钥将在保存后立即失效。</p>
           <FormError message={formError} />
         </RecordForm>
@@ -200,7 +223,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
 
   return (
     <AdminList
-      title="应用管理" entity="应用" description="管理桌面 App 与 Web 的登录接入。"
+      title="应用管理" entity="应用"
       loading={!current} error={current?.error} result={current?.result} notice={notice}
       empty="暂无开放平台应用。" editor={editor} rowKey={(row) => row.id}
       search={<ListSearch
@@ -220,15 +243,25 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
         onDelete: () => show({ kind: "delete", app: row }),
         actions: [{ label: "客户端配置", icon: <Blocks />, onSelect: () => show({ kind: "clients", app: row.id }) }],
       })}
+      batch={{
+        token,
+        onExpired,
+        setNotice,
+        resource: "open-applications",
+        record: (row) => row,
+        status: true,
+        delete: true,
+      }}
       onRefresh={refresh} onCreate={() => show({ kind: "application" })}
       onPageChange={setPage} onPageSizeChange={(next) => { setSize(next); setPage(1) }}
     />
   )
 }
 
-function ClientEditor({ client, busy, error, onClose, onSubmit }: {
+function ClientEditor({ client, busy, stale, error, onClose, onSubmit }: {
   client?: OpenClient
   busy: boolean
+  stale: boolean
   error: string
   onClose: () => void
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
@@ -237,7 +270,7 @@ function ClientEditor({ client, busy, error, onClose, onSubmit }: {
   const redirectHint = kind === "DESKTOP" ? "http://127.0.0.1/oauth/callback" : "https://app.example.com/auth/callback"
   return (
     <RecordDialog title={client ? "编辑客户端" : "新增客户端"} busy={busy} onClose={onClose}>
-      <RecordForm busy={busy} onCancel={onClose} onSubmit={onSubmit}>
+      <RecordForm busy={busy} submitDisabled={stale} onCancel={onClose} onSubmit={onSubmit}>
         <Field label="客户端名称"><Input name="name" required maxLength={100} defaultValue={client?.name} /></Field>
         <Field label="客户端类型">
           <select name="kind" className="h-9 rounded-md border bg-background px-3" value={kind} disabled={!!client}

@@ -62,7 +62,7 @@ sh deploy/scripts/up.sh
 docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
 ```
 
-基线 `00041_baseline.sql` 支持空库和 00033 至 00040 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
+基线 `00059_baseline.sql` 支持空库和 00033 至 00058 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
 
 升级前核对[迁移历史与备份要求](../migrations/README.md)。Compose 使用只读根文件系统、移除所有 Linux capabilities 并禁止提权。`/app/logs` 必须单独挂载可写目录，部署前检查 UID 65532 的写权限。已有 `.env` 指定的镜像优先于默认标签。
 
@@ -75,3 +75,7 @@ Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷�
 系统日志按北京时间归档为 `logs/server-YYYY-MM-DD.log` 和 `logs/error-YYYY-MM-DD.log`，采用 JSON 行格式。普通运行和访问日志写入 `server`，错误级别和 HTTP 5xx 写入 `error`。服务启动及跨日写入时清理超过保留天数的归档。
 
 宿主机直跑时可在 `configs/config.local.toml` 的 `[log]` 下设置 `retention_days`。Docker Compose 将 `/app/logs` 挂载到 `compose.yaml` 同目录的 `logs/`，重建容器后日志仍保留。两类日志也继续输出到容器控制台，可用 `docker compose logs zelior` 查看。
+
+## 附件存储
+
+Compose 将本地附件持久化到 attachments 卷，并为大文件上传提供临时空间。S3 策略必须在控制台配置连接。无需预先登记 Endpoint，已有的存储加密密钥应保留并备份，详见[存储配置](../docs/content.md)。所有附件均可公开下载，桶保持私有。备份数据库时同步备份本地卷和桶内对象。详见[附件与站点菜单](../docs/content.md)。

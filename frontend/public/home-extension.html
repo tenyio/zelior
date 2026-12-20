@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<style>
+  body { margin:0; text-align:center; font:14px/1.5 system-ui; color:#475569; overflow:hidden }
+  header,footer { position:absolute; inset-inline:0 }
+  header { top:0 }
+  footer { bottom:0 }
+</style>
+</head>
+<body>
+<header id="header"></header>
+<footer id="footer"></footer>
+<script>
+  // Accept only the embedding site's message in an opaque, sandboxed frame.
+  if (window.parent !== window && window.origin === "null") {
+    window.addEventListener("message", function install(event) {
+      if (event.source !== parent || event.origin !== location.origin || event.data?.type !== "home-extension") return
+      window.removeEventListener("message", install)
+      const { css, header, footer, js } = event.data.content
+      const style = document.createElement("style")
+      style.textContent = css || ""
+      document.head.append(style)
+      document.querySelector("header").innerHTML = header || ""
+      document.querySelector("footer").innerHTML = footer || ""
+      const script = document.createElement("script")
+      script.textContent = js || ""
+      document.body.append(script)
+    })
+  }
+</script>
+</body>
+</html>

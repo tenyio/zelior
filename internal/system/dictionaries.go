@@ -300,23 +300,54 @@ func (d Dictionaries) UpdateItem(ctx context.Context, actor auth.Account, reques
 }
 
 func (d Dictionaries) DeleteType(ctx context.Context, actor auth.Account, requestID string, id, version int64) error {
-	return d.write(ctx, actor, requestID, DictionaryDelete, "DICT_TYPE", func(tx *gorm.DB) (int64, string, error) {
+	return d.BatchDelete(ctx, actor, requestID, map[int64]int64{id: version})
+}
+
+func (d Dictionaries) BatchDelete(ctx context.Context, actor auth.Account, requestID string, versions map[int64]int64) error {
+	return d.changeTypes(ctx, actor, requestID, versions, DictionaryDelete, "")
+}
+
+func (d Dictionaries) BatchStatus(ctx context.Context, actor auth.Account, requestID string, versions map[int64]int64, status string) error {
+	return d.changeTypes(ctx, actor, requestID, versions, DictionaryUpdate, status)
+}
+
+func (d Dictionaries) changeTypes(ctx context.Context, actor auth.Account, requestID string, versions map[int64]int64, operation, status string) error {
+	var codes []string
+	start := time.Now()
+	err := batchWrite(ctx, d.DB, actor, operation, versions, func(tx *gorm.DB, id, version int64) error {
 		row, err := lockDictionaryType(tx, id)
 		if err != nil {
-			return id, "", err
+			return err
 		}
 		if row.Version != version {
-			return id, "", ErrDictionaryVersion
+			return ErrDictionaryVersion
 		}
-		var hasItems bool
-		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM sys_dict_item WHERE type_id = ?)", id).Scan(&hasItems).Error; err != nil {
-			return id, "", err
+		if operation == DictionaryDelete {
+			var hasItems bool
+			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM sys_dict_item WHERE type_id = ?)", id).Scan(&hasItems).Error; err != nil {
+				return err
+			}
+			if hasItems {
+				return ErrDictionaryInUse
+			}
+			if err := tx.Exec("DELETE FROM sys_dict_type WHERE id = ?", id).Error; err != nil {
+				return err
+			}
+		} else {
+			if row.Status == status {
+				return nil
+			}
+			if err := updateDictionaryRow(tx.Table("sys_dict_type").Where("id = ?", id), map[string]any{"status": status}, &row); err != nil {
+				return err
+			}
 		}
-		if hasItems {
-			return id, "", ErrDictionaryInUse
-		}
-		return id, row.Code, tx.Exec("DELETE FROM sys_dict_type WHERE id = ?", id).Error
+		codes = append(codes, row.Code)
+		return auditWrite(tx, requestID, actor.ID, operation, "DICT_TYPE", id, start)
 	})
+	if err == nil {
+		_ = d.cache.InvalidateMany(ctx, codes)
+	}
+	return err
 }
 
 func (d Dictionaries) DeleteItem(ctx context.Context, actor auth.Account, requestID string, parentID, id, version int64) error {
@@ -337,7 +368,15 @@ func (d Dictionaries) DeleteItem(ctx context.Context, actor auth.Account, reques
 }
 
 func (d Dictionaries) DeleteItems(ctx context.Context, actor auth.Account, requestID string, parentID int64, versions map[int64]int64) error {
-	return d.write(ctx, actor, requestID, DictionaryDelete, "DICT_TYPE", func(tx *gorm.DB) (int64, string, error) {
+	return d.changeItems(ctx, actor, requestID, parentID, versions, DictionaryDelete, "")
+}
+
+func (d Dictionaries) BatchItemStatus(ctx context.Context, actor auth.Account, requestID string, parentID int64, versions map[int64]int64, status string) error {
+	return d.changeItems(ctx, actor, requestID, parentID, versions, DictionaryUpdate, status)
+}
+
+func (d Dictionaries) changeItems(ctx context.Context, actor auth.Account, requestID string, parentID int64, versions map[int64]int64, operation, status string) error {
+	return d.write(ctx, actor, requestID, operation, "DICT_TYPE", func(tx *gorm.DB) (int64, string, error) {
 		parent, err := lockDictionaryType(tx, parentID)
 		if err != nil {
 			return parentID, "", err
@@ -357,6 +396,13 @@ func (d Dictionaries) DeleteItems(ctx context.Context, actor auth.Account, reque
 			if row.Version != versions[row.ID] {
 				return parentID, "", ErrDictionaryVersion
 			}
+		}
+		if operation == DictionaryUpdate {
+			result := tx.Exec("UPDATE sys_dict_item SET status=?,version=version+1,updated_at=now() WHERE type_id=? AND id IN ? AND status<>?", status, parentID, ids, status)
+			if result.RowsAffected == 0 {
+				return parentID, "", result.Error
+			}
+			return parentID, parent.Code, result.Error
 		}
 		return parentID, parent.Code, tx.Exec("DELETE FROM sys_dict_item WHERE type_id = ? AND id IN ?", parentID, ids).Error
 	})

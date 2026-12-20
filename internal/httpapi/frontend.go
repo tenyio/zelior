@@ -11,17 +11,31 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"zelior/internal/system"
 )
 
-func registerFrontend(router *gin.Engine, files fs.FS) error {
-	index, err := fs.ReadFile(files, "index.html")
-	if err != nil {
-		return fmt.Errorf("load frontend index: %w", err)
+func registerFrontend(router *gin.Engine, files fs.FS, content system.Content) error {
+	var static http.Handler
+	if files != nil {
+		if _, err := fs.ReadFile(files, "index.html"); err != nil {
+			return fmt.Errorf("load frontend index: %w", err)
+		}
+		static = http.FileServerFS(files)
 	}
-	static := http.FileServerFS(files)
 	router.NoRoute(func(c *gin.Context) {
 		request := c.Request
 		if request.Method != http.MethodGet && request.Method != http.MethodHead || reservedFrontendPath(request.URL.Path) {
+			http.NotFound(c.Writer, request)
+			return
+		}
+		// Explicit API and protocol routes have already taken precedence. Only
+		// look up valid public URLs, never open paths taken from the request.
+		if content.DB != nil {
+			if public := system.PublicAttachmentPath(request.URL.Path); public != "" && serveAttachment(c, content, public, true) {
+				return
+			}
+		}
+		if files == nil {
 			http.NotFound(c.Writer, request)
 			return
 		}
@@ -35,6 +49,13 @@ func registerFrontend(router *gin.Engine, files fs.FS) error {
 			info, err := fs.Stat(files, file)
 			switch {
 			case err == nil && info.Mode().IsRegular() && name == file:
+				if name == "home-extension.html" {
+					// Only this static document can be framed by our own site. Its
+					// opaque origin cannot access the host DOM or credentials.
+					c.Header("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'")
+					c.Header("Cache-Control", "no-cache")
+					c.Header("Referrer-Policy", "no-referrer")
+				}
 				static.ServeHTTP(c.Writer, request)
 				return
 			case (err != nil && !errors.Is(err, fs.ErrNotExist)) || file == "assets" ||
@@ -44,6 +65,13 @@ func registerFrontend(router *gin.Engine, files fs.FS) error {
 			}
 		}
 		c.Header("Cache-Control", "no-cache")
+		// A rebuild can replace the hashed assets while the server is running.
+		index, err := fs.ReadFile(files, "index.html")
+		if err != nil {
+			c.Header("Retry-After", "1")
+			http.Error(c.Writer, "Frontend temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		c.Header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' https: http:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
 		http.ServeContent(c.Writer, request, "index.html", time.Time{}, bytes.NewReader(index))
 	})

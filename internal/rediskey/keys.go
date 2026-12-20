@@ -8,6 +8,8 @@ import (
 
 const DefaultPrefix = "zelior"
 
+func AccessChanges(prefix string) string { return prefix + ":auth:access-changes" }
+
 func OpenFlow(prefix, digest string) string {
 	return prefix + ":open:flow:" + digest
 }

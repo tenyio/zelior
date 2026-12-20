@@ -71,41 +71,12 @@ func TestAuthenticationFlow(t *testing.T) {
 	}
 	request(http.MethodGet, "/api/v1/me", nil, token, http.StatusOK)
 	request(http.MethodGet, "/api/v1/me", nil, "", http.StatusUnauthorized)
-	const accountMenus = "/api/v1/me/menus"
-	request(http.MethodGet, accountMenus, nil, "", http.StatusUnauthorized)
-	readMenus := func(token string) auth.MenuAccess { return f.readMenus(t, token) }
-	managementCatalog := func(menu auth.Menu) bool {
-		return menu.Kind == "CATALOG" && menu.ParentID == nil && menu.Title == "系统管理"
+	const accountAccess = "/api/v1/me/permissions"
+	request(http.MethodGet, accountAccess, nil, "", http.StatusUnauthorized)
+	readAccess := func(token string) auth.Access { return f.readAccess(t, token) }
+	if access := readAccess(token); !access.IsSuperAdmin || !slices.Contains(access.Permissions, system.RoleGrant) {
+		t.Fatal("missing super administrator access")
 	}
-	access := readMenus(token)
-	catalogIndex := slices.IndexFunc(access.Menus, managementCatalog)
-	if !access.IsSuperAdmin || catalogIndex < 0 || !slices.Contains(access.Permissions, system.RoleGrant) {
-		t.Fatalf("super administrator menu access: %+v", access)
-	}
-	for _, group := range []struct {
-		title  string
-		routes []string
-	}{
-		{"系统管理", []string{"/users", "/roles", "/menus"}},
-		{"系统配置", []string{"/parameters", "/dict-types"}},
-		{"运维审计", []string{"/operation-logs", "/login-logs", "/monitor"}},
-	} {
-		index := slices.IndexFunc(access.Menus, func(menu auth.Menu) bool {
-			return menu.Kind == "CATALOG" && menu.ParentID == nil && menu.Title == group.title
-		})
-		if index < 0 {
-			t.Fatalf("missing catalog %s", group.title)
-		}
-		for _, route := range group.routes {
-			if !slices.ContainsFunc(access.Menus, func(menu auth.Menu) bool {
-				return menu.Kind == "PAGE" && menu.ParentID != nil && *menu.ParentID == access.Menus[index].ID &&
-					menu.RoutePath != nil && *menu.RoutePath == route
-			}) {
-				t.Fatalf("expected %s under %s", route, group.title)
-			}
-		}
-	}
-	catalogID := access.Menus[catalogIndex].ID
 	cookieOnly := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 	cookieOnly.AddCookie(&http.Cookie{Name: "Admin-Token", Value: token})
 	response := httptest.NewRecorder()
@@ -118,7 +89,12 @@ func TestAuthenticationFlow(t *testing.T) {
 	token = login(oldPassword)
 	otherSession := login(oldPassword)
 	request(http.MethodPost, "/api/v1/me/password", map[string]string{"current_password": oldPassword, "new_password": newPassword[:9]}, token, http.StatusBadRequest)
-	request(http.MethodPost, "/api/v1/me/password", map[string]string{"current_password": oldPassword, "new_password": newPassword}, token, http.StatusNoContent)
+	request(http.MethodPost, "/api/v1/me/password", map[string]string{"current_password": oldPassword, "new_password": newPassword}, token, http.StatusBadRequest)
+	if err := db.Exec("UPDATE sys_user SET email='admin@qq.com',email_verified=true WHERE username='admin'").Error; err != nil {
+		t.Fatal(err)
+	}
+	request("POST", "/api/v1/me/email-code", map[string]string{"purpose": "change-password", "email": "admin@qq.com"}, token, 200)
+	request(http.MethodPost, "/api/v1/me/password", map[string]string{"current_password": oldPassword, "new_password": newPassword, "email_code": f.mailbox.code()}, token, http.StatusNoContent)
 	request(http.MethodGet, "/api/v1/me", nil, otherSession, http.StatusUnauthorized)
 	token = login(newPassword)
 	request(http.MethodGet, "/api/v1/me", nil, token, http.StatusOK)
@@ -180,13 +156,8 @@ func TestAuthenticationFlow(t *testing.T) {
 			}
 		}
 	})
-	if access := readMenus(operator); access.IsSuperAdmin || len(access.Menus) != 2 ||
-		!slices.ContainsFunc(access.Menus, managementCatalog) ||
-		!slices.ContainsFunc(access.Menus, func(menu auth.Menu) bool {
-			return menu.Kind == "PAGE" && menu.ParentID != nil && *menu.ParentID == catalogID &&
-				menu.PermissionCode != nil && *menu.PermissionCode == system.UserList
-		}) || !slices.Equal(access.Permissions, []string{system.UserList}) {
-		t.Fatalf("list grant should expose the seeded page and its catalog: %+v", access)
+	if access := readAccess(operator); access.IsSuperAdmin || !access.CanAccessConsole || !slices.Equal(access.Permissions, []string{system.UserList}) {
+		t.Fatalf("unexpected operator permissions: %+v", access)
 	}
 	request(http.MethodGet, "/api/v1/users", nil, "", http.StatusUnauthorized)
 	list := request(http.MethodGet, "/api/v1/users?username=ADMIN&status=ENABLED", nil, operator, http.StatusOK)
@@ -265,7 +236,7 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(http.MethodGet, "/api/v1/users", nil, operator, http.StatusForbidden)
-	if err := db.Exec(`UPDATE sys_menu SET status = 'DISABLED' WHERE permission_code = 'system:user:create'`).Error; err != nil {
+	if err := db.Exec("DELETE FROM sys_role_permission WHERE permission_code = 'system:user:create'").Error; err != nil {
 		t.Fatal(err)
 	}
 	request(http.MethodPost, "/api/v1/users", newUser, operator, http.StatusForbidden)
@@ -373,11 +344,13 @@ func TestAuthenticationFlow(t *testing.T) {
 	if err := db.Exec(`INSERT INTO sys_user_role (user_id, role_id) SELECT ?, id FROM sys_role WHERE code = 'reader'`, result.Data.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	conflict = request(http.MethodDelete, newUserPath+"?version=3", nil, operator, http.StatusConflict)
+	// The disabled reader still holds permissions the operator cannot manage.
+	request(http.MethodDelete, newUserPath+"?version=7", nil, operator, http.StatusForbidden)
+	conflict = request(http.MethodDelete, newUserPath+"?version=3", nil, token, http.StatusConflict)
 	if !strings.Contains(conflict.Body.String(), "VERSION_CONFLICT") {
 		t.Fatalf("expected stale delete version rejection: %s", conflict.Body)
 	}
-	request(http.MethodDelete, newUserPath+"?version=7", nil, operator, http.StatusNoContent)
+	request(http.MethodDelete, newUserPath+"?version=7", nil, token, http.StatusNoContent)
 	request(http.MethodGet, newUserPath, nil, token, http.StatusNotFound)
 	request(http.MethodGet, "/api/v1/me", nil, newCredentials.Data.Token, http.StatusUnauthorized)
 	var remainingRoles, deletedLogs int64
@@ -415,7 +388,7 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatalf("unexpected filtered role page: %s", roleList.Body)
 	}
 	var roleGrants, roleAudits int64
-	if err := db.Table("sys_role_menu").Where("role_id = ?", roleResponse.Data.ID).Count(&roleGrants).Error; err != nil || roleGrants != 0 {
+	if err := db.Table("sys_role_permission").Where("role_id = ?", roleResponse.Data.ID).Count(&roleGrants).Error; err != nil || roleGrants != 0 {
 		t.Fatalf("expected no inherited menu grants, got %d: %v", roleGrants, err)
 	}
 	if err := db.Table("sys_operation_log").Where("operation_code = ? AND target_type = ? AND target_id = ? AND result = ?",
@@ -442,8 +415,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	}
 	request(http.MethodPatch, rolePath, renameRole, operator, http.StatusConflict)
 	request(http.MethodDelete, rolePath+"?version=1", nil, operator, http.StatusConflict)
-	if err := db.Exec(`INSERT INTO sys_role_menu (role_id, menu_id)
-		SELECT ?, id FROM sys_menu WHERE permission_code = ?`, roleResponse.Data.ID, system.RoleRead).Error; err != nil {
+	if err := db.Exec("INSERT INTO sys_role_permission(role_id,permission_code) VALUES (?,?)", roleResponse.Data.ID, system.RoleRead).Error; err != nil {
 		t.Fatal(err)
 	}
 	enableRole := map[string]any{"version": 2, "status": "ENABLED"}
@@ -462,14 +434,11 @@ func TestAuthenticationFlow(t *testing.T) {
 	request(http.MethodGet, rolePath, nil, token, http.StatusNotFound)
 	request(http.MethodGet, "/api/v1/me", nil, operator, http.StatusOK)
 	request(http.MethodGet, superRolePath, nil, operator, http.StatusForbidden)
-	if err := db.Table("sys_role_menu").Where("role_id = ?", roleResponse.Data.ID).Count(&roleGrants).Error; err != nil || roleGrants != 0 {
+	if err := db.Table("sys_role_permission").Where("role_id = ?", roleResponse.Data.ID).Count(&roleGrants).Error; err != nil || roleGrants != 0 {
 		t.Fatalf("wanted removed role grants, got %d: %v", roleGrants, err)
 	}
 	if err := db.Table("sys_user_role").Where("role_id = ?", roleResponse.Data.ID).Count(&roleGrants).Error; err != nil || roleGrants != 0 {
 		t.Fatalf("wanted removed user role links, got %d: %v", roleGrants, err)
-	}
-	if err := db.Table("sys_menu").Where("permission_code = ?", system.RoleRead).Count(&roleGrants).Error; err != nil || roleGrants != 1 {
-		t.Fatalf("wanted the granted menu to remain, got %d: %v", roleGrants, err)
 	}
 	if err := db.Table("sys_operation_log").Where("operation_code IN ? AND target_type = ? AND target_id = ? AND result = ?",
 		[]string{system.RoleUpdate, system.RoleDelete}, "ROLE", roleResponse.Data.ID, "SUCCESS").Count(&roleAudits).Error; err != nil || roleAudits != 5 {
@@ -538,7 +507,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	saveRoles(rolesPath, afterCascade+2, []string{}, token, http.StatusOK)
 	request(http.MethodGet, "/api/v1/users", nil, operator, http.StatusForbidden)
 	request(http.MethodGet, "/api/v1/me", nil, operator, http.StatusOK)
-	if access := readMenus(operator); len(access.Menus) != 0 || len(access.Permissions) != 0 {
+	if access := readAccess(operator); access.CanAccessConsole || len(access.Permissions) != 0 {
 		t.Fatalf("menu access after revoking all roles: %+v", access)
 	}
 	var grantAudits int64
@@ -546,184 +515,46 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatalf("wanted three role assignment audits, got %d: %v", grantAudits, err)
 	}
 
-	menusPath := "/api/v1/roles/" + readerID + "/menus"
-	saveMenus := func(path string, version int, ids []string, actor string, expected int) {
+	grantsPath := "/api/v1/roles/" + readerID + "/permissions"
+	savePermissions := func(path string, version int, ids []string, actor string, expected int) {
 		t.Helper()
-		request(http.MethodPut, path, map[string]any{"version": version, "menu_ids": ids}, actor, expected)
+		request(http.MethodPut, path, map[string]any{"version": version, "permission_codes": ids}, actor, expected)
 	}
-	request(http.MethodGet, menusPath, nil, operator, http.StatusForbidden)
-	request(http.MethodGet, superRolePath+"/menus", nil, token, http.StatusForbidden)
-	saveMenus(superRolePath+"/menus", 1, []string{}, token, http.StatusForbidden)
-	menuSelection := request(http.MethodGet, menusPath, nil, token, http.StatusOK)
-	var menuResult struct{ Data system.RoleMenuSelection }
-	if err := json.Unmarshal(menuSelection.Body.Bytes(), &menuResult); err != nil || menuResult.Data.Version != 1 {
-		t.Fatalf("unexpected role menu selection: %s", menuSelection.Body)
-	}
-	var listMenu, readMenu string
-	for _, menu := range menuResult.Data.Menus {
-		if menu.PermissionCode == nil {
-			continue
-		}
-		switch *menu.PermissionCode {
-		case system.UserList:
-			if !menu.Assigned || !menu.Enabled {
-				t.Fatalf("existing menu assignment was not preserved: %+v", menu)
-			}
-			listMenu = strconv.FormatInt(menu.ID, 10)
-		case system.RoleRead:
-			if menu.Assigned || !menu.Grantable || menu.ParentID == nil {
-				t.Fatalf("expected a grantable operation under the role page: %+v", menu)
-			}
-			readMenu = strconv.FormatInt(menu.ID, 10)
-		}
-	}
-	var disabledMenu string
-	if err := db.Raw(`SELECT id::text FROM sys_menu WHERE permission_code = ?`, system.UserCreate).Row().Scan(&disabledMenu); err != nil {
-		t.Fatal(err)
-	}
+	request(http.MethodGet, grantsPath, nil, operator, http.StatusForbidden)
+	request(http.MethodGet, superRolePath+"/permissions", nil, token, http.StatusForbidden)
+	savePermissions(superRolePath+"/permissions", 1, []string{}, token, http.StatusForbidden)
+	listCode, readCode := system.UserList, system.RoleRead
 	grantCreator(system.RoleGrant)
 	saveRoles(rolesPath, afterCascade+3, []string{creatorID, readerID}, token, http.StatusOK)
-	menuSelection = request(http.MethodGet, menusPath, nil, operator, http.StatusOK)
-	if err := json.Unmarshal(menuSelection.Body.Bytes(), &menuResult); err != nil ||
-		!slices.ContainsFunc(menuResult.Data.Menus, func(menu system.RoleMenuOption) bool {
-			return strconv.FormatInt(menu.ID, 10) == listMenu && menu.Grantable
-		}) ||
-		!slices.ContainsFunc(menuResult.Data.Menus, func(menu system.RoleMenuOption) bool {
-			return strconv.FormatInt(menu.ID, 10) == readMenu && !menu.Grantable
-		}) {
-		t.Fatalf("unexpected grantable menus for delegated operator: %s", menuSelection.Body)
+	permissionResponse := request(http.MethodGet, grantsPath, nil, operator, http.StatusOK)
+	var sel struct {
+		Data system.RolePermissionSelection
+	}
+	if err := json.Unmarshal(permissionResponse.Body.Bytes(), &sel); err != nil || sel.Data.Version != 1 ||
+		!slices.ContainsFunc(sel.Data.Permissions, func(p system.PermissionOption) bool { return p.Code == listCode && p.Grantable && p.Assigned }) ||
+		!slices.ContainsFunc(sel.Data.Permissions, func(p system.PermissionOption) bool { return p.Code == readCode && !p.Grantable && !p.Assigned }) {
+		t.Fatalf("invalid permission scope: %s", permissionResponse.Body)
 	}
 	request(http.MethodGet, superRolePath, nil, operator, http.StatusForbidden)
-	saveMenus(menusPath, 1, []string{listMenu, listMenu}, token, http.StatusBadRequest)
-	saveMenus(menusPath, 1, []string{"9223372036854775807"}, token, http.StatusNotFound)
-	saveMenus(menusPath, 1, []string{listMenu, disabledMenu}, token, http.StatusConflict)
-	saveMenus(menusPath, 1, []string{listMenu, readMenu}, operator, http.StatusForbidden)
-	saveMenus(menusPath, 1, []string{listMenu, readMenu}, token, http.StatusOK)
+	savePermissions(grantsPath, 1, []string{"unregistered"}, token, http.StatusBadRequest)
+	savePermissions(grantsPath, 1, []string{"open:application:manage"}, token, http.StatusBadRequest)
+	savePermissions(grantsPath, 1, []string{listCode, listCode}, token, http.StatusBadRequest)
+	savePermissions(grantsPath, 1, []string{listCode, readCode}, operator, http.StatusForbidden)
+	savePermissions(grantsPath, 1, []string{listCode, readCode}, token, http.StatusOK)
 	request(http.MethodGet, superRolePath, nil, operator, http.StatusOK)
-	if access := readMenus(operator); !slices.Contains(access.Permissions, system.RoleRead) {
+	if access := readAccess(operator); !slices.Contains(access.Permissions, system.RoleRead) {
 		t.Fatalf("new menu grant was missing: %+v", access)
 	}
-	saveMenus(menusPath, 1, []string{}, token, http.StatusConflict)
-	saveMenus(menusPath, 2, []string{readMenu, listMenu}, token, http.StatusOK)
-	saveMenus(menusPath, 2, []string{}, token, http.StatusOK)
+	savePermissions(grantsPath, 1, []string{}, token, http.StatusConflict)
+	savePermissions(grantsPath, 2, []string{readCode, listCode}, token, http.StatusOK)
+	savePermissions(grantsPath, 2, []string{}, token, http.StatusOK)
 	request(http.MethodGet, superRolePath, nil, operator, http.StatusForbidden)
-	if access := readMenus(operator); slices.Contains(access.Permissions, system.RoleRead) {
+	if access := readAccess(operator); slices.Contains(access.Permissions, system.RoleRead) {
 		t.Fatalf("revoked permission appeared in menu access: %+v", access)
 	}
 	if err := db.Table("sys_operation_log").Where("operation_code = ? AND target_type = 'ROLE' AND result = 'SUCCESS'", system.RoleGrant).Count(&grantAudits).Error; err != nil || grantAudits != 2 {
 		t.Fatalf("wanted two menu assignment audits, got %d: %v", grantAudits, err)
 	}
-	var pageID string
-	if err := db.Raw(`WITH parent AS (
-		INSERT INTO sys_menu (kind, title, permission_code) VALUES ('CATALOG', '测试目录', 'test:catalog') RETURNING id
-	)
-	INSERT INTO sys_menu (parent_id, kind, title, route_path, permission_code)
-	SELECT id, 'PAGE', '测试页面', '/test', 'test:page' FROM parent RETURNING id::text`).Row().Scan(&pageID); err != nil {
-		t.Fatal(err)
-	}
-	saveMenus(menusPath, 3, []string{pageID}, token, http.StatusOK)
-	access = readMenus(operator)
-	hasTestPage := func(menu auth.Menu) bool { return strconv.FormatInt(menu.ID, 10) == pageID && menu.ParentID != nil }
-	hasTestCatalog := func(menu auth.Menu) bool { return menu.PermissionCode != nil && *menu.PermissionCode == "test:catalog" }
-	if !slices.ContainsFunc(access.Menus, hasTestPage) || !slices.ContainsFunc(access.Menus, hasTestCatalog) ||
-		!slices.Contains(access.Permissions, "test:page") || slices.Contains(access.Permissions, "test:catalog") {
-		t.Fatalf("display ancestry does not grant ancestor permissions: %+v", access)
-	}
-	if err := db.Exec(`UPDATE sys_menu SET status = 'DISABLED' WHERE permission_code = 'test:catalog'`).Error; err != nil {
-		t.Fatal(err)
-	}
-	access = readMenus(operator)
-	if slices.ContainsFunc(access.Menus, hasTestPage) || slices.Contains(access.Permissions, "test:page") {
-		t.Fatalf("page below disabled ancestor appeared in menu access: %+v", access)
-	}
-	const menusAPI = "/api/v1/menus"
-	request(http.MethodGet, menusAPI+"/tree", nil, "", http.StatusUnauthorized)
-	request(http.MethodGet, menusAPI+"/tree", nil, operator, http.StatusForbidden)
-	grantCreator(system.MenuList)
-	request(http.MethodGet, menusAPI+"/tree", nil, operator, http.StatusOK)
-	catalogInput := map[string]any{"kind": "CATALOG", "title": "报表目录", "icon": "folder", "icon_color": "#2563EB"}
-	request(http.MethodPost, menusAPI, catalogInput, operator, http.StatusForbidden)
-	createMenu := func(input map[string]any) system.Menu {
-		t.Helper()
-		response := request(http.MethodPost, menusAPI, input, token, http.StatusCreated)
-		var result struct{ Data system.Menu }
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Data.ID < 1 || result.Data.Version != 1 {
-			t.Fatalf("unexpected menu creation response: %s", response.Body)
-		}
-		return result.Data
-	}
-	menuPath := func(menu system.Menu) string { return fmt.Sprintf("%s/%d", menusAPI, menu.ID) }
-	idString := func(menu system.Menu) string { return strconv.FormatInt(menu.ID, 10) }
-	catalog := createMenu(catalogInput)
-	if catalog.Icon == nil || *catalog.Icon != "folder" || catalog.IconColor == nil || *catalog.IconColor != "#2563EB" {
-		t.Fatalf("expected the created catalog icon: %+v", catalog)
-	}
-	nested := createMenu(map[string]any{"kind": "CATALOG", "title": "报表分组", "parent_id": idString(catalog)})
-	if nested.ParentID == nil || *nested.ParentID != catalog.ID {
-		t.Fatalf("unexpected parent of created menu: %+v", nested)
-	}
-	request(http.MethodPatch, menuPath(catalog), map[string]any{"version": 1, "parent_id": idString(nested)}, token, http.StatusBadRequest)
-	request(http.MethodDelete, menuPath(catalog)+"?version=2", nil, token, http.StatusConflict)
-	request(http.MethodGet, menuPath(catalog), nil, operator, http.StatusForbidden)
-	grantCreator(system.MenuRead)
-	request(http.MethodGet, menuPath(catalog), nil, operator, http.StatusOK)
-	request(http.MethodPatch, menuPath(nested), map[string]any{"version": 1, "permission_code": "test:changed"}, token, http.StatusBadRequest)
-	request(http.MethodPatch, menuPath(nested), map[string]any{"version": 1, "title": "报表分组更新", "parent_id": nil}, token, http.StatusOK)
-	request(http.MethodPatch, menuPath(nested), map[string]any{"version": 1, "sort_order": 2}, token, http.StatusConflict)
-	request(http.MethodPost, menusAPI, map[string]any{"kind": "PAGE", "title": "外部页面", "route_path": "//example.com"}, token, http.StatusBadRequest)
-	menuPage := createMenu(map[string]any{"kind": "PAGE", "title": "报表页面", "route_path": "/reports", "parent_id": idString(nested)})
-	historyPage := createMenu(map[string]any{"kind": "PAGE", "title": "历史报表", "route_path": "#reports/history", "parent_id": idString(nested)})
-	if menuPage.RoutePath == nil || *menuPage.RoutePath != "/reports" ||
-		historyPage.RoutePath == nil || *historyPage.RoutePath != "/reports/history" {
-		t.Fatalf("unexpected canonical menu paths: %+v, %+v", menuPage, historyPage)
-	}
-	buttonInput := map[string]any{"kind": "BUTTON", "title": "导出报表", "permission_code": "test:export"}
-	request(http.MethodPost, menusAPI, buttonInput, token, http.StatusBadRequest)
-	buttonInput["parent_id"] = idString(menuPage)
-	menuButton := createMenu(buttonInput)
-	request(http.MethodPost, menusAPI, buttonInput, token, http.StatusConflict)
-	saveMenus(menusPath, 4, []string{idString(nested), idString(menuButton)}, token, http.StatusOK)
-	if !slices.Contains(readMenus(operator).Permissions, "test:export") {
-		t.Fatal("new menu button was not grantable")
-	}
-	request(http.MethodPatch, menuPath(menuPage), map[string]any{"version": 1, "status": "DISABLED"}, token, http.StatusOK)
-	if slices.Contains(readMenus(operator).Permissions, "test:export") {
-		t.Fatal("disabling a menu page left its button active")
-	}
-	request(http.MethodPatch, menuPath(menuPage), map[string]any{"version": 2, "status": "ENABLED"}, token, http.StatusOK)
-	if !slices.Contains(readMenus(operator).Permissions, "test:export") {
-		t.Fatal("re-enabling the menu did not restore its grant")
-	}
-	request(http.MethodDelete, menuPath(nested)+"?version=2", nil, operator, http.StatusForbidden)
-	deletedTree := request(http.MethodDelete, menuPath(nested)+"?version=2", nil, token, http.StatusNoContent)
-	for _, menu := range []system.Menu{nested, menuPage, historyPage, menuButton} {
-		request(http.MethodGet, menuPath(menu), nil, token, http.StatusNotFound)
-	}
-	var remainingLinks, roleVersion, deleteAudits int64
-	if err := db.Table("sys_role_menu").Where("role_id = ?", readerID).Count(&remainingLinks).Error; err != nil || remainingLinks != 0 {
-		t.Fatalf("expected the role's two menu bindings to be deleted, remaining=%d: %v", remainingLinks, err)
-	}
-	if err := db.Raw(`SELECT version FROM sys_role WHERE id = ?`, readerID).Row().Scan(&roleVersion); err != nil || roleVersion != 6 {
-		t.Fatalf("expected the retained role to advance one version, version=%d: %v", roleVersion, err)
-	}
-	if err := db.Table("sys_operation_log").Where("request_id = ? AND operation_code = ? AND target_id = ? AND result = 'SUCCESS'",
-		deletedTree.Header().Get("X-Request-ID"), system.MenuDelete, nested.ID).Count(&deleteAudits).Error; err != nil || deleteAudits != 1 {
-		t.Fatalf("expected a cascade deletion audit, count=%d: %v", deleteAudits, err)
-	}
-	access = readMenus(operator)
-	if slices.Contains(access.Permissions, "test:export") || !slices.Contains(access.Permissions, system.MenuList) {
-		t.Fatalf("unexpected permissions after cascade deletion: %+v", access)
-	}
-	var seededMenuID, seededMenuVersion int64
-	if err := db.Raw(`SELECT id, version FROM sys_menu WHERE permission_code = ?`, system.MenuList).Row().Scan(&seededMenuID, &seededMenuVersion); err != nil {
-		t.Fatal(err)
-	}
-	request(http.MethodDelete, fmt.Sprintf("%s/%d?version=%d", menusAPI, seededMenuID, seededMenuVersion), nil, token, http.StatusForbidden)
-	protectedParent := request(http.MethodDelete, fmt.Sprintf("%s/%d?version=1", menusAPI, catalogID), nil, token, http.StatusForbidden)
-	if !strings.Contains(protectedParent.Body.String(), "BUILT_IN_MENU_PROTECTED") {
-		t.Fatalf("expected built-in descendant to protect the entire subtree: %s", protectedParent.Body)
-	}
-	request(http.MethodGet, fmt.Sprintf("%s/%d", menusAPI, seededMenuID), nil, token, http.StatusOK)
 	const auditAPI = "/api/v1/operation-logs"
 	request(http.MethodGet, auditAPI, nil, "", http.StatusUnauthorized)
 	request(http.MethodGet, auditAPI, nil, operator, http.StatusForbidden)
@@ -792,31 +623,17 @@ func TestAuthenticationFlow(t *testing.T) {
 	request(http.MethodGet, loginLogPath, nil, operator, http.StatusForbidden)
 	grantCreator(system.LoginLogRead)
 	request(http.MethodGet, loginLogPath, nil, operator, http.StatusOK)
-	for _, target := range []string{"//example.com", "javascript:alert(1)", "https://user:secret@example.com", "https://"} {
-		request(http.MethodPost, menusAPI, map[string]any{"kind": "PAGE", "title": "非法地址", "open_mode": "IFRAME", "target_url": target}, token, http.StatusBadRequest)
-	}
-	frame := createMenu(map[string]any{"kind": "PAGE", "title": "外部报表", "open_mode": "IFRAME", "target_url": "https://example.com/report?year=2026"})
-	if frame.OpenMode != "IFRAME" || frame.TargetURL == nil || *frame.TargetURL != "https://example.com/report?year=2026" || frame.RoutePath != nil {
-		t.Fatalf("unexpected embedded page destination: %+v", frame)
-	}
-	request(http.MethodPatch, fmt.Sprintf("%s/%d", menusAPI, seededMenuID), map[string]any{
-		"version": seededMenuVersion, "open_mode": "NEW_WINDOW", "target_url": "https://example.com/",
-	}, token, http.StatusBadRequest)
-	frameVisible := func(menu auth.Menu) bool { return menu.ID == frame.ID }
-	if slices.ContainsFunc(readMenus(operator).Menus, frameVisible) {
-		t.Fatal("ungranted embedded page was visible")
-	}
 	scopedRoleResponse := request(http.MethodPost, "/api/v1/roles",
-		map[string]string{"code": "FRAME_SCOPE", "name": "外部入口授权"}, token, http.StatusCreated)
+		map[string]string{"code": "DICT_SCOPE", "name": "字典授权"}, token, http.StatusCreated)
 	var scopedRole struct{ Data system.Role }
 	if err := json.Unmarshal(scopedRoleResponse.Body.Bytes(), &scopedRole); err != nil || scopedRole.Data.ID < 1 {
 		t.Fatalf("unexpected scoped role: %s", scopedRoleResponse.Body)
 	}
 	scopedRoleID := strconv.FormatInt(scopedRole.Data.ID, 10)
 	scopedRolePath := "/api/v1/roles/" + scopedRoleID
-	saveMenus(scopedRolePath+"/menus", 1, []string{idString(frame)}, token, http.StatusOK)
+	savePermissions(scopedRolePath+"/permissions", 1, []string{system.DictionaryList}, token, http.StatusOK)
 	scopedUserResponse := request(http.MethodPost, "/api/v1/users",
-		map[string]string{"username": "frame-user", "display_name": "外部入口用户"}, token, http.StatusCreated)
+		map[string]string{"username": "dict-user", "display_name": "字典用户"}, token, http.StatusCreated)
 	var scopedUser struct{ Data system.User }
 	if err := json.Unmarshal(scopedUserResponse.Body.Bytes(), &scopedUser); err != nil || scopedUser.Data.ID < 1 {
 		t.Fatalf("unexpected scoped user: %s", scopedUserResponse.Body)
@@ -829,59 +646,12 @@ func TestAuthenticationFlow(t *testing.T) {
 	enableScopedRole := map[string]any{"version": 3, "status": "ENABLED"}
 	request(http.MethodPatch, scopedRolePath, enableScopedRole, operator, http.StatusForbidden)
 
-	saveMenus(menusPath, 6, []string{idString(frame)}, operator, http.StatusForbidden)
-	saveMenus(menusPath, 6, []string{idString(frame)}, token, http.StatusOK)
+	savePermissions(grantsPath, 3, []string{system.DictionaryList}, operator, http.StatusForbidden)
+	savePermissions(grantsPath, 3, []string{system.DictionaryList}, token, http.StatusOK)
 	request(http.MethodPatch, scopedRolePath, enableScopedRole, operator, http.StatusOK)
 	savePassword(scopedUserPath, 2, operator, http.StatusOK)
-	if !slices.ContainsFunc(readMenus(operator).Menus, func(menu auth.Menu) bool {
-		return frameVisible(menu) && menu.OpenMode == "IFRAME" && menu.TargetURL != nil && *menu.TargetURL == *frame.TargetURL
-	}) {
-		t.Fatal("granted embedded page destination was missing")
-	}
-	request(http.MethodPatch, menuPath(frame), map[string]any{
-		"version": 1, "open_mode": "NEW_WINDOW", "target_url": "http://localhost:3000/dashboard",
-	}, token, http.StatusOK)
-	if !slices.ContainsFunc(readMenus(operator).Menus, func(menu auth.Menu) bool {
-		return frameVisible(menu) && menu.OpenMode == "NEW_WINDOW" && menu.TargetURL != nil && *menu.TargetURL == "http://localhost:3000/dashboard"
-	}) {
-		t.Fatal("new-window destination did not replace the iframe configuration")
-	}
-	request(http.MethodPatch, menuPath(frame), map[string]any{
-		"version": 2, "open_mode": "INTERNAL", "route_path": "/reports",
-	}, token, http.StatusOK)
-	if !slices.ContainsFunc(readMenus(operator).Menus, func(menu auth.Menu) bool {
-		return frameVisible(menu) && menu.OpenMode == "INTERNAL" && menu.TargetURL == nil && menu.RoutePath != nil && *menu.RoutePath == "/reports"
-	}) {
-		t.Fatal("internal mode did not clear the external target")
-	}
-	request(http.MethodPatch, menuPath(catalog), map[string]any{"version": 1, "icon": "<svg>"}, token, http.StatusBadRequest)
-	request(http.MethodPatch, menuPath(catalog), map[string]any{"version": 1, "icon_color": "red"}, token, http.StatusBadRequest)
-	request(http.MethodPatch, menuPath(catalog), map[string]any{"version": 1, "icon": "chart-bar", "icon_color": "#16A34A"}, token, http.StatusOK)
-	if !slices.ContainsFunc(readMenus(token).Menus, func(menu auth.Menu) bool {
-		return menu.ID == catalog.ID && menu.Icon != nil && *menu.Icon == "chart-bar" &&
-			menu.IconColor != nil && *menu.IconColor == "#16A34A"
-	}) {
-		t.Fatal("updated icon was missing from navigation")
-	}
-	request(http.MethodPatch, menuPath(catalog), map[string]any{"version": 2, "icon": nil}, token, http.StatusOK)
-	if !slices.ContainsFunc(readMenus(token).Menus, func(menu auth.Menu) bool {
-		return menu.ID == catalog.ID && menu.Icon == nil && menu.IconColor == nil
-	}) {
-		t.Fatal("resetting the icon did not restore the default")
-	}
-	request(http.MethodPatch, menuPath(catalog), map[string]any{"version": 3, "icon_color": "#16A34A"}, token, http.StatusBadRequest)
-	bulkMenus := make([]string, 0, 1600)
-	if err := db.Raw(`INSERT INTO sys_menu (kind, title)
-		SELECT 'CATALOG', '批量授权 ' || n FROM generate_series(1, 1600) n RETURNING id::text`).Scan(&bulkMenus).Error; err != nil {
-		t.Fatal(err)
-	}
-	saveMenus(scopedRolePath+"/menus", 4, bulkMenus, token, http.StatusOK)
-	var bulkCount int64
-	if err := db.Table("sys_role_menu").Where("role_id = ?", scopedRole.Data.ID).Count(&bulkCount).Error; err != nil || bulkCount != int64(len(bulkMenus)) {
-		t.Fatalf("bulk assignment count = %d, want %d: %v", bulkCount, len(bulkMenus), err)
-	}
-	oversized := request(http.MethodPut, scopedRolePath+"/menus",
-		map[string]any{"version": 5, "menu_ids": []string{strings.Repeat("1", maxAssignmentBody)}}, token, http.StatusRequestEntityTooLarge)
+	oversized := request(http.MethodPut, scopedRolePath+"/permissions",
+		map[string]any{"version": 5, "permission_codes": []string{strings.Repeat("1", maxAssignmentBody)}}, token, http.StatusRequestEntityTooLarge)
 	if !strings.Contains(oversized.Body.String(), "REQUEST_TOO_LARGE") {
 		t.Fatalf("unexpected oversized response: %s", oversized.Body)
 	}
@@ -894,22 +664,40 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatalf("unexpected assignment limit response: %s", countExceeded.Body)
 	}
 
+	request(http.MethodPatch, "/api/v1/me", map[string]string{"bio": "no address"}, operator, http.StatusBadRequest)
+	f.seedProfileEmails(t)
+	request(http.MethodPatch, "/api/v1/me", map[string]string{"display_name": " 管理员 "}, operator, http.StatusBadRequest)
 	profileInput := map[string]string{"display_name": "  值班操作员  "}
 	request(http.MethodPatch, "/api/v1/me", profileInput, "", http.StatusUnauthorized)
 	request(http.MethodPatch, "/api/v1/me", map[string]string{"display_name": "  "}, operator, http.StatusBadRequest)
 	request(http.MethodPatch, "/api/v1/me", map[string]string{"display_name": "测试", "username": "renamed"}, operator, http.StatusBadRequest)
 	request(http.MethodPatch, "/api/v1/me", map[string]any{"display_name": "测试", "profile_links": []string{"javascript:alert(1)"}}, operator, http.StatusBadRequest)
+	for _, icons := range [][]string{{}, {"<svg>"}, {"/files/missing.png"}} {
+		request(http.MethodPatch, "/api/v1/me", map[string]any{"profile_links": []string{"https://example.com/notes"}, "profile_link_icons": icons}, operator, http.StatusBadRequest)
+	}
+
+	linkURLs, linkIcons := make([]string, 10), make([]string, 10)
+	for i := range linkURLs {
+		linkURLs[i] = fmt.Sprintf("https://example.com/%d", i)
+	}
+	linkIcons[9] = "brand-github"
+	request(http.MethodPatch, "/api/v1/me", map[string]any{"profile_links": linkURLs, "profile_link_icons": linkIcons}, operator, http.StatusOK)
+	request(http.MethodPatch, "/api/v1/me", map[string]any{"profile_links": append(linkURLs, "https://example.com/11")}, operator, http.StatusBadRequest)
+	var linksAfterLimit struct{ Data auth.Account }
+	if err := json.Unmarshal(request(http.MethodGet, "/api/v1/me", nil, operator, http.StatusOK).Body.Bytes(), &linksAfterLimit); err != nil || !slices.Equal(linksAfterLimit.Data.ProfileLinks, linkURLs) || !slices.Equal(linksAfterLimit.Data.ProfileLinkIcons, linkIcons) {
+		t.Fatalf("expected ten ordered profile links and matching icons after rejected update: %v", err)
+	}
 	profileUpdate := request(http.MethodPatch, "/api/v1/me", map[string]any{
 		"display_name":  profileInput["display_name"],
 		"bio":           "  值班及交接  ",
-		"profile_links": []string{"https://example.com/notes"},
+		"profile_links": []string{"https://example.com/notes"}, "profile_link_icons": []string{"brand-github"},
 	}, operator, http.StatusOK)
 	profileGet := request(http.MethodGet, "/api/v1/me", nil, operator, http.StatusOK)
 	for _, result := range []*httptest.ResponseRecorder{profileUpdate, profileGet} {
 		var profile struct{ Data auth.Account }
 		if err := json.Unmarshal(result.Body.Bytes(), &profile); err != nil ||
 			profile.Data.Version < 1 || profile.Data.Username != "operator" || profile.Data.DisplayName != "值班操作员" ||
-			profile.Data.Bio != "值班及交接" || !slices.Equal(profile.Data.ProfileLinks, []string{"https://example.com/notes"}) {
+			!slices.Equal(profile.Data.ProfileLinkIcons, []string{"brand-github"}) || profile.Data.Bio != "值班及交接" || !slices.Equal(profile.Data.ProfileLinks, []string{"https://example.com/notes"}) {
 			t.Fatalf("unexpected self-service profile: %s", result.Body)
 		}
 	}
@@ -1026,14 +814,17 @@ func TestAuthenticationFlow(t *testing.T) {
 		t.Fatal("saving unrelated fields must preserve an existing address with a disabled domain")
 	}
 	cleared := request(http.MethodPatch, "/api/v1/me", map[string]string{
-		"email": "", "current_password": f.operatorPassword, "birthday": "", "phone_number": "", "location": "",
-	}, operator, http.StatusOK)
+		"email": "", "current_password": f.operatorPassword}, operator, http.StatusBadRequest)
+	if !strings.Contains(cleared.Body.String(), "PROFILE_REQUIRED") {
+		t.Fatal(cleared.Body)
+	}
+	cleared = request(http.MethodPatch, "/api/v1/me", map[string]string{"birthday": "", "phone_number": "", "location": ""}, operator, http.StatusOK)
 	var clearedProfile struct{ Data auth.Account }
 	if err := json.Unmarshal(cleared.Body.Bytes(), &clearedProfile); err != nil ||
 		clearedProfile.Data.Version != contact.Data.Version+1 || clearedProfile.Data.ID != contact.Data.ID ||
 		clearedProfile.Data.Username != contact.Data.Username || clearedProfile.Data.DisplayName != contact.Data.DisplayName ||
 		clearedProfile.Data.Bio != contact.Data.Bio || !slices.Equal(clearedProfile.Data.ProfileLinks, contact.Data.ProfileLinks) ||
-		clearedProfile.Data.Email != "" || clearedProfile.Data.Birthday != "" || clearedProfile.Data.PhoneNumber != "" || clearedProfile.Data.Location != "" {
+		clearedProfile.Data.Email != contact.Data.Email || clearedProfile.Data.Birthday != "" || clearedProfile.Data.PhoneNumber != "" || clearedProfile.Data.Location != "" {
 		t.Fatalf("clearing optional contact information must preserve unrelated fields: %s", cleared.Body)
 	}
 
@@ -1049,7 +840,7 @@ func TestAuthenticationFlow(t *testing.T) {
 	if !strings.Contains(rejected.Body.String(), "ADMIN_ROLE_RESERVED") {
 		t.Fatalf("expected reserved role error: %s", rejected.Body)
 	}
-	if !readMenus(token).IsSuperAdmin || readMenus(operator).IsSuperAdmin {
+	if !readAccess(token).IsSuperAdmin || readAccess(operator).IsSuperAdmin {
 		t.Fatal("the setup account must remain the only super administrator")
 	}
 	if err := db.Exec(`INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)`, operatorID, superRoleID).Error; err == nil {

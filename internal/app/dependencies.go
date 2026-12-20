@@ -61,9 +61,9 @@ func newServices(ctx context.Context, log *slog.Logger, cfg config.Config, db *g
 			Redis: client, Prefix: cfg.Redis.Prefix, Window: cfg.APIWindow,
 			IPLimit: cfg.RateLimit.IPLimit, UserRouteLimit: cfg.RateLimit.UserRouteLimit,
 		},
-		Users:         system.Users{DB: db},
-		Roles:         system.Roles{DB: db},
-		Menus:         system.Menus{DB: db},
+		Users: system.Users{DB: db},
+		Roles: system.Roles{DB: db},
+
 		Parameters:    system.NewParameters(ctx, db, backend),
 		Dictionaries:  system.NewDictionaries(ctx, db, backend),
 		OperationLogs: system.OperationLogs{DB: db},

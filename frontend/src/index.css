@@ -3,7 +3,8 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
-@custom-variant dark (&:is(.dark *));
+/* The workspace and theme previews may use the opposite mode to the shell. */
+@custom-variant dark (&:is(.dark *, [data-workspace-theme="dark"] *):not(:where([data-workspace-theme="light"] *)));
 
 @theme inline {
     --font-heading: var(--font-sans);
@@ -15,6 +16,7 @@
     --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
     --color-sidebar-primary: var(--sidebar-primary);
     --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-canvas: var(--canvas);
     --color-sidebar: var(--sidebar);
     --color-chart-5: var(--chart-5);
     --color-chart-4: var(--chart-4);
@@ -49,16 +51,18 @@
 }
 
 :root, [data-workspace-theme="light"] {
+    color-scheme: light;
+    --canvas: #f6f7fa;
     --background: oklch(1 0 0);
     --foreground: var(--color-slate-950);
     --card: oklch(1 0 0);
     --card-foreground: var(--foreground);
     --popover: oklch(1 0 0);
     --popover-foreground: var(--foreground);
-    --primary: var(--color-slate-900);
+    --primary: var(--color-indigo-700);
     --primary-foreground: var(--color-slate-50);
     --secondary: var(--color-slate-100);
-    --secondary-foreground: var(--primary);
+    --secondary-foreground: var(--foreground);
     --muted: var(--color-slate-100);
     --muted-foreground: var(--color-slate-500);
     --accent: var(--muted);
@@ -77,20 +81,22 @@
     --sidebar-foreground: var(--foreground);
     --sidebar-primary: var(--primary);
     --sidebar-primary-foreground: var(--primary-foreground);
-    --sidebar-accent: var(--accent);
-    --sidebar-accent-foreground: var(--accent-foreground);
+    --sidebar-accent: color-mix(in oklab, var(--primary) 9%, var(--sidebar));
+    --sidebar-accent-foreground: var(--primary);
     --sidebar-border: var(--border);
     --sidebar-ring: var(--ring);
 }
 
 .dark, [data-workspace-theme="dark"] {
+    color-scheme: dark;
+    --canvas: #0b101a;
     --background: var(--color-slate-950);
     --foreground: var(--color-slate-50);
     --card: var(--color-slate-950);
     --card-foreground: var(--foreground);
     --popover: var(--color-slate-900);
     --popover-foreground: var(--foreground);
-    --primary: var(--color-slate-200);
+    --primary: var(--color-indigo-300);
     --primary-foreground: var(--color-slate-900);
     --secondary: var(--color-slate-800);
     --secondary-foreground: var(--foreground);
@@ -119,4 +125,235 @@
   html {
     @apply font-sans;
     }
+}
+
+@layer components {
+  [data-slot="sidebar-wrapper"]:has(:is([data-settings-scroll], [data-admin-list], [data-profile-page], [data-role-details])) {
+    height: 100dvh;
+    min-height: 0;
+  }
+  [data-slot="sidebar-inset"]:has(:is([data-settings-scroll], [data-admin-list], [data-profile-page], [data-role-details])),
+  #admin-content:has(:is([data-settings-scroll], [data-admin-list], [data-profile-page], [data-role-details])) {
+    min-height: 0;
+  }
+
+  [data-admin-list] thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: color-mix(in srgb, var(--muted) 50%, var(--card));
+    box-shadow: 0 1px var(--border);
+  }
+
+  .surface {
+    @apply rounded-xl border bg-card text-card-foreground shadow-xs;
+  }
+}
+
+@layer utilities {
+  #admin-content:has([data-role-details]) {
+    max-width: none;
+    padding: 0;
+  }
+}
+
+/* Extend the scroll range under the overlay without shifting the rows or footer. */
+[data-floating-actions] > [data-slot="table-container"]::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  height: 3.5rem;
+  width: 1px;
+}
+
+[data-floating-actions] {
+  scroll-padding-bottom: 3.5rem;
+}
+
+/* Stacked filters, cards and pagination need more height than table rows.
+   Scroll the whole list in compact windows, even before the first selection. */
+@media (max-height: 600px), (width < 48rem) and (max-height: 46rem) {
+  [data-admin-list] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scroll-padding-bottom: 4rem;
+  }
+  [data-admin-list][data-selecting]::after {
+    content: "";
+    flex: 0 0 calc(3rem + max(1rem, env(safe-area-inset-bottom)));
+  }
+  [data-admin-list] :is(.data-list, .entity-list) {
+    overscroll-behavior-y: auto;
+    scrollbar-gutter: auto;
+  }
+  [data-admin-list] > .surface {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-height: 600px) {
+  [data-profile-page] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  [data-profile-content] {
+    flex-shrink: 0;
+    overflow: visible;
+  }
+}
+
+@layer utilities {
+  .text-primary {
+    color: var(--link, var(--primary));
+  }
+
+  .entity-list {
+    container-type: inline-size;
+  }
+
+  .entity-list thead {
+    @apply text-xs;
+  }
+
+  .entity-list td {
+    @apply max-w-56 truncate;
+  }
+
+  @container (width < 44rem) {
+    .entity-list :is(table, thead, tbody) {
+      display: block;
+    }
+
+    .entity-list tr {
+      @apply grid grid-cols-[2.5rem_minmax(0,1fr)_3rem] items-center py-2;
+    }
+
+    .entity-list :is(td, th):first-child {
+      @apply col-start-1 row-start-1 flex items-center;
+    }
+
+    .entity-list :is(td, th):last-child {
+      @apply col-start-3 row-start-1;
+    }
+
+    .entity-list :is(td, th):not(:first-child, :last-child) {
+      @apply col-start-2 h-auto max-w-none;
+    }
+
+    .entity-list thead th:not(:first-child, :nth-child(2)) {
+      @apply sr-only;
+    }
+
+    .entity-list td:nth-child(n+3):not(:last-child) {
+      @apply py-0.5 pl-14 text-xs;
+    }
+
+    .entity-list tr td[colspan] {
+      grid-column: 1 / -1;
+      max-width: none;
+    }
+  }
+}
+
+@layer utilities {
+  .data-list {
+    container-type: inline-size;
+  }
+
+  .data-list thead {
+    @apply text-xs;
+  }
+
+  .data-list th {
+    @apply text-muted-foreground;
+  }
+
+  .data-list td[data-label] {
+    @apply max-w-80 whitespace-normal wrap-anywhere;
+  }
+
+  .data-list td[data-label]:first-of-type {
+    @apply font-medium;
+  }
+
+  @container (width < 44rem) {
+    .data-list :is(table, thead, tbody) {
+      display: block;
+    }
+
+    .data-list thead:not(:has([data-select])),
+    .data-list thead th:not([data-select]) {
+      @apply sr-only;
+    }
+
+    .data-list tr {
+      @apply relative block px-4 py-3;
+    }
+
+    .data-list th[data-select] {
+      @apply flex h-auto w-auto items-center gap-2 p-0;
+    }
+
+    .data-list th[data-select]::after {
+      content: attr(data-select);
+    }
+
+    .data-list td[data-label] {
+      @apply grid h-auto max-w-none grid-cols-[5rem_minmax(0,1fr)] items-center justify-items-start gap-x-2 px-0 py-1;
+    }
+
+    .data-list td[data-label]::before {
+      content: attr(data-label);
+      @apply text-xs font-normal text-muted-foreground;
+    }
+
+    .data-list td[data-label] > * {
+      @apply min-w-0 max-w-full;
+    }
+
+    .data-list td[data-label]:has([data-tree-node]) {
+      @apply block;
+    }
+
+    .data-list td[data-label]:has([data-tree-node])::before {
+      @apply sr-only;
+    }
+
+    .data-list td[data-select] {
+      @apply block w-auto p-0 pb-1;
+    }
+
+    .data-list td[data-actions] {
+      @apply absolute top-2 right-2 p-0;
+    }
+
+    .data-list tr:has([data-actions]) td[data-label]:first-child {
+      @apply pr-14;
+    }
+
+    .data-list td[colspan] {
+      @apply flex items-center justify-center whitespace-normal;
+    }
+  }
+}
+
+@layer components {
+  .auth-background {
+    background-image:
+      radial-gradient(ellipse at 18% 8%, color-mix(in oklab, var(--primary) 9%, transparent), transparent 52%),
+      radial-gradient(ellipse at 80% 94%, color-mix(in oklab, var(--primary) 6%, transparent), transparent 48%);
+    isolation: isolate;
+  }
+
+  .auth-background::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(var(--ring) 0.8px, transparent 1px) center / 22px 22px;
+    opacity: 0.28;
+    mask-image: radial-gradient(ellipse, black, transparent 74%);
+  }
 }

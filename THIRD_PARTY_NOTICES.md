@@ -5,3 +5,5 @@
 - 部分省直辖县级数据来自 modood/Administrative-divisions-of-China，版本 `c49d495b40ac73eb1a66f6eeae5f8fd10696f035`，采用 WTFPL 2.0。 [上游许可证](https://github.com/modood/Administrative-divisions-of-China/blob/c49d495b40ac73eb1a66f6eeae5f8fd10696f035/LICENSE)
 
 Docker 镜像中的依赖许可文件位于 `/app/licenses`。
+
+MinIO Go SDK（github.com/minio/minio-go/v7）采用 Apache License 2.0。许可证随 Go 依赖打包。

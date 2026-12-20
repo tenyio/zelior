@@ -1,10 +1,12 @@
 # Zelior 开放平台
 
-Zelior 是面向团队的开放平台管理端，提供用户、角色和菜单授权，以及参数、字典、审计日志、服务监控和定时任务。后端使用 Go、Gin、PostgreSQL 与 Redis，前端使用 React、Vite 和 shadcn/ui。
+Zelior 是面向团队的开放平台管理端，提供用户、角色和权限管理，以及附件库、站点菜单、参数、字典、审计日志、服务监控和定时任务。后端使用 Go、Gin、PostgreSQL 与 Redis，前端使用 React、Vite 和 shadcn/ui。
+
+附件默认公开访问，本地和 MinIO 可同时启用。站点菜单与控制台权限分开管理。详见[附件与站点菜单](docs/content.md)。
 
 ## 本地开发
 
-邮箱注册、密码找回和本地邮件调试见[邮箱服务说明](docs/email.md)。
+短信登录、手机号注册、邮箱注册、密码找回和本地邮件调试见[账号验证与通知设置](docs/email.md)。
 
 安装 Go、Node.js 和 pnpm。版本参考 [Go 模块](go.mod) 和 [Dockerfile](deploy/Dockerfile)。准备专用于 Zelior 的 PostgreSQL 数据库和可用的 Redis，将连接信息和至少 32 字节的随机签名密钥填入 `configs/config.local.toml`。
 

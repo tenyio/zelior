@@ -11,9 +11,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { EmailCode } from "./email-code"
 import { AuthField } from "./auth-field"
 
 type AccountDialogsProps = {
+  email?: string
+  token: string
+  onExpired: (token: string) => void
   action?: "password" | "logout"
   busy: boolean
   error: string
@@ -23,6 +27,9 @@ type AccountDialogsProps = {
 }
 
 export function AccountDialogs({
+  email,
+  token,
+  onExpired,
   action,
   busy,
   error,
@@ -59,6 +66,16 @@ export function AccountDialogs({
               minLength={10}
               maxLength={128}
             />
+            <div className="grid gap-2 text-sm">
+              <span className="wrap-anywhere">验证邮箱 {email}</span>
+              <EmailCode
+                purpose="change-password"
+                token={token}
+                email={email ?? ""}
+                disabled={busy}
+                onExpired={onExpired}
+              />
+            </div>
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
@@ -88,11 +105,7 @@ export function AccountDialogs({
             )}
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
-              <Button
-                variant="destructive"
-                disabled={busy}
-                onClick={onLogout}
-              >
+              <Button variant="destructive" disabled={busy} onClick={onLogout}>
                 {busy ? "正在退出…" : "退出登录"}
               </Button>
             </AlertDialogFooter>

@@ -1,41 +1,44 @@
 import * as React from "react"
-
-type Theme = "dark" | "light" | "system"
-type ResolvedTheme = "dark" | "light"
-
-type ThemeProviderProps = {
-  children: React.ReactNode
-  defaultTheme?: Theme
-  storageKey?: string
-  disableTransitionOnChange?: boolean
-}
+import {
+  defaults,
+  paletteFor,
+  paletteStyle,
+  resolvePreferences,
+  withManagedPersonalTheme,
+  type Appearance,
+  type Mode,
+  type ThemeSettings,
+} from "@/lib/themes"
 
 type ThemeProviderState = {
-  theme: Theme
-  setTheme: (theme: Theme) => void
+  theme: Appearance
+  systemMode: Mode
+  setTheme: (theme: Appearance) => void
+  settings: ThemeSettings
+  area: "console" | "personal"
+  light: string
+  dark: string
+  setPalette: (mode: Mode, id: string) => void
+  reset: () => void
 }
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)"
-const THEME_VALUES: Theme[] = ["dark", "light", "system"]
-
 const ThemeProviderContext = React.createContext<
   ThemeProviderState | undefined
 >(undefined)
+const changeEvent = "zelior:theme"
 
-function isTheme(value: string | null): value is Theme {
-  if (value === null) {
-    return false
+function subscribe(notify: () => void) {
+  window.addEventListener("storage", notify)
+  window.addEventListener(changeEvent, notify)
+  return () => {
+    window.removeEventListener("storage", notify)
+    window.removeEventListener(changeEvent, notify)
   }
-
-  return THEME_VALUES.includes(value as Theme)
 }
 
-function getSystemTheme(): ResolvedTheme {
-  if (window.matchMedia(COLOR_SCHEME_QUERY).matches) {
-    return "dark"
-  }
-
-  return "light"
+function getSystemTheme(): Mode {
+  return window.matchMedia(COLOR_SCHEME_QUERY).matches ? "dark" : "light"
 }
 
 function disableTransitionsTemporarily() {
@@ -76,143 +79,130 @@ function isEditableTarget(target: EventTarget | null) {
   return false
 }
 
+function subscribeSystem(notify: () => void) {
+  const query = window.matchMedia(COLOR_SCHEME_QUERY)
+  query.addEventListener("change", notify)
+  return () => query.removeEventListener("change", notify)
+}
+
+function usePreferences(
+  accountID: string | undefined,
+  area: ThemeProviderState["area"],
+  settings: ThemeSettings
+) {
+  const key = accountID
+    ? "zelior.theme." + accountID + "." + area
+    : "zelior.theme.guest"
+  const raw = React.useSyncExternalStore(subscribe, () =>
+    localStorage.getItem(key)
+  )
+  // Read the original shared key only until a scoped preference or a site theme exists.
+  const legacy =
+    area === "console" && settings === defaults
+      ? localStorage.getItem("theme")
+      : null
+  const policy = settings[area]
+  const preferences = resolvePreferences(
+    raw ?? JSON.stringify({ appearance: legacy }),
+    policy,
+    settings.custom
+  )
+  return { key, legacy, preferences }
+}
+
 export function ThemeProvider({
   children,
-  defaultTheme = "system",
-  storageKey = "theme",
-  disableTransitionOnChange = true,
-  ...props
-}: ThemeProviderProps) {
-  const [theme, setThemeState] = React.useState<Theme>(() => {
-    const storedTheme = localStorage.getItem(storageKey)
-    if (isTheme(storedTheme)) {
-      return storedTheme
-    }
+  accountID,
+  area = "console",
+  settings: configuredSettings = defaults,
+}: {
+  children: React.ReactNode
+  accountID?: string
+  area?: "console" | "personal"
+  settings?: ThemeSettings
+}) {
+  const settings = withManagedPersonalTheme(configuredSettings)
+  const policy = settings[area]
+  const { key, legacy, preferences } = usePreferences(accountID, area, settings)
+  const systemMode = React.useSyncExternalStore(subscribeSystem, getSystemTheme)
+  const { theme, light, dark } = preferences
 
-    return defaultTheme
+  function save(patch: Partial<Record<Mode | "appearance", string>>) {
+    const stored = localStorage.getItem(key)
+    let current = legacy ? { appearance: legacy } : {}
+    try {
+      if (stored) current = JSON.parse(stored) ?? {}
+    } catch {
+      /* Replace invalid data. */
+    }
+    localStorage.setItem(key, JSON.stringify({ ...current, ...patch }))
+    window.dispatchEvent(new Event(changeEvent))
+  }
+
+  function setTheme(next: Appearance) {
+    if (!policy.allow_appearance) return
+    save({ appearance: next === policy.appearance ? undefined : next })
+  }
+
+  function setPalette(mode: Mode, id: string) {
+    if (policy.allow_theme)
+      save({ [mode]: id === policy[mode] ? undefined : id })
+  }
+
+  function reset() {
+    if (policy.allow_appearance) setTheme(policy.appearance)
+    if (policy.allow_theme) save({ light: undefined, dark: undefined })
+  }
+
+  const mode = theme === "system" ? systemMode : theme
+  const palette = paletteFor(settings, mode === "light" ? light : dark)
+  React.useLayoutEffect(() => {
+    const root = document.documentElement
+    const restore = disableTransitionsTemporarily()
+    root.classList.remove("light", "dark")
+    root.classList.add(mode)
+    const style = paletteStyle(palette, mode)
+    for (const [name, value] of Object.entries(style))
+      root.style.setProperty(name, String(value))
+    restore()
+    return () => {
+      for (const name of Object.keys(style)) root.style.removeProperty(name)
+    }
+  }, [mode, palette])
+
+  const toggle = React.useEffectEvent(() => {
+    setTheme(mode === "light" ? "dark" : "light")
   })
-
-  const setTheme = React.useCallback(
-    (nextTheme: Theme) => {
-      localStorage.setItem(storageKey, nextTheme)
-      setThemeState(nextTheme)
-    },
-    [storageKey]
-  )
-
-  const applyTheme = React.useCallback(
-    (nextTheme: Theme) => {
-      const root = document.documentElement
-      const resolvedTheme =
-        nextTheme === "system" ? getSystemTheme() : nextTheme
-      const restoreTransitions = disableTransitionOnChange
-        ? disableTransitionsTemporarily()
-        : null
-
-      root.classList.remove("light", "dark")
-      root.classList.add(resolvedTheme)
-
-      if (restoreTransitions) {
-        restoreTransitions()
-      }
-    },
-    [disableTransitionOnChange]
-  )
-
   React.useEffect(() => {
-    applyTheme(theme)
-
-    if (theme !== "system") {
-      return undefined
+    if (!policy.allow_appearance) return
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        !event.repeat &&
+        !event.defaultPrevented &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !isEditableTarget(event.target) &&
+        event.key.toLowerCase() === "d"
+      )
+        toggle()
     }
-
-    const mediaQuery = window.matchMedia(COLOR_SCHEME_QUERY)
-    const handleChange = () => {
-      applyTheme("system")
-    }
-
-    mediaQuery.addEventListener("change", handleChange)
-
-    return () => {
-      mediaQuery.removeEventListener("change", handleChange)
-    }
-  }, [theme, applyTheme])
-
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) {
-        return
-      }
-
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return
-      }
-
-      if (isEditableTarget(event.target)) {
-        return
-      }
-
-      if (event.key.toLowerCase() !== "d") {
-        return
-      }
-
-      setThemeState((currentTheme) => {
-        const nextTheme =
-          currentTheme === "dark"
-            ? "light"
-            : currentTheme === "light"
-              ? "dark"
-              : getSystemTheme() === "dark"
-                ? "light"
-                : "dark"
-
-        localStorage.setItem(storageKey, nextTheme)
-        return nextTheme
-      })
-    }
-
     window.addEventListener("keydown", handleKeyDown)
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown)
-    }
-  }, [storageKey])
-
-  React.useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.storageArea !== localStorage) {
-        return
-      }
-
-      if (event.key !== storageKey) {
-        return
-      }
-
-      if (isTheme(event.newValue)) {
-        setThemeState(event.newValue)
-        return
-      }
-
-      setThemeState(defaultTheme)
-    }
-
-    window.addEventListener("storage", handleStorageChange)
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange)
-    }
-  }, [defaultTheme, storageKey])
-
-  const value = React.useMemo(
-    () => ({
-      theme,
-      setTheme,
-    }),
-    [theme, setTheme]
-  )
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [policy.allow_appearance])
 
   return (
-    <ThemeProviderContext.Provider {...props} value={value}>
+    <ThemeProviderContext.Provider
+      value={{
+        ...preferences,
+        settings,
+        area,
+        systemMode,
+        setTheme,
+        setPalette,
+        reset,
+      }}
+    >
       {children}
     </ThemeProviderContext.Provider>
   )

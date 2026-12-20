@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 
-import { usePageSearch } from "@/lib/page-location"
+import { navigateToPage, usePageSearch } from "@/lib/page-location"
 
 export const pageSizeOptions = [10, 20, 30, 40, 50]
 
@@ -23,9 +23,7 @@ export function useListQuery() {
         else url.searchParams.delete(name)
       }
       if (url.search === window.location.search) return
-      if (replace) window.history.replaceState(window.history.state, "", url)
-      else window.history.pushState(window.history.state, "", url)
-      window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }))
+      navigateToPage(url.pathname + url.search + url.hash, replace)
     },
     []
   )

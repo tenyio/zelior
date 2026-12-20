@@ -81,6 +81,12 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 	defer stopServices()
 	services := newServices(serviceContext, log, cfg, db, client, status)
 	log.Info("business cache initialized", "backend", cfg.Cache.Backend)
+	storage := cfg.Attachments
+	services.Storage = system.NewObjectStore(storage.Dir)
+	if err = services.Storage.ConfigurePolicies(storage.StorageKey, services.Auth.Key); err != nil {
+		return err
+	}
+	services.Users.Development = cfg.IsDevelopment()
 	services.Users.Mail, err = mail.New(mail.SMTP{
 		Address: os.Getenv("ZELIOR_SMTP_ADDR"), From: os.Getenv("ZELIOR_SMTP_FROM"),
 		Username: os.Getenv("ZELIOR_SMTP_USERNAME"), Password: os.Getenv("ZELIOR_SMTP_PASSWORD"),
@@ -107,6 +113,8 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 		return err
 	}
 
+	go (system.Content{DB: db, Storage: services.Storage}).RunCleanup(serviceContext, func(error) { log.Warn("attachment cleanup deferred") })
+	go services.Auth.ListenAccessChanges(serviceContext)
 	go monitor.LogCacheStats(serviceContext, log, map[string]func() cache.Stats{
 		"dict": services.Dictionaries.CacheStats, "parameter": services.Parameters.CacheStats,
 	})

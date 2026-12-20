@@ -31,6 +31,10 @@ ip_limit = 800
 `)
 	writeConfig(t, dir, filepath.Join("configs", "config.local.toml"), `
 active = "local"
+[attachments]
+dir = "assets"
+minio_bucket = "old"
+minio_allowed_endpoints = "ignored"
 [database]
 url = "postgres://local"
 [redis]
@@ -49,6 +53,9 @@ login_account_limit = 9
 		"ZELIOR_LOG_RETENTION_DAYS":             "15",
 		"ZELIOR_API_RATE_USER_ROUTE_LIMIT":      "240",
 	}), false)
+	if c.Attachments.Dir != "assets" {
+		t.Fatal("storage override not applied")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

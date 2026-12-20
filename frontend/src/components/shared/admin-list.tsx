@@ -1,12 +1,19 @@
+import { SelectionToolbar } from "@/components/shared/selection-toolbar"
+import { BatchActions, type BatchConfig } from "./batch-actions"
+import { retainSelection } from "@/lib/list-selection"
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
   type ReactNode,
 } from "react"
-import { createPortal } from "react-dom"
 import {
+  Check,
+  Copy,
+  ListFilter,
+  CircleAlert,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -25,6 +32,8 @@ import {
   X,
 } from "lucide-react"
 
+import { PageHeader, HeaderButton, type HeaderAction } from "./page-header"
+import { StatusLabel } from "./status-label"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -68,52 +77,150 @@ type SearchField = {
 export function ListSearch({
   fields,
   status,
+  primaryCount,
   values,
   disabled,
   onSearch,
   onReset,
 }: {
   fields: SearchField[]
+  primaryCount?: number
   status?: boolean
   values?: Record<string, string>
   disabled?: boolean
   onSearch: (fields: FormData) => void
   onReset: () => void
 }) {
-  const [chosen, setChosen] = useState<Record<string, string>>(values ?? {})
-  const [text, setText] = useState<Record<string, string>>(values ?? {})
-  const valuesKey = JSON.stringify(values)
+  const [draft, setDraft] = useState<Record<string, string>>(values ?? {})
+  const valuesKey = JSON.stringify([values, disabled])
   const [previousValuesKey, setPreviousValuesKey] = useState(valuesKey)
   if (valuesKey !== previousValuesKey) {
     setPreviousValuesKey(valuesKey)
-    setChosen(values ?? {})
-    setText(values ?? {})
+    setDraft(values ?? {})
   }
   const form = useRef<HTMLFormElement>(null)
   const pending = useRef<number>(undefined)
   const composing = useRef(false)
-  const filtered = [...Object.values(text), ...Object.values(chosen)].some(
-    Boolean
-  )
-  const allFields = [
+
+  const allFields: SearchField[] = [
     ...fields,
     ...(status
       ? [{ name: "status", label: "状态", options: statusOptions }]
       : []),
   ]
 
+  const filtered = allFields.some(({ name }) => draft[name])
+  const extraFields =
+    primaryCount === undefined ? [] : allFields.slice(primaryCount)
+  const extraCount = extraFields.filter(({ name }) => draft[name]).length
+  const [expanded, setExpanded] = useState(extraCount > 0)
+
+  function renderField(field: SearchField) {
+    return field.options ? (
+      <div key={field.name} className="max-w-full min-w-0">
+        <input
+          type="hidden"
+          name={field.name}
+          value={draft[field.name] ?? ""}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              className="max-w-full rounded-md border-dashed px-2.5 shadow-none"
+            >
+              <CirclePlus className="size-4" aria-hidden="true" />
+              {field.label}
+              {draft[field.name] && (
+                <span className="truncate border-l pl-2 text-xs">
+                  {
+                    field.options.find(
+                      (option) => option.value === draft[field.name]
+                    )?.label
+                  }
+                </span>
+              )}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuLabel>{field.label}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup
+              value={draft[field.name] ?? ""}
+              onValueChange={(value) => choose(field.name, value)}
+            >
+              <DropdownMenuRadioItem value="">全部</DropdownMenuRadioItem>
+              {field.options
+                .filter(({ value }) => value)
+                .map(({ value, label }) => (
+                  <DropdownMenuRadioItem key={value} value={value}>
+                    <span className="truncate" title={label}>
+                      {label}
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ) : (
+      <label
+        key={field.name}
+        className={
+          field.date
+            ? "flex items-center gap-1.5 text-xs text-muted-foreground"
+            : "contents"
+        }
+      >
+        {field.date && field.label}
+        <Input
+          name={field.name}
+          aria-label={field.label}
+          type={field.date ? "date" : field.numeric ? "text" : "search"}
+          inputMode={field.numeric ? "numeric" : undefined}
+          pattern={field.numeric ? "[1-9][0-9]*" : undefined}
+          value={draft[field.name] ?? ""}
+          className={
+            field.date
+              ? "h-8 w-36 rounded-md text-foreground"
+              : "h-8 w-full rounded-md sm:w-38 lg:w-62"
+          }
+          placeholder={field.placeholder}
+          maxLength={field.maxLength}
+          max={field.date ? "9998-12-31" : undefined}
+          onCompositionStart={() => {
+            composing.current = true
+            window.clearTimeout(pending.current)
+          }}
+          onCompositionEnd={(event) => {
+            composing.current = false
+            queueSearch(field.name, event.currentTarget.value)
+          }}
+          onChange={(event) => {
+            const value = event.target.value
+            setDraft((previous) => ({ ...previous, [field.name]: value }))
+            queueSearch(field.name, value)
+          }}
+        />
+      </label>
+    )
+  }
+
   function apply(data: FormData) {
+    if (disabled || composing.current) return
     window.clearTimeout(pending.current)
     onSearch(data)
   }
 
-  useEffect(() => () => window.clearTimeout(pending.current), [valuesKey])
+  // Cancel queued filters before a dialog or a history change takes effect.
+  useLayoutEffect(() => () => window.clearTimeout(pending.current), [valuesKey])
 
   function choose(name: string, value: string) {
     if (!form.current) return
     const data = new FormData(form.current)
     data.set(name, value)
-    setChosen((previous) => ({ ...previous, [name]: value }))
+    setDraft((previous) => ({ ...previous, [name]: value }))
     if (form.current.checkValidity()) apply(data)
   }
 
@@ -131,113 +238,62 @@ export function ListSearch({
   }
 
   return (
-    <form ref={form} onSubmit={submit} className="min-w-0 flex-1">
+    <form
+      ref={form}
+      onSubmit={submit}
+      onReset={() => {
+        window.clearTimeout(pending.current)
+        setDraft({})
+        onReset()
+      }}
+      className="min-w-0 flex-1"
+    >
       <fieldset
         disabled={disabled}
         className="flex min-w-0 flex-wrap items-center gap-2"
       >
-        {allFields.map((field: SearchField) =>
-          field.options ? (
-            <div key={field.name}>
-              <input
-                type="hidden"
-                name={field.name}
-                value={chosen[field.name] ?? ""}
-              />
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="rounded-md border-dashed px-2.5 shadow-none"
-                  >
-                    <CirclePlus className="size-4" aria-hidden="true" />
-                    {field.label}
-                    {chosen[field.name] && (
-                      <span className="border-l pl-2 text-xs">
-                        {
-                          field.options.find(
-                            (option) => option.value === chosen[field.name]
-                          )?.label
-                        }
-                      </span>
-                    )}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="min-w-36">
-                  <DropdownMenuLabel>{field.label}</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    value={chosen[field.name] ?? ""}
-                    onValueChange={(value) => choose(field.name, value)}
-                  >
-                    <DropdownMenuRadioItem value="">全部</DropdownMenuRadioItem>
-                    {field.options
-                      .filter(({ value }) => value)
-                      .map(({ value, label }) => (
-                        <DropdownMenuRadioItem key={value} value={value}>
-                          {label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ) : (
-            <label
-              key={field.name}
-              className={
-                field.date
-                  ? "flex items-center gap-1.5 text-xs text-muted-foreground"
-                  : "contents"
-              }
-            >
-              {field.date && field.label}
-              <Input
-                name={field.name}
-                aria-label={field.label}
-                type={field.date ? "date" : field.numeric ? "text" : "search"}
-                inputMode={field.numeric ? "numeric" : undefined}
-                pattern={field.numeric ? "[1-9][0-9]*" : undefined}
-                value={text[field.name] ?? ""}
-                className={
-                  field.date
-                    ? "h-8 w-36 rounded-md text-foreground"
-                    : "h-8 w-full rounded-md sm:w-38 lg:w-62"
-                }
-                placeholder={field.placeholder}
-                maxLength={field.maxLength}
-                max={field.date ? "9998-12-31" : undefined}
-                onCompositionStart={() => {
-                  composing.current = true
-                  window.clearTimeout(pending.current)
-                }}
-                onCompositionEnd={(event) => {
-                  composing.current = false
-                  queueSearch(field.name, event.currentTarget.value)
-                }}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setText((previous) => ({ ...previous, [field.name]: value }))
-                  queueSearch(field.name, value)
-                }}
-              />
-            </label>
-          )
-        )}
-        {filtered && (
+        <button type="submit" hidden>
+          搜索
+        </button>
+        {allFields.slice(0, primaryCount).map(renderField)}
+        {extraFields.length > 0 && (
           <Button
             type="button"
-            variant="ghost"
-            className="rounded-md"
+            variant="outline"
+            aria-expanded={expanded}
+            className="rounded-md shadow-none"
             onClick={() => {
-              window.clearTimeout(pending.current)
-              setText({})
-              setChosen({})
-              onReset()
+              if (expanded && !form.current?.reportValidity()) return
+              setExpanded(!expanded)
             }}
           >
+            更多筛选
+            {extraCount > 0 && (
+              <span className="rounded bg-primary/10 px-1.5 text-xs text-primary">
+                {extraCount}
+              </span>
+            )}
+            <ChevronDown
+              aria-hidden="true"
+              className={cn("transition-transform", expanded && "rotate-180")}
+            />
+          </Button>
+        )}
+        {(filtered || expanded) && (
+          <Button type="reset" variant="ghost" className="rounded-md">
             重置 <X aria-hidden="true" />
           </Button>
+        )}
+        {extraFields.length > 0 && (
+          <div
+            hidden={!expanded}
+            className={cn(
+              "w-full flex-wrap items-center gap-3 border-t pt-3",
+              expanded && "flex"
+            )}
+          >
+            {extraFields.map(renderField)}
+          </div>
         )}
       </fieldset>
     </form>
@@ -246,16 +302,9 @@ export function ListSearch({
 
 export function StatusBadge({ status }: { status: "ENABLED" | "DISABLED" }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
-        status === "ENABLED"
-          ? "border-emerald-300/80 bg-emerald-100/65 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-950/55 dark:text-emerald-300"
-          : "border-border bg-muted/75 text-muted-foreground"
-      )}
-    >
+    <StatusLabel tone={status === "ENABLED" ? "success" : "neutral"}>
       {status === "ENABLED" ? "启用" : "停用"}
-    </span>
+    </StatusLabel>
   )
 }
 
@@ -270,7 +319,6 @@ type RowActionOptions = {
   label: string
   onView?: () => void
   onEdit?: () => void
-  onCreateChild?: () => void
   assignment?: { label: string; onSelect: () => void }
   onResetPassword?: () => void
   onDelete?: () => void
@@ -280,8 +328,10 @@ type RowActionOptions = {
 export function AdminList<T>({
   title,
   entity,
+  entityList = false,
   description,
-  selectable,
+  batch,
+  selectionCopy,
   createIcon,
   headerActions,
   search,
@@ -298,14 +348,15 @@ export function AdminList<T>({
   onCreate,
   onPageChange,
   onPageSizeChange,
-  onDeleteSelected,
 }: {
   title: string
   entity: string
+  entityList?: boolean
   description?: string
-  selectable?: boolean
+  batch?: BatchConfig<T>
+  selectionCopy?: { label: string; value: (row: T) => string }
   createIcon?: ReactNode
-  headerActions?: ReactNode
+  headerActions?: HeaderAction[]
   search?: ReactNode
   editor?: ReactNode
   notice?: string
@@ -320,15 +371,108 @@ export function AdminList<T>({
   onCreate?: () => void
   onPageChange: (page: number) => void
   onPageSizeChange: (size: number) => void
-  onDeleteSelected?: (rows: T[]) => void
 }) {
   const [hiddenColumns, setHiddenColumns] = useState<string[]>([])
-  const [selection, setSelection] = useState<{ result?: ListPage<T>; ids: string[] }>({ ids: [] })
+  const [selection, setSelection] = useState<{
+    result?: ListPage<T>
+    ids: string[]
+    only?: boolean
+  }>({ ids: [] })
   const selectAll = useRef<HTMLButtonElement>(null)
   const rows = result?.data ?? []
   const rowIds = rows.map(rowKey)
-  const selected = selection.result === result && selectable ? selection.ids : []
-  const showBulkActions = !!onDeleteSelected && selected.length > 0 && !editor && !loading && !error
+  const mutable = batch && (batch.status || batch.delete)
+  const selectable = !!selectionCopy || !!mutable
+  const selectableIds =
+    mutable && batch.selectable
+      ? rows.filter(batch.selectable).map(rowKey)
+      : rowIds
+  if (
+    selection.result &&
+    (selection.result !== result ||
+      !selectable ||
+      selection.ids.some((id) => !selectableIds.includes(id)))
+  ) {
+    const ids = selectable
+      ? retainSelection(selection.result, result, selection.ids, rowKey).filter(
+          (id) => selectableIds.includes(id)
+        )
+      : []
+    setSelection(ids.length ? { ...selection, result, ids } : { ids: [] })
+  }
+  const selected = selection.ids
+  const showBulkActions = selected.length > 0 && !loading && !error && !editor
+  const onlySelected = selected.length > 0 && !!selection.only
+  const selectedRows = rows.filter((_, index) =>
+    selected.includes(rowIds[index])
+  )
+  const [copyFeedback, setCopyFeedback] = useState<{
+    ids: string[]
+    message: string
+  }>()
+  useEffect(() => {
+    if (!copyFeedback) return
+    const timer = window.setTimeout(() => setCopyFeedback(undefined), 2500)
+    return () => window.clearTimeout(timer)
+  }, [copyFeedback])
+
+  const toolbar = useRef<HTMLDivElement>(null)
+  const pagination = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [result?.page, result?.page_size, onlySelected])
+
+  // Keep the floating bar clear of pagination without resizing the table on selection.
+  useLayoutEffect(() => {
+    const bar = toolbar.current
+    const list = panel.current
+    const footer = pagination.current
+    const table = scroller.current
+    if (!bar || !list || !footer || !table) return
+    function position() {
+      if (!bar || !list || !footer || !table) return
+      const bounds = footer.getBoundingClientRect()
+      const overlap =
+        getComputedStyle(list).overflowY !== "auto" &&
+        bounds.bottom > window.innerHeight - bar.offsetHeight - 24
+      bar.style.bottom = overlap
+        ? window.innerHeight - bounds.top + 6 + "px"
+        : ""
+      table.toggleAttribute("data-floating-actions", overlap)
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(list)
+    observer.observe(footer)
+    observer.observe(table)
+    observer.observe(bar)
+    window.addEventListener("resize", position)
+    position()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", position)
+      table.removeAttribute("data-floating-actions")
+    }
+  }, [showBulkActions, onlySelected, notice])
+
+  function clearSelection() {
+    setSelection({ ids: [] })
+    selectAll.current?.focus({ preventScroll: true })
+  }
+
+  async function copySelected() {
+    if (!selectionCopy) return
+    try {
+      await navigator.clipboard.writeText(
+        selectedRows.map(selectionCopy.value).join("\n")
+      )
+      setCopyFeedback({ ids: selected, message: "已复制" })
+    } catch {
+      setCopyFeedback({ ids: selected, message: "复制失败，请重试" })
+    }
+  }
   const visibleColumns = columns.filter(({ id }) => !hiddenColumns.includes(id))
   const columnCount =
     visibleColumns.length + Number(!!rowActions) + Number(!!selectable)
@@ -357,56 +501,49 @@ export function AdminList<T>({
   function toggleRow(id: string, checked: boolean) {
     setSelection({
       result,
+      only: onlySelected,
       ids: checked ? [...selected, id] : selected.filter((item) => item !== id),
     })
   }
 
-  useEffect(() => {
-    if (!showBulkActions) return
-    function clearOnEscape(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
-      setSelection({ ids: [] })
-    }
-    document.addEventListener("keydown", clearOnEscape)
-    return () => document.removeEventListener("keydown", clearOnEscape)
-  }, [showBulkActions])
-
   return (
-    <section className={cn("flex min-w-0 flex-1 flex-col gap-4 sm:gap-6", showBulkActions && "pb-16")}>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          {description && (
-            <p className="text-muted-foreground">{description}</p>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {headerActions}
-          <Button
-            variant="outline"
-            size="lg"
-            className="rounded-md px-3"
-            onClick={onRefresh}
-            disabled={loading || !!editor}
+    <section
+      ref={panel}
+      data-admin-list=""
+      data-selecting={showBulkActions || undefined}
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 sm:gap-6"
+    >
+      <PageHeader
+        title={title}
+        description={description}
+        actions={[
+          ...(headerActions ?? []),
+          {
+            label: "刷新",
+            icon: (
+              <RefreshCw
+                aria-hidden="true"
+                className={cn(loading && "motion-safe:animate-spin")}
+              />
+            ),
+            onClick: onRefresh,
+            disabled: loading || !!editor,
+          },
+        ]}
+      >
+        {onCreate && (
+          <HeaderButton
+            variant="default"
+            onClick={onCreate}
+            disabled={loading || !result || !!editor}
           >
-            刷新
-            <RefreshCw aria-hidden="true" />
-          </Button>
-          {onCreate && (
-            <Button
-              size="lg"
-              className="rounded-md px-3"
-              onClick={onCreate}
-              disabled={loading || !result || !!editor}
-            >
-              新增{entity}
-              {createIcon ?? <Plus aria-hidden="true" />}
-            </Button>
-          )}
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex items-start justify-between gap-2">
+            {createIcon ?? <Plus aria-hidden="true" />}
+            新增{entity}
+          </HeaderButton>
+        )}
+      </PageHeader>
+      <div className="surface flex min-h-0 min-w-0 flex-col gap-4 py-4 [&>p]:mx-4">
+        <div className="flex shrink-0 items-start justify-between gap-2 px-4">
           {search}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -421,7 +558,7 @@ export function AdminList<T>({
                 <span className="hidden sm:inline">视图</span>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-36">
+            <DropdownMenuContent align="end">
               <DropdownMenuLabel>显示列</DropdownMenuLabel>
               <DropdownMenuSeparator />
               {columns.map((column, index) => (
@@ -438,7 +575,7 @@ export function AdminList<T>({
                     )
                   }
                 >
-                  {column.title}
+                  <span className="truncate">{column.title}</span>
                 </DropdownMenuCheckboxItem>
               ))}
             </DropdownMenuContent>
@@ -468,23 +605,41 @@ export function AdminList<T>({
         )}
         {!loading && !error && result && (
           <>
-            <div className="overflow-hidden rounded-md border">
+            <div
+              ref={scroller}
+              className={cn(
+                "min-h-0 [scrollbar-width:thin] [scrollbar-gutter:stable] overflow-auto overscroll-contain border-y [&>[data-slot=table-container]]:overflow-visible",
+                entityList ? "entity-list" : "data-list"
+              )}
+            >
               <Table aria-label={title}>
                 <TableHeader>
                   <TableRow>
                     {selectable && (
-                      <TableHead className="w-10 pl-3">
+                      <TableHead
+                        className="w-10 pl-3"
+                        data-select={
+                          onlySelected ? "取消选择全部" : "选择本页全部"
+                        }
+                      >
                         <Checkbox
                           ref={selectAll}
-                          aria-label="选择本页全部"
+                          aria-label={
+                            onlySelected ? "取消选择全部" : "选择本页全部"
+                          }
                           className="rounded-full"
                           checked={
                             selected.length > 0 &&
-                            (selected.length === rows.length || "indeterminate")
+                            (onlySelected ||
+                              selected.length === selectableIds.length ||
+                              "indeterminate")
                           }
-                          disabled={!!editor || !rows.length}
+                          disabled={!!editor || !selectableIds.length}
                           onCheckedChange={(checked) =>
-                            setSelection({ result, ids: checked === true ? rowIds : [] })
+                            setSelection({
+                              result,
+                              ids: checked === true ? selectableIds : [],
+                            })
                           }
                         />
                       </TableHead>
@@ -510,56 +665,68 @@ export function AdminList<T>({
                     <TableRow>
                       <TableCell
                         colSpan={columnCount}
-                        className="h-24 text-center"
+                        className="h-32 text-center text-muted-foreground"
                       >
                         {empty}
                       </TableCell>
                     </TableRow>
                   )}
-                  {rows.map((row, index) => (
-                    <TableRow
-                      key={rowIds[index]}
-                      data-state={
-                        selected.includes(rowIds[index])
-                          ? "selected"
-                          : undefined
-                      }
-                    >
-                      {selectable && (
-                        <TableCell className="w-10 pl-3">
-                          <Checkbox
-                            aria-label={`选择${rowActions?.(row).label ?? `第 ${index + 1} 行`}`}
-                            checked={selected.includes(rowIds[index])}
-                            className="rounded-full"
-                            disabled={!!editor}
-                            onCheckedChange={(checked) =>
-                              toggleRow(rowIds[index], checked === true)
-                            }
-                          />
-                        </TableCell>
-                      )}
-                      {visibleColumns.map((column) => (
-                        <TableCell
-                          key={column.id}
-                          className={cn("h-12 px-3", column.className)}
-                        >
-                          {column.render(row)}
-                        </TableCell>
-                      ))}
-                      {rowActions && (
-                        <TableCell className="pr-2 text-right">
-                          <RowActions
-                            {...rowActions(row)}
-                            disabled={!!editor}
-                          />
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  ))}
+                  {rows.map((row, index) =>
+                    onlySelected && !selected.includes(rowIds[index]) ? null : (
+                      <TableRow
+                        key={rowIds[index]}
+                        data-state={
+                          selected.includes(rowIds[index])
+                            ? "selected"
+                            : undefined
+                        }
+                      >
+                        {selectable && (
+                          <TableCell className="w-10 pl-3" data-select="">
+                            <Checkbox
+                              aria-label={`选择${rowActions?.(row).label ?? `第 ${index + 1} 行`}`}
+                              checked={selected.includes(rowIds[index])}
+                              className="rounded-full"
+                              disabled={
+                                !!editor ||
+                                !selectableIds.includes(rowIds[index])
+                              }
+                              onCheckedChange={(checked) =>
+                                toggleRow(rowIds[index], checked === true)
+                              }
+                            />
+                          </TableCell>
+                        )}
+                        {visibleColumns.map((column) => (
+                          <TableCell
+                            key={column.id}
+                            data-label={column.title}
+                            className={cn("h-12 px-3", column.className)}
+                          >
+                            {column.render(row)}
+                          </TableCell>
+                        ))}
+                        {rowActions && (
+                          <TableCell
+                            data-actions=""
+                            className="pr-2 text-right"
+                          >
+                            <RowActions
+                              {...rowActions(row)}
+                              disabled={!!editor}
+                            />
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    )
+                  )}
                 </TableBody>
               </Table>
             </div>
-            <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-2 text-sm">
+            <div
+              ref={pagination}
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 text-sm"
+            >
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 font-medium whitespace-nowrap">
                   <span className="relative">
@@ -568,9 +735,9 @@ export function AdminList<T>({
                       className="h-8 appearance-none rounded-md border bg-background pr-7 pl-2"
                       value={result.page_size}
                       disabled={!!editor}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         onPageSizeChange(Number(event.target.value))
-                      }
+                      }}
                     >
                       {pageSizeOptions.map((size) => (
                         <option key={size} value={size}>
@@ -586,9 +753,7 @@ export function AdminList<T>({
                   每页行数
                 </label>
                 <span className="text-muted-foreground">
-                  {selected.length > 0
-                    ? `已选 ${selected.length} 条，共 ${result.total} 条`
-                    : `共 ${result.total} 条`}
+                  共 {result.total} 条
                 </span>
               </div>
               <nav
@@ -662,17 +827,58 @@ export function AdminList<T>({
           </>
         )}
       </div>
-      {showBulkActions && createPortal(
-        <div role="toolbar" aria-label="批量操作" className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-2 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg sm:bottom-6">
-          <Button type="button" size="icon-sm" variant="ghost" aria-label="取消选择" title="取消选择 (Esc)" onClick={() => {
-            setSelection({ ids: [] })
-            selectAll.current?.focus()
-          }}><X aria-hidden="true" /></Button>
-          <span role="status" className="me-1 whitespace-nowrap text-sm tabular-nums">已选 {selected.length} 条</span>
-          <Button type="button" size="sm" variant="destructive" onClick={() => onDeleteSelected(rows.filter((row) => selected.includes(rowKey(row))))}>
-            <Trash2 aria-hidden="true" /> 批量删除
+      {showBulkActions && (
+        <SelectionToolbar
+          ref={toolbar}
+          count={selected.length}
+          onClear={clearSelection}
+        >
+          {" "}
+          <Button
+            type="button"
+            variant="ghost"
+            className="rounded-full px-2 lg:px-2.5"
+            title={onlySelected ? "显示全部" : "仅看已选"}
+            aria-pressed={onlySelected}
+            onClick={() => setSelection({ ...selection, only: !onlySelected })}
+          >
+            <ListFilter />
+            <span className="sr-only lg:not-sr-only">
+              {onlySelected ? "显示全部" : "仅看已选"}
+            </span>
           </Button>
-        </div>, document.body
+          {selectionCopy && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="rounded-full px-2 lg:px-2.5"
+              onClick={copySelected}
+              aria-live="polite"
+              title={selectionCopy.label}
+            >
+              {copyFeedback?.ids !== selected ? (
+                <Copy />
+              ) : copyFeedback.message === "已复制" ? (
+                <Check />
+              ) : (
+                <CircleAlert />
+              )}
+              <span className="sr-only lg:not-sr-only">
+                {copyFeedback?.ids === selected
+                  ? copyFeedback.message
+                  : selectionCopy.label}
+              </span>
+            </Button>
+          )}
+          {mutable && (
+            <BatchActions
+              config={batch}
+              entity={entity}
+              rows={selectedRows}
+              onRefresh={onRefresh}
+            />
+          )}
+        </SelectionToolbar>
       )}
     </section>
   )
@@ -682,23 +888,30 @@ function RowActions({
   label,
   onView,
   onEdit,
-  onCreateChild,
   assignment,
   onResetPassword,
   onDelete,
   actions,
   disabled,
 }: RowActionOptions & { disabled: boolean }) {
-  if (
-    !onView &&
-    !onEdit &&
-    !onCreateChild &&
-    !onDelete &&
-    !actions?.length &&
-    !assignment &&
-    !onResetPassword
-  )
-    return null
+  const hasActions = !!(onEdit || assignment || actions?.length)
+  const hasSensitiveActions = !!(onResetPassword || onDelete)
+  if (!onView && !hasActions && !hasSensitiveActions) return null
+
+  if (onView && !hasActions && !hasSensitiveActions) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-primary"
+        disabled={disabled}
+        aria-label={`查看${label}详情`}
+        onClick={onView}
+      >
+        详情
+      </Button>
+    )
+  }
 
   return (
     <DropdownMenu modal={false}>
@@ -723,19 +936,9 @@ function RowActions({
             <Pencil /> 编辑
           </DropdownMenuItem>
         )}
-        {onCreateChild && (
-          <DropdownMenuItem onSelect={onCreateChild}>
-            <Plus /> 新增子菜单
-          </DropdownMenuItem>
-        )}
         {assignment && (
           <DropdownMenuItem onSelect={assignment.onSelect}>
             <Shield /> {assignment.label}
-          </DropdownMenuItem>
-        )}
-        {onResetPassword && (
-          <DropdownMenuItem onSelect={onResetPassword}>
-            <KeyRound /> 重置密码
           </DropdownMenuItem>
         )}
         {actions?.map(({ label, icon, onSelect }) => (
@@ -743,6 +946,14 @@ function RowActions({
             {icon} {label}
           </DropdownMenuItem>
         ))}
+        {(onView || hasActions) && hasSensitiveActions && (
+          <DropdownMenuSeparator />
+        )}
+        {onResetPassword && (
+          <DropdownMenuItem onSelect={onResetPassword}>
+            <KeyRound /> 重置密码
+          </DropdownMenuItem>
+        )}
         {onDelete && (
           <DropdownMenuItem variant="destructive" onSelect={onDelete}>
             <Trash2 /> 删除

@@ -16,9 +16,10 @@ import (
 
 type Message struct{ To, Subject, Text string }
 type Sender interface {
+	FromAddress() string
 	Send(context.Context, Message) error
 }
-type SMTP struct{ Address, From, Username, Password, Mode string }
+type SMTP struct{ Address, From, Name, Username, Password, Mode string }
 
 func valid(address string) bool {
 	a, err := mail.ParseAddress(address)
@@ -31,7 +32,7 @@ func New(s SMTP, dev bool) (Sender, error) {
 		return nil, nil
 	}
 	host, port, err := net.SplitHostPort(s.Address)
-	if err != nil || host == "" || port == "" || !valid(s.From) || (s.Username == "") != (s.Password == "") {
+	if err != nil || host == "" || port == "" || !valid(s.From) || strings.ContainsAny(s.Name, "\r\n") || (s.Username == "") != (s.Password == "") {
 		return nil, errors.New("invalid SMTP configuration")
 	}
 	switch s.Mode {
@@ -49,6 +50,8 @@ func New(s SMTP, dev bool) (Sender, error) {
 }
 
 type sender struct{ SMTP }
+
+func (s *sender) FromAddress() string { return s.From }
 
 func (s *sender) Send(ctx context.Context, m Message) error {
 	if !valid(m.To) || strings.ContainsAny(m.Subject, "\r\n") {
@@ -98,7 +101,11 @@ func (s *sender) Send(ctx context.Context, m Message) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", s.From, m.To, mime.QEncoding.Encode("UTF-8", m.Subject), m.Text)
+	from := s.From
+	if s.Name != "" {
+		from = (&mail.Address{Name: s.Name, Address: s.From}).String()
+	}
+	_, err = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", from, m.To, mime.QEncoding.Encode("UTF-8", m.Subject), m.Text)
 	if err != nil {
 		return err
 	}

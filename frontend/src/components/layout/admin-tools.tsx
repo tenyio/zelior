@@ -1,17 +1,12 @@
-import { useContext, useEffect, useId, useState } from "react"
-import {
-  Check,
-  Monitor,
-  Moon,
-  RotateCcw,
-  Search,
-  Settings2,
-  Sun,
-} from "lucide-react"
+import { paletteFor, paletteStyle } from "@/lib/themes"
+import { PalettePicker } from "@/components/shared/palette-picker"
+import { useContext, useEffect, useId, useState, type ReactNode } from "react"
+import { Check, RotateCcw, Search, Settings2 } from "lucide-react"
 
 import { AdminAppearanceContext } from "./admin-appearance-context"
 import type { NavigationSearchGroup } from "@/lib/menu-navigation"
 import { navigateToPage } from "@/lib/page-location"
+import { isNavigationShortcut } from "@/lib/navigation-shortcut"
 import { cn } from "@/lib/utils"
 import { useTheme } from "@/providers/theme-provider"
 import { Button } from "@/components/ui/button"
@@ -31,13 +26,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { themes } from "@/components/shared/theme-switch"
 import {
   Sheet,
   SheetContent,
@@ -47,12 +36,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet"
-
-const themes = [
-  { value: "system", label: "跟随系统", icon: Monitor },
-  { value: "light", label: "浅色", icon: Sun },
-  { value: "dark", label: "深色", icon: Moon },
-] as const
 
 const layouts = [
   { value: "side", label: "展开侧栏" },
@@ -72,54 +55,34 @@ const sidebarPositions = [
   { value: "right", label: "居右" },
 ] as const
 
-export function ThemeSwitch() {
-  const { theme, setTheme } = useTheme()
+export function AppearanceTrigger() {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="rounded-full"
-          aria-label="切换主题"
-          title="切换主题"
-        >
-          <Sun className="dark:hidden" aria-hidden="true" />
-          <Moon className="hidden dark:block" aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuRadioGroup value={theme}>
-          {themes.map(({ value, label, icon: Icon }) => (
-            <DropdownMenuRadioItem
-              key={value}
-              value={value}
-              onSelect={() => setTheme(value)}
-            >
-              <Icon aria-hidden="true" />
-              {label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <SheetTrigger asChild>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded-full"
+        aria-label="布局设置"
+        title="布局设置"
+      >
+        <Settings2 aria-hidden="true" />
+      </Button>
+    </SheetTrigger>
   )
 }
 
-export function AppearanceSettings() {
+export function AppearanceSettings({
+  children,
+  open,
+  onOpenChange,
+}: {
+  children: ReactNode
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   return (
-    <Sheet>
-      <SheetTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="rounded-full"
-          aria-label="布局设置"
-          title="布局设置"
-        >
-          <Settings2 aria-hidden="true" />
-        </Button>
-      </SheetTrigger>
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      {children}
       <SheetContent
         className="gap-0"
         style={{ width: "min(100vw, 29rem)", maxWidth: "none" }}
@@ -137,25 +100,84 @@ export function AppearanceSettings() {
 }
 
 function LayoutControls() {
-  const { theme, setTheme } = useTheme()
+  const preferences = useTheme()
+  const { theme, setTheme, area, settings } = preferences
+  const policy = settings[area]
+  const changed =
+    theme !== policy.appearance ||
+    preferences.light !== policy.light ||
+    preferences.dark !== policy.dark
   const appearance = useContext(AdminAppearanceContext)
   if (!appearance) throw new Error("LayoutControls must be within AdminLayout")
-  const { layout, onLayout, variant, onVariant, sidebarSide, onSidebarSide } = appearance
+  const { layout, onLayout, variant, onVariant, sidebarSide, onSidebarSide } =
+    appearance
   return (
     <>
       <div className="grid min-h-0 flex-1 content-start gap-6 overflow-y-auto p-5">
-        <AppearanceOptions label="后台主题" options={themes} selected={theme} defaultValue="system" onChange={setTheme} />
-        <AppearanceOptions label="侧栏样式" options={sidebarStyles} selected={variant} defaultValue="inset" onChange={onVariant} />
-        <AppearanceOptions label="导航布局" options={layouts} selected={layout} defaultValue="side" onChange={onLayout} />
-        <AppearanceOptions label="侧栏位置" options={sidebarPositions} selected={sidebarSide} defaultValue="left" onChange={onSidebarSide} />
+        {policy.allow_appearance && (
+          <AppearanceOptions
+            label="外观"
+            options={themes}
+            selected={theme}
+            defaultValue={policy.appearance}
+            onChange={setTheme}
+          />
+        )}
+        {policy.allow_theme && (
+          <section className="grid gap-2">
+            <div className="flex min-h-7 items-center gap-2">
+              <h3 className="text-sm font-semibold">控制台主题</h3>
+              {changed && (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="恢复默认外观和主题"
+                  title="恢复默认外观和主题"
+                  onClick={preferences.reset}
+                >
+                  <RotateCcw aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+            <PalettePicker
+              settings={settings}
+              selected={preferences}
+              onChange={preferences.setPalette}
+            />
+          </section>
+        )}
+        <AppearanceOptions
+          label="侧栏样式"
+          options={sidebarStyles}
+          selected={variant}
+          defaultValue="sidebar"
+          onChange={onVariant}
+        />
+        <AppearanceOptions
+          label="导航布局"
+          options={layouts}
+          selected={layout}
+          defaultValue="side"
+          onChange={onLayout}
+        />
+        <AppearanceOptions
+          label="侧栏位置"
+          options={sidebarPositions}
+          selected={sidebarSide}
+          defaultValue="left"
+          onChange={onSidebarSide}
+        />
       </div>
       <SheetFooter className="border-t">
-        <Button variant="outline" onClick={() => {
-          setTheme("system")
-          onVariant("inset")
-          onLayout("side")
-          onSidebarSide("left")
-        }}>
+        <Button
+          variant="outline"
+          onClick={() => {
+            preferences.reset()
+            onVariant("sidebar")
+            onLayout("side")
+            onSidebarSide("left")
+          }}
+        >
           <RotateCcw aria-hidden="true" /> 恢复全部默认设置
         </Button>
       </SheetFooter>
@@ -180,20 +202,41 @@ function AppearanceOptions<T extends string>({
   return (
     <section>
       <div className="mb-2 flex min-h-7 items-center gap-2">
-        <h3 id={groupId} className="text-sm font-semibold">{label}</h3>
+        <h3 id={groupId} className="text-sm font-semibold">
+          {label}
+        </h3>
         {selected !== defaultValue && (
-          <Button size="icon-sm" variant="ghost" aria-label={`恢复默认${label}`} title={`恢复默认${label}`} onClick={(event) => {
-            const group = event.currentTarget.closest("section")
-            onChange(defaultValue)
-            group?.querySelector<HTMLInputElement>(`input[value="${defaultValue}"]`)?.focus()
-          }}><RotateCcw aria-hidden="true" /></Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`恢复默认${label}`}
+            title={`恢复默认${label}`}
+            onClick={(event) => {
+              const group = event.currentTarget.closest("section")
+              onChange(defaultValue)
+              group
+                ?.querySelector<HTMLInputElement>(
+                  `input[value="${defaultValue}"]`
+                )
+                ?.focus()
+            }}
+          >
+            <RotateCcw aria-hidden="true" />
+          </Button>
         )}
       </div>
-      <div role="radiogroup" aria-labelledby={groupId} className="grid grid-cols-3 gap-3">
+      <div
+        role="radiogroup"
+        aria-labelledby={groupId}
+        className={cn(
+          "grid gap-3",
+          options.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
+        )}
+      >
         {options.map(({ value, label: option }) => (
           <label
             key={value}
-            className="grid cursor-pointer gap-1.5 text-center text-xs"
+            className="grid min-w-0 cursor-pointer grid-cols-1 gap-1.5 text-center text-xs"
           >
             <input
               className="peer sr-only"
@@ -221,38 +264,64 @@ function AppearanceOptions<T extends string>({
 }
 
 function LayoutPreview({ value }: { value: string }) {
-  const theme = value === "light" || value === "dark" ? value : undefined
+  const preferences = useTheme()
+  const theme =
+    value === "system"
+      ? preferences.systemMode
+      : value === "light" || value === "dark"
+        ? value
+        : undefined
   const hasSidebar = value !== "full" && value !== "top"
   const compact = value === "compact"
   return (
     <span
       aria-hidden="true"
       data-workspace-theme={theme}
+      style={
+        theme &&
+        paletteStyle(
+          paletteFor(preferences.settings, preferences[theme]),
+          theme
+        )
+      }
       className={cn(
         "flex aspect-[8/5] gap-1 rounded-md bg-muted p-1.5 text-foreground",
         value === "right" && "flex-row-reverse",
         value === "sidebar" && "gap-0 overflow-hidden p-0",
-        value === "system" && "bg-gradient-to-br from-background to-muted-foreground/30",
+        value === "system" &&
+          "bg-gradient-to-br from-background to-muted-foreground/30"
       )}
     >
       {hasSidebar && (
-        <span className={cn(
-          "flex w-1/4 flex-col gap-1 rounded-sm bg-muted-foreground/25 p-1",
-          compact && "w-2 px-0.5",
-          value === "floating" && "my-1 ml-0.5 rounded-md bg-muted-foreground/50 shadow-xs",
-          value === "sidebar" && "rounded-none border-r border-border bg-background",
-        )}>
+        <span
+          className={cn(
+            "flex w-1/4 flex-col gap-1 rounded-sm bg-muted-foreground/25 p-1",
+            compact && "w-2 px-0.5",
+            value === "floating" &&
+              "my-1 ml-0.5 rounded-md bg-muted-foreground/50 shadow-xs",
+            value === "sidebar" &&
+              "rounded-none border-r border-border bg-background"
+          )}
+        >
           <span className="h-1 rounded bg-muted-foreground/60" />
           <span className="h-1 rounded bg-muted-foreground/40" />
           <span className="h-1 rounded bg-muted-foreground/40" />
         </span>
       )}
-      <span className={cn(
-        "grid flex-1 grid-rows-[0.3rem_1fr] gap-1 rounded-sm bg-background p-1",
-        value === "inset" && "rounded-md ring-1 ring-border",
-        value === "sidebar" && "bg-transparent",
-      )}>
-        <span className={cn("w-1/2 rounded bg-muted-foreground/60", value === "top" && "w-full")} />
+      <span
+        className={cn(
+          "grid flex-1 grid-rows-[0.3rem_1fr] gap-1 rounded-sm bg-background p-1",
+          value === "inset" && "rounded-md ring-1 ring-border",
+          value === "sidebar" && "bg-transparent"
+        )}
+      >
+        <span
+          className={cn(
+            "w-1/2 rounded bg-muted-foreground/60",
+            theme && "bg-primary",
+            value === "top" && "w-full"
+          )}
+        />
         <span className="grid grid-cols-[2fr_1fr] gap-1">
           <span className="rounded bg-muted" />
           <span className="rounded bg-muted-foreground/25" />
@@ -263,23 +332,19 @@ function LayoutPreview({ value }: { value: string }) {
 }
 
 export function NavigationSearch({
+  sidebar,
+  compact,
   groups,
 }: {
+  sidebar?: boolean
+  compact?: boolean
   groups: NavigationSearchGroup[]
 }) {
   const [open, setOpen] = useState(false)
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
-      if (
-        !event.repeat &&
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "k" &&
-        (!document.querySelector(
-          '[data-state="open"]:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"])'
-        ) ||
-          open)
-      ) {
+      if (isNavigationShortcut(event, "k", open)) {
         event.preventDefault()
         setOpen(!open)
       }
@@ -293,53 +358,60 @@ export function NavigationSearch({
       <DialogTrigger asChild>
         <Button
           variant="outline"
-          className="h-8 min-w-8 gap-2 rounded-md bg-muted/25 px-2 font-normal text-muted-foreground shadow-none sm:w-40 sm:justify-start lg:w-52 xl:w-64"
+          className={
+            sidebar
+              ? cn(
+                  "h-9 bg-muted/60 text-muted-foreground shadow-none",
+                  compact ? "mx-auto size-8 p-0" : "w-full justify-start px-3"
+                )
+              : "h-8 min-w-8 gap-2 rounded-md bg-muted/25 px-2 font-normal text-muted-foreground shadow-none sm:w-40 sm:justify-start lg:w-52 xl:w-64"
+          }
           aria-label="搜索页面"
           title="搜索页面"
         >
           <Search className="text-muted-foreground" aria-hidden="true" />
-          <span className="hidden sm:inline">搜索页面</span>
-          <kbd className="ml-auto hidden rounded border bg-muted px-1.5 font-mono text-[10px] font-medium sm:inline">
-            {shortcut}
-          </kbd>
+          {!compact && <span className="hidden sm:inline">搜索页面</span>}
+          {!compact && (
+            <kbd className="ml-auto hidden rounded border bg-muted px-1.5 font-mono text-[10px] font-medium sm:inline">
+              {shortcut}
+            </kbd>
+          )}
         </Button>
       </DialogTrigger>
       <DialogContent
-        className="top-[25%] translate-y-0 overflow-hidden p-0 sm:max-w-md"
+        className="top-[clamp(1rem,calc(50dvh-10rem),25dvh)] translate-y-0 overflow-hidden p-0 sm:max-w-md"
         showCloseButton={false}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>搜索页面</DialogTitle>
           <DialogDescription>搜索并打开后台页面。</DialogDescription>
         </DialogHeader>
-        <Command>
+        {/* Reserve Ctrl+K for toggling search instead of moving selection up. */}
+        <Command vimBindings={false}>
           <CommandInput placeholder="输入页面名称…" aria-label="页面名称" />
-          <CommandList>
+          <CommandList className="max-h-[min(18rem,calc(100dvh-6rem))]">
             <CommandEmpty>找不到匹配的页面。</CommandEmpty>
             {groups.map(({ id, label: groupLabel, items }) => (
               <CommandGroup key={id ?? "root"} heading={groupLabel}>
-                {items.map(
-                  ({ id, href, label, icon: Icon, iconColor, newWindow }) => (
-                    <CommandItem
-                      key={id}
-                      value={id}
-                      keywords={
-                        groupLabel ? [label, href, groupLabel] : [label, href]
-                      }
-                      onSelect={() => {
-                        if (newWindow)
-                          window.open(href, "_blank", "noopener,noreferrer")
-                        else navigateToPage(href)
-                        setOpen(false)
-                      }}
-                    >
-                      {Icon && (
-                        <Icon style={{ color: iconColor }} aria-hidden="true" />
-                      )}
-                      {label}
-                    </CommandItem>
-                  )
-                )}
+                {items.map(({ id, href, label, searchLabel, icon: Icon }) => (
+                  <CommandItem
+                    key={id}
+                    value={id}
+                    keywords={[
+                      label,
+                      href,
+                      groupLabel ?? "",
+                      searchLabel ?? "",
+                    ]}
+                    onSelect={() => {
+                      navigateToPage(href)
+                      setOpen(false)
+                    }}
+                  >
+                    {Icon && <Icon aria-hidden="true" />}
+                    {label}
+                  </CommandItem>
+                ))}
               </CommandGroup>
             ))}
           </CommandList>

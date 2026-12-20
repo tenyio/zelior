@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 RUN --mount=type=cache,target=/go/pkg/mod set -eu; \
     CGO_ENABLED=0 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/zelior > /tmp/modules; \
     sort -u /tmp/modules -o /tmp/modules; \
-    mkdir -p /out/licenses; \
+    mkdir -p /out/licenses /out/attachments /out/tmp; \
     mkdir -m 0750 /out/logs; \
     cp "$(go env GOROOT)/LICENSE" /out/licenses/Go-LICENSE; \
     cd /go/pkg/mod; \
@@ -46,6 +46,8 @@ COPY --from=api-build /out/licenses/ ./licenses/go/
 COPY --from=frontend-build /out/licenses/ ./licenses/frontend/
 COPY --from=api-build --chown=65532:65532 /out/logs/ /app/logs/
 ENV GIN_MODE=release ZELIOR_ACTIVE=prod ZELIOR_HTTP_ADDR=0.0.0.0:8090 ZELIOR_FRONTEND_DIR=/app/frontend
+COPY --from=api-build --chown=65532:65532 /out/attachments/ /app/data/attachments/
+COPY --from=api-build --chown=65532:65532 /out/tmp/ /tmp/
 USER 65532:65532
 EXPOSE 8090
 HEALTHCHECK --interval=10s --timeout=2s --start-period=30s --retries=5 \

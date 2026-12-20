@@ -1,11 +1,12 @@
+import { authSettings, defaults, type ThemeSettings } from "@/lib/themes"
+import { ThemeProvider } from "@/providers/theme-provider"
 import { lazy, useCallback, useEffect, useState, type FormEvent } from "react"
 
 import { ModuleBoundary } from "@/components/module-boundary"
-import { EmbeddedMenuPage } from "@/components/layout/embedded-menu-page"
 import { Button } from "@/components/ui/button"
 import { AccountDialogs } from "@/features/auth/account-dialogs"
 import { AuthPage } from "@/features/auth/auth-page"
-import { settingsSections } from "@/features/settings/settings-navigation"
+import { personalPages, settingsSections } from "@/features/settings/settings-navigation"
 
 import { Workspace } from "@/features/workspace/workspace"
 import { DefaultPageSizeContext } from "@/hooks/use-default-page-size"
@@ -16,18 +17,30 @@ import {
   getToken,
   saveCredentials,
   type Account,
-  type MenuAccess,
+  type PermissionAccess,
 } from "@/lib/api"
-import { menuNavigation } from "@/lib/menu-navigation"
-import { navigateToPage, usePageLocation } from "@/lib/page-location"
+import { siteLocation } from "@/lib/site-location"
+import { consoleNavigation } from "@/lib/console-menu"
+import { revokedScopes, watchAccess } from "@/lib/access-watch"
+import { onAccessDenied } from "@/lib/http"
+import { navigateToPage, requestPageLeave, usePageLocation } from "@/lib/page-location"
 import { adminNavigation, workspaceNavigation } from "@/routes/admin-routes"
 
 const AdminLayout = lazy(() =>
   import("@/components/layout/admin-layout").then((m) => ({ default: m.AdminLayout }))
 )
+const HomePage = lazy(() => import("@/features/home/home-page"))
+const legacyRoutes = [...adminNavigation, workspaceNavigation, ...personalPages, { href: "/settings/appearance" }, { href: "/settings/security" }]
+const Messages = lazy(() => import("@/features/settings/messages"))
 const UserSettings = lazy(() =>
   import("@/features/settings/user-settings").then((m) => ({ default: m.UserSettings }))
 )
+
+// Do not offer a theme change until the server has returned its policy.
+const pendingTheme = {
+  ...defaults,
+  console: { ...defaults.console, allow_appearance: false, allow_theme: false },
+}
 
 type Screen =
   | { kind: "loading" | "setup" | "login" | "activate" | "register" | "recover" | "unavailable" }
@@ -45,6 +58,7 @@ function clearIfCurrent(token: string) {
 }
 
 export function App() {
+  const [siteTheme, setSiteTheme] = useState<ThemeSettings>()
   const [screen, setScreen] = useState<Screen>({ kind: "loading" })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -52,57 +66,57 @@ export function App() {
   const [attempt, setAttempt] = useState(0)
   const [accountAction, setAccountAction] = useState<"password" | "logout">()
   const [pathname, fragment] = usePageLocation().split("#", 2)
-  const legacyHref =
-    pathname === "/" && fragment ? `/${fragment.replace(/^\//, "")}` : undefined
-  const requestedHref = legacyHref ?? (pathname.replace(/\/$/, "") || "/")
-  const [menuRevision, setMenuRevision] = useState(0)
-  const [menuResult, setMenuResult] = useState<{
+  const { home, requestedHref } = siteLocation(pathname, fragment, screen.kind === "account", legacyRoutes)
+  const [accessRevision, setAccessRevision] = useState(0)
+  const [accessResult, setAccessResult] = useState<{
     token: string
-    access?: MenuAccess
+    access?: PermissionAccess
+    revoked?: Record<string, number>
     error?: string
   }>()
   const token = screen.kind === "account" ? screen.token : undefined
-  const menu = token && menuResult?.token === token ? menuResult : undefined
+  const menu = token && accessResult?.token === token ? accessResult : undefined
   const access = menu?.access
   const uiSettings = access?.ui_settings
+  const allowed = access?.is_super_admin === true || access?.can_access_console === true
   const can = (permission: string) =>
     access?.is_super_admin === true ||
     (permission !== "open:application:manage" && access?.permissions.includes(permission) === true)
-  const { nodes, pages, frames } = menuNavigation(
-    access?.menus ?? [],
-    adminNavigation,
-    can
-  )
+  const {nodes,pages}=consoleNavigation(adminNavigation,allowed ? access?.permissions??[]:[],access?.is_super_admin===true)
+  const canEnter = access?.is_super_admin === true || nodes.length > 0
   const activePage = pages.find((page) => page.href === requestedHref)
-  const activeFrame = frames.find((frame) => frame.href === requestedHref)
-  const settings = token
-    ? settingsSections.find((section) => section.href === requestedHref)
+  const settingsHref = ["/settings/appearance","/settings/security"].includes(requestedHref) ? settingsSections[0].href : requestedHref
+  const settings = token && !home
+    ? personalPages.find((section) => section.href === settingsHref) ??
+      (access && !canEnter ? settingsSections[0] : undefined)
     : undefined
-  const activeHref =
+  const activeHref = home ? "/" :
     settings?.href ??
     activePage?.href ??
-    activeFrame?.href ??
-    (access ? workspaceNavigation.href : "")
+    (canEnter ? workspaceNavigation.href : "")
   const Page = activePage?.Page
+  const scope = activePage?.permission.split(":").slice(0, 2).join(":")
 
-  const refreshMenus = useCallback(
-    () => setMenuRevision((value) => value + 1),
+  const refreshAccess = useCallback(
+    () => setAccessRevision((value) => value + 1),
     []
   )
 
   useEffect(() => {
-    if (activeHref && (activeHref !== pathname || legacyHref)) {
+    if (activeHref && activeHref !== pathname) {
       const search = activeHref === requestedHref ? location.search : ""
       navigateToPage(activeHref + search, true)
     }
-  }, [activeHref, pathname, legacyHref, requestedHref])
+  }, [activeHref, pathname, requestedHref])
 
   useEffect(() => {
     const controller = new AbortController()
     const token = getToken()
     async function bootstrap() {
       try {
-        const { initialized } = await api.setupStatus(controller.signal)
+        const { initialized, theme } = await api.setupStatus(controller.signal)
+        if (controller.signal.aborted) return
+        setSiteTheme(authSettings(theme))
         const account =
           initialized && token
             ? await api.account(token, controller.signal)
@@ -114,7 +128,7 @@ export function App() {
         if (controller.signal.aborted) return
         if (token && reason instanceof ApiError && reason.status === 401) {
           clearIfCurrent(token)
-          setNotice("会话已失效，请重新登录。")
+          setNotice(window.location.pathname === "/" ? "" : "会话已失效，请重新登录。")
           setScreen({ kind: "login" })
         } else {
           setError(message(reason))
@@ -147,25 +161,90 @@ export function App() {
   useEffect(() => {
     if (!token) return
     const controller = new AbortController()
-    api
-      .menuAccess(token, controller.signal)
-      .then((access) => {
-        if (!controller.signal.aborted) setMenuResult({ token, access })
+    const { signal } = controller
+    function apply(access: PermissionAccess) {
+      if (!token || signal.aborted) return
+      setAccessResult(previous => ({
+        token, access,
+        revoked: revokedScopes(previous?.token === token ? previous : undefined, access),
+      }))
+      setSiteTheme(access.ui_settings?.theme)
+    }
+    void api.permissionAccess(token, signal)
+      .then((initial) => {
+        apply(initial)
+        if (!signal.aborted && initial.revision)
+          watchAccess(token, initial.revision, signal, apply, sessionExpired)
       })
       .catch((reason: unknown) => {
-        if (controller.signal.aborted) return
-        if (reason instanceof ApiError && reason.status === 401)
-          sessionExpired(token)
-        else setMenuResult({ token, error: message(reason) })
+        if (signal.aborted) return
+        if (reason instanceof ApiError && reason.status === 401) sessionExpired(token)
+        else setAccessResult({ token, error: message(reason) })
       })
     return () => controller.abort()
-  }, [menuRevision, sessionExpired, token])
+  }, [accessRevision, sessionExpired, token])
+
+  // The homepage can stay open while another tab signs in or changes accounts.
+  useEffect(() => {
+    if (!home || (screen.kind !== "account" && screen.kind !== "login")) return
+    let pending: AbortController | undefined
+    function syncSession() {
+      pending?.abort()
+      if (getToken() === token) {
+        if (!token) return
+        pending = new AbortController()
+        const { signal } = pending
+        void api.account(token, signal).then(account => {
+          if (!signal.aborted) setScreen(current =>
+            current.kind === "account" && current.token === token ? { ...current, account } : current
+          )
+        }).catch((reason: unknown) => {
+          if (!signal.aborted && reason instanceof ApiError && reason.status === 401) sessionExpired(token)
+        })
+        return
+      }
+      setScreen({ kind: "loading" })
+      setAccessResult(undefined)
+      setNotice("")
+      setError("")
+      setAttempt(n => n + 1)
+    }
+    window.addEventListener("focus", syncSession)
+    window.addEventListener("pageshow", syncSession)
+    return () => {
+      pending?.abort()
+      window.removeEventListener("focus", syncSession)
+      window.removeEventListener("pageshow", syncSession)
+    }
+  }, [home, screen.kind, token, sessionExpired])
 
   useEffect(() => {
     if (!token) return
-    window.addEventListener("focus", refreshMenus)
-    return () => window.removeEventListener("focus", refreshMenus)
-  }, [refreshMenus, token])
+    window.addEventListener("focus", refreshAccess)
+    const unsubscribe = onAccessDenied(token, refreshAccess)
+    return () => {
+      unsubscribe()
+      window.removeEventListener("focus", refreshAccess)
+    }
+  }, [refreshAccess, token])
+
+  useEffect(() => {
+    if (token || screen.kind === "loading" || screen.kind === "unavailable") return
+    let controller: AbortController | undefined
+    function refreshTheme() {
+      controller?.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      void api.setupStatus(signal).then(({ theme }) => {
+        if (!signal.aborted) setSiteTheme(authSettings(theme))
+      }).catch(() => { /* Keep the last working colors on a transient failure. */ })
+    }
+    window.addEventListener("focus", refreshTheme)
+    return () => {
+      controller?.abort()
+      window.removeEventListener("focus", refreshTheme)
+    }
+  }, [screen.kind, token])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -184,9 +263,13 @@ export function App() {
           return
         }
         delete values.confirm_password
-        await api.submitEmail(screen.kind, values)
+        if ("phone" in values) {
+          if (screen.kind === "recover") await api.recoverPhone(values)
+          else await api.registerPhone(values)
+        } else await api.submitEmail(screen.kind, values)
         setScreen({ kind: "login" })
-        setNotice(screen.kind === "register" ? "注册成功，请登录。" : "密码已重置，请重新登录。")
+        setNotice(screen.kind === "recover" ? "密码已重置，请重新登录。" :
+          "phone" in values ? "注册成功，现在可以使用账号和密码登录。" : "注册成功，请登录。")
       } else if (screen.kind === "activate") {
         if (values.new_password !== values.confirm_password) {
           setError("两次输入的个人密码不一致。")
@@ -246,7 +329,30 @@ export function App() {
   }
 
   if (screen.kind === "account") {
-    return (
+    if (!access && !settings) {
+      return (
+        <ThemeProvider accountID={screen.account.id} area="personal" settings={siteTheme}>
+          <main className="grid min-h-dvh place-content-center justify-items-center gap-3 text-sm">
+            {menu?.error ? <>
+              <p role="alert">{menu.error}</p>
+              <Button variant="outline" onClick={refreshAccess}>重试</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => void logout(screen.token)}>退出登录</Button>
+              {error && <p role="alert">{error}</p>}
+            </> : <p role="status">正在读取权限…</p>}
+          </main>
+        </ThemeProvider>
+      )
+    }
+    if (home) {
+      return (
+        <ThemeProvider accountID={screen.account.id} settings={siteTheme}>
+          <ModuleBoundary>
+            <HomePage account={screen.account} canEnter={canEnter} />
+          </ModuleBoundary>
+        </ThemeProvider>
+      )
+    }
+    const consolePage = (
       <ModuleBoundary
         failureActions={
           <>
@@ -258,15 +364,16 @@ export function App() {
         }
       >
         <AdminLayout
+          isSuperAdmin={access?.is_super_admin === true}
           appName={uiSettings?.app_name ?? "Zelior"}
           navigation={nodes}
-          workspace={access ? workspaceNavigation : undefined}
+          workspace={canEnter ? workspaceNavigation : undefined}
           account={screen.account}
           busy={busy}
           activeHref={activeHref}
           onSettings={() => navigateToPage(settingsSections[0].href)}
-          onPassword={() => changeAccountAction("password")}
-          onLogout={() => changeAccountAction("logout")}
+
+          onLogout={() => requestPageLeave(() => changeAccountAction("logout"))}
         >
           {!accountAction && error && (
             <p role="alert" className="text-sm text-destructive">
@@ -274,6 +381,9 @@ export function App() {
             </p>
           )}
           <AccountDialogs
+            token={screen.token}
+            email={screen.account.email}
+            onExpired={sessionExpired}
             action={accountAction}
             busy={busy}
             error={error}
@@ -282,9 +392,12 @@ export function App() {
             onLogout={() => void logout(screen.token)}
           />
           <ModuleBoundary key={activeHref}>
-            {settings ? (
+            {settings?.id === "messages" ? (
+              <Messages key={screen.account.id} token={screen.token} username={screen.account.username} onExpired={sessionExpired} />
+            ) : settings ? (
               <UserSettings
                 section={settings}
+                isSuperAdmin={access?.is_super_admin === true}
                 account={screen.account}
                 token={screen.token}
                 onProfileChanged={(account) => {
@@ -299,46 +412,39 @@ export function App() {
               />
             ) : activeHref === workspaceNavigation.href ? (
               <Workspace
+                key={screen.account.id}
                 account={screen.account}
                 token={screen.token}
                 modules={pages}
-                canReadOperationLog={can("system:operation-log:read")}
                 onExpired={sessionExpired}
               />
             ) : Page ? (
               <DefaultPageSizeContext.Provider value={uiSettings?.default_page_size ?? 10}>
                 <Page
+                  key={scope && menu?.revoked?.[scope]}
+                  account={screen.account}
                   accountID={screen.account.id}
+                  permissionRevision={access?.revision}
                   token={screen.token}
                   onExpired={sessionExpired}
                   can={can}
                   isSuperAdmin={access?.is_super_admin === true}
-                  onAccessChange={refreshMenus}
+                  onAccessChange={refreshAccess}
                 />
               </DefaultPageSizeContext.Provider>
-            ) : activeFrame ? (
-              <EmbeddedMenuPage title={activeFrame.label} url={activeFrame.url} />
-            ) : menu?.error ? (
-              <div className="grid justify-items-start gap-3">
-                <p role="alert" className="text-sm text-destructive">
-                  {menu.error}
-                </p>
-                <Button variant="outline" onClick={refreshMenus}>
-                  重试
-                </Button>
-              </div>
-            ) : (
-              <p role="status" className="text-sm text-muted-foreground">
-                正在读取菜单权限…
-              </p>
-            )}
+            ) : null}
           </ModuleBoundary>
         </AdminLayout>
       </ModuleBoundary>
     )
+    return (
+      <ThemeProvider accountID={screen.account.id} area={settings ? "personal" : "console"} settings={siteTheme}>
+        {consolePage}
+      </ThemeProvider>
+    )
   }
 
-  return (
+  const authPage = (
     <AuthPage
       kind={screen.kind}
       busy={busy}
@@ -356,6 +462,13 @@ export function App() {
         setAttempt((value) => value + 1)
       }}
     />
+  )
+  return (
+    <ThemeProvider settings={screen.kind === "loading" ? pendingTheme : siteTheme}>
+      {home && ["login", "activate", "register", "recover"].includes(screen.kind) ? (
+        <ModuleBoundary><HomePage /></ModuleBoundary>
+      ) : authPage}
+    </ThemeProvider>
   )
 }
 

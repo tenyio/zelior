@@ -17,16 +17,21 @@ import (
 )
 
 const (
-	RegisterEnabled = "sys.user.register.enabled"
-	RegisterRole    = "sys.user.register.role"
-	CodeTTL         = "sys.email.code.ttl"
-	CodeInterval    = "sys.email.code.interval"
-	Register        = "register"
-	Recover         = "recover"
-	Bind            = "bind"
+	RegistrationOpen = "sys.user.register.open"
+	ReservedNames    = "sys.user.register.reserved"
+	RegisterEnabled  = "sys.user.register.enabled"
+	RegisterRole     = "sys.user.register.role"
+	CodeTTL          = "sys.email.code.ttl"
+	CodeInterval     = "sys.email.code.interval"
+	Register         = "register"
+	Recover          = "recover"
+	Bind             = "bind"
+	PasswordChange   = "change-password"
+	PasswordUpdate   = "account:password:update"
 )
 
 var (
+	ErrReservedName       = errors.New("reserved account name")
 	ErrRegistrationClosed = errors.New("registration unavailable")
 	ErrEmailConflict      = errors.New("account or email already used")
 	ErrMailUnavailable    = errors.New("email service unavailable")
@@ -60,15 +65,30 @@ func checkDomain(tx *gorm.DB, email string) error {
 
 // Read policy from PostgreSQL even if the display cache has not expired.
 // Registration holds the shared policy lock and parameter row locks until commit.
+func checkReservedName(tx *gorm.DB, name string) error {
+	var reserved string
+	if err := tx.Raw("SELECT value FROM sys_parameter WHERE key=? FOR SHARE", ReservedNames).Row().Scan(&reserved); err != nil {
+		return err
+	}
+	for _, entry := range strings.FieldsFunc(reserved, func(r rune) bool { return r == ',' || r == '，' || r == '\n' }) {
+		if strings.EqualFold(strings.TrimSpace(entry), strings.TrimSpace(name)) {
+			return ErrReservedName
+		}
+	}
+	return nil
+}
 func registrationRole(tx *gorm.DB) (int64, error) {
+	return registrationRoleFor(tx, RegisterEnabled)
+}
+func registrationRoleFor(tx *gorm.DB, key string) (int64, error) {
 	var role int64
-	r := tx.Raw(`SELECT r.id FROM sys_parameter e JOIN sys_parameter p ON p.key=?
+	r := tx.Raw(`SELECT r.id FROM sys_parameter e JOIN sys_parameter p ON p.key=? JOIN sys_parameter gate ON gate.key=? AND gate.value_type='BOOLEAN' AND gate.value='true'
  JOIN sys_role r ON r.code=p.value
  WHERE e.key=? AND e.value='true' AND e.value_type='BOOLEAN' AND p.value_type='STRING'
  AND r.code<>'SUPER_ADMIN' AND r.status='ENABLED'
  AND EXISTS(SELECT 1 FROM sys_setup_state WHERE id=1 AND initialized_at IS NOT NULL)
- AND NOT EXISTS(SELECT 1 FROM sys_role_menu WHERE role_id=r.id)
- FOR SHARE OF e,p,r`, RegisterRole, RegisterEnabled).Scan(&role)
+ AND NOT EXISTS(SELECT 1 FROM sys_role_permission WHERE role_id=r.id)
+ FOR SHARE OF e,p,r,gate`, RegisterRole, RegistrationOpen, key).Scan(&role)
 	if r.Error != nil {
 		return 0, r.Error
 	}
@@ -79,7 +99,7 @@ func registrationRole(tx *gorm.DB) (int64, error) {
 }
 
 func (u Users) RegistrationAvailable(ctx context.Context) (bool, error) {
-	if u.Mail == nil {
+	if !u.MailAvailable(ctx) {
 		return false, nil
 	}
 	_, err := registrationRole(u.DB.WithContext(ctx))
@@ -101,7 +121,7 @@ func recoveryUser(tx *gorm.DB, email string) (auth.Account, error) {
 }
 
 func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip string, actor auth.Account) (int64, error) {
-	if u.Mail == nil {
+	if !u.MailAvailable(ctx) {
 		return 0, ErrMailUnavailable
 	}
 	email, err := normalizeEmail(raw)
@@ -122,6 +142,11 @@ func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip stri
 			return 0, err
 		}
 		action = "重置密码"
+	case PasswordChange:
+		if actor.ID == 0 || !actor.EmailVerified || !strings.EqualFold(email, actor.Email) {
+			return 0, verification.ErrInvalid
+		}
+		action = "修改登录密码"
 	case Bind:
 		if actor.ID == 0 {
 			return 0, auth.ErrSession
@@ -130,7 +155,7 @@ func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip stri
 	default:
 		return 0, verification.ErrInvalid
 	}
-	if purpose != Recover {
+	if purpose != Recover && purpose != PasswordChange {
 		if err = checkDomain(db, email); err != nil {
 			return 0, err
 		}
@@ -148,12 +173,52 @@ func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip stri
 		if purpose == Recover && actor.ID == 0 {
 			return nil
 		}
-		if err := u.Mail.Send(ctx, delivery.Message{To: email, Subject: "Zelior · " + action, Text: fmt.Sprintf("您正在%s，验证码为 %s，%d 秒内有效。请勿转发，如非本人操作请忽略。", action, code, ttl)}); err != nil {
+		if err := u.sendMail(ctx, delivery.Message{To: email, Subject: "Zelior · " + action, Text: fmt.Sprintf("您正在%s，验证码为 %s，%d 秒内有效。请勿转发，如非本人操作请忽略。", action, code, ttl)}); err != nil {
 			return ErrMailUnavailable
 		}
 		return nil
 	})
 	return interval, err
+}
+
+func (u Users) ChangePassword(ctx context.Context, actor auth.Account, requestID, current, next, code string) error {
+	start := time.Now()
+	db := u.DB.WithContext(ctx)
+	var user auth.Account
+	if err := db.Table("sys_user").Select("password_hash").Where("id=? AND version=? AND session_version=?", actor.ID, actor.Version, actor.SessionVersion).Take(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return auth.ErrSession
+		}
+		return err
+	}
+	if !user.MatchesPassword(current) {
+		return auth.ErrCredentials
+	}
+	if actor.Email == "" || !actor.EmailVerified {
+		return verification.ErrInvalid
+	}
+	email := strings.ToLower(actor.Email)
+	if err := u.Codes.Consume(ctx, challenge(PasswordChange, email, actor), code); err != nil {
+		return err
+	}
+	hash := auth.HashPassword(next)
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := lockPolicyShared(tx); err != nil {
+			return err
+		}
+		if err := auth.CheckAccount(tx, actor); err != nil {
+			return err
+		}
+		update := tx.Exec(`UPDATE sys_user SET password_hash=?,session_version=session_version+1,version=version+1,updated_at=now()
+ WHERE id=? AND session_version=? AND version=? AND status='ENABLED' AND email_verified AND lower(email)=?`, hash, actor.ID, actor.SessionVersion, actor.Version, email)
+		if update.Error != nil {
+			return update.Error
+		}
+		if update.RowsAffected != 1 {
+			return auth.ErrSession
+		}
+		return auditWrite(tx, requestID, actor.ID, PasswordUpdate, "USER", actor.ID, start)
+	})
 }
 
 func emailConflict(err error) error {
@@ -182,6 +247,9 @@ func (u Users) RegisterAccount(ctx context.Context, requestID, username, raw, co
 	if err = checkDomain(db, email); err != nil {
 		return err
 	}
+	if err = checkReservedName(db, username); err != nil {
+		return err
+	}
 	if err = u.Codes.Consume(ctx, challenge(Register, email, auth.Account{}), code); err != nil {
 		return err
 	}
@@ -192,6 +260,9 @@ func (u Users) RegisterAccount(ctx context.Context, requestID, username, raw, co
 		}
 		role, err := registrationRole(tx)
 		if err != nil {
+			return err
+		}
+		if err = checkReservedName(tx, username); err != nil {
 			return err
 		}
 		if err = checkDomain(tx, email); err != nil {
@@ -211,7 +282,7 @@ func (u Users) RegisterAccount(ctx context.Context, requestID, username, raw, co
 
 func (u Users) RecoverPassword(ctx context.Context, requestID, raw, code, password string) error {
 	start := time.Now()
-	if u.Mail == nil {
+	if !u.MailAvailable(ctx) {
 		return ErrMailUnavailable
 	}
 	email, err := normalizeEmail(raw)

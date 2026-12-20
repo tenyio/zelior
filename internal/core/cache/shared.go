@@ -16,9 +16,9 @@ import (
 // always wins. Every reader of the same empty generation gets the same marker.
 var reserve = redis.NewScript(`
 local current = redis.call('GET',KEYS[1])
-if not current or (ARGV[1]=='repair' and current==ARGV[2]) then
- redis.call('PSETEX',KEYS[1],ARGV[3],ARGV[4])
- return ARGV[4]
+if not current or current==ARGV[1] then
+ redis.call('PSETEX',KEYS[1],ARGV[2],ARGV[3])
+ return ARGV[3]
 end
 return current
 `)
@@ -61,22 +61,17 @@ func (s *shared[K, V]) lookup(ctx context.Context, k K, key string) (result[V], 
 	ctx, cancel := context.WithTimeout(ctx, redisTimeout)
 	defer cancel()
 	keys := []string{s.prefix + key}
-	raw, err := readExpiring.Run(ctx, s.client, keys).Text()
-	for attempt := 0; attempt < 2; attempt++ {
-		mode := "missing"
-		if err == nil {
-			if strings.HasPrefix(raw, markerPrefix) {
-				return result[V]{}, raw, false
-			}
-			if r, ok := s.decode(k, raw); ok {
-				return r, "", true
-			}
-			mode = "repair"
-		} else if !errors.Is(err, redis.Nil) {
-			break
+	ttl := s.cfg.TTL.Milliseconds()
+	raw, err := readExpiring.Run(ctx, s.client, keys, ttl, markerPrefix+rand.Text()).Text()
+	for attempt := 0; err == nil && attempt < 2; attempt++ {
+		if strings.HasPrefix(raw, markerPrefix) {
+			return result[V]{}, raw, false
+		}
+		if r, ok := s.decode(k, raw); ok {
+			return r, "", true
 		}
 		if attempt == 0 {
-			raw, err = reserve.Run(ctx, s.client, keys, mode, raw, s.cfg.TTL.Milliseconds(), markerPrefix+rand.Text()).Text()
+			raw, err = reserve.Run(ctx, s.client, keys, raw, ttl, markerPrefix+rand.Text()).Text()
 		}
 	}
 	// No trustworthy generation. Do not join or publish a pre-invalidation read.
@@ -132,10 +127,19 @@ func (s *shared[K, V]) fill(ctx context.Context, key, marker string, r result[V]
 	}
 }
 
-func (s *shared[K, V]) invalidate(ctx context.Context, key string) error {
+func (s *shared[K, V]) invalidate(ctx context.Context, keys []string) error {
 	ctx, cancel := context.WithTimeout(ctx, redisTimeout)
 	defer cancel()
-	err := s.client.Set(ctx, s.prefix+key, markerPrefix+rand.Text(), s.cfg.TTL).Err()
+	for i, key := range keys {
+		keys[i] = s.prefix + key
+	}
+	marker := markerPrefix + rand.Text()
+	var err error
+	if len(keys) == 1 {
+		err = s.client.Set(ctx, keys[0], marker, s.cfg.TTL).Err()
+	} else {
+		err = invalidateBatch.Run(ctx, s.client, keys, s.cfg.TTL.Milliseconds(), marker).Err()
+	}
 	if err != nil {
 		s.stats.invalidations.Add(1)
 		s.log.Warn("business cache invalidation failed", "backend", "redis", "namespace", s.cfg.Namespace)

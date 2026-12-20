@@ -1,5 +1,9 @@
 import {
+  createContext,
+  useContext,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type FormEventHandler,
   type ReactNode,
@@ -25,71 +29,154 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ApiError } from "@/lib/api"
+import { cn } from "@/lib/utils"
+
+import { useUnsavedChanges } from "./unsaved-changes"
+
+const RecordChanges = createContext<{
+  setDirty: (dirty: boolean) => void
+  confirmLeave: (proceed: () => void) => void
+} | null>(null)
+
+// Include unnamed controls such as the menu type, but never retain passwords.
+function formValues(form: HTMLFormElement) {
+  const values = []
+  for (const field of Array.from(form.elements)) {
+    if (field instanceof HTMLInputElement) {
+      if (field.readOnly || field.type === "hidden") continue
+      if (field.type === "checkbox" || field.type === "radio")
+        values.push(field.checked)
+      else if (field.type === "password") values.push(Boolean(field.value))
+      else values.push(field.value)
+    } else if (
+      field instanceof HTMLSelectElement ||
+      field instanceof HTMLTextAreaElement
+    ) {
+      values.push(field.value)
+    }
+  }
+  return JSON.stringify(values)
+}
 
 export function RecordDialog({
   title,
+  className,
   description,
   busy,
   onClose,
   children,
 }: {
   title: string
+  className?: string
   description?: string
   busy?: boolean
   onClose: () => void
   children: ReactNode
 }) {
+  const [dirty, setDirty] = useState(false)
+  const { confirmLeave, prompt } = useUnsavedChanges(dirty, busy)
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose()
-      }}
-    >
-      <DialogContent
-        className="max-h-[85svh] overflow-y-auto sm:max-w-lg"
-        showCloseButton={!busy}
-        {...(!description && { "aria-describedby": undefined })}
+    <RecordChanges.Provider value={{ setDirty, confirmLeave }}>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !busy) confirmLeave(onClose)
+        }}
       >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
-        </DialogHeader>
-        {children}
-      </DialogContent>
-    </Dialog>
+        <DialogContent
+          className={cn(
+            "max-h-[85dvh] grid-cols-1 overflow-y-auto overscroll-contain wrap-anywhere has-[form]:flex has-[form]:flex-col has-[form]:overflow-hidden sm:max-w-lg",
+            className
+          )}
+          showCloseButton={!busy}
+          {...(!description && { "aria-describedby": undefined })}
+        >
+          <DialogHeader className="pr-7">
+            <DialogTitle>{title}</DialogTitle>
+            {description && (
+              <DialogDescription>{description}</DialogDescription>
+            )}
+          </DialogHeader>
+          {children}
+        </DialogContent>
+      </Dialog>
+      {prompt}
+    </RecordChanges.Provider>
   )
 }
 
 export function RecordForm({
   children,
   busy,
+  error,
+  dirty,
+  extraDirty = false,
+  submitLabel = "保存",
   submitDisabled,
   onCancel,
   onSubmit,
 }: {
   children: ReactNode
   busy: boolean
+  error?: string
+  dirty?: boolean
+  extraDirty?: boolean
+  submitLabel?: string
   submitDisabled?: boolean
   onCancel: () => void
   onSubmit: FormEventHandler<HTMLFormElement>
 }) {
+  const changes = useContext(RecordChanges)
+  const form = useRef<HTMLFormElement>(null)
+  const initial = useRef<string | undefined>(undefined)
+  function updateDirty() {
+    if (!form.current || !changes) return
+    if (dirty !== undefined) {
+      changes.setDirty(dirty)
+      return
+    }
+    const current = formValues(form.current)
+    initial.current ??= current
+    changes.setDirty(extraDirty || current !== initial.current)
+  }
+  // A dialog may replace a submitted form with a read-only result.
+  const setDirty = changes?.setDirty
+  useLayoutEffect(() => () => setDirty?.(false), [setDirty])
+  useLayoutEffect(updateDirty)
+
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
-      <fieldset disabled={busy} className="grid min-w-0 gap-4">
-        {children}
-      </fieldset>
+    <form
+      ref={form}
+      onChange={updateDirty}
+      onSubmit={onSubmit}
+      className="flex min-h-0 flex-col gap-4"
+    >
+      <div className="relative -mx-1 min-h-0 [scrollbar-width:thin] overflow-y-auto overscroll-contain px-1 py-1">
+        <fieldset disabled={busy} className="grid min-w-0 gap-4">
+          {children}
+        </fieldset>
+      </div>
+      {error && (
+        <p
+          role="alert"
+          className="max-h-[20dvh] shrink-0 overflow-y-auto text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
       <DialogFooter>
         <Button
           type="button"
           variant="outline"
-          onClick={onCancel}
+          onClick={() =>
+            changes ? changes.confirmLeave(onCancel) : onCancel()
+          }
           disabled={busy}
         >
           取消
         </Button>
         <Button type="submit" disabled={busy || submitDisabled}>
-          {busy ? "正在保存…" : "保存"}
+          {busy ? "正在保存…" : submitLabel}
         </Button>
       </DialogFooter>
     </form>
@@ -132,19 +219,28 @@ export function DeleteRecordDialog({
             确认删除「{name}」吗？{description}
           </AlertDialogDescription>
         </AlertDialogHeader>
-          {confirmationText && (
-            <label className="grid gap-2 text-sm font-medium">
-              输入「{confirmationText}」以确认
-              <Input value={confirmation} autoComplete="off" disabled={busy} onChange={(event) => setConfirmation(event.target.value)} />
-            </label>
-          )}
+        {confirmationText && (
+          <label className="grid gap-2 text-sm font-medium">
+            输入「{confirmationText}」以确认
+            <Input
+              value={confirmation}
+              autoComplete="off"
+              disabled={busy}
+              onChange={(event) => setConfirmation(event.target.value)}
+            />
+          </label>
+        )}
         {feedback}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
           <Button
             variant="destructive"
             onClick={onConfirm}
-              disabled={busy || confirmDisabled || (!!confirmationText && confirmation.trim() !== confirmationText)}
+            disabled={
+              busy ||
+              confirmDisabled ||
+              (!!confirmationText && confirmation.trim() !== confirmationText)
+            }
           >
             {busy ? "正在删除…" : "确认删除"}
           </Button>
@@ -171,6 +267,7 @@ export function RecordDetails<T>({
   onExpired: (token: string) => void
   onClose: () => void
 }) {
+  const [attempt, setAttempt] = useState(0)
   const [response, setResponse] = useState<{ record: T } | { error: string }>()
   useEffect(() => {
     const controller = new AbortController()
@@ -187,7 +284,7 @@ export function RecordDetails<T>({
           })
       })
     return () => controller.abort()
-  }, [token, id, load, onExpired])
+  }, [token, id, load, onExpired, attempt])
   return (
     <RecordDialog title={title} onClose={onClose}>
       {!response && (
@@ -201,9 +298,12 @@ export function RecordDetails<T>({
             {response.error}
           </p>
         ) : (
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
+          <dl className="divide-y rounded-lg border px-4 text-sm">
             {fields(response.record).map(({ label, value }) => (
-              <div key={label} className="contents">
+              <div
+                key={label}
+                className="grid grid-cols-[5rem_minmax(0,1fr)] items-baseline gap-3 py-3"
+              >
                 <dt className="text-muted-foreground">{label}</dt>
                 <dd className="wrap-anywhere">{value}</dd>
               </div>
@@ -211,6 +311,16 @@ export function RecordDetails<T>({
           </dl>
         ))}
       <DialogFooter>
+        {response && "error" in response && (
+          <Button
+            onClick={() => {
+              setResponse(undefined)
+              setAttempt((previous) => previous + 1)
+            }}
+          >
+            重试
+          </Button>
+        )}
         <Button variant="outline" onClick={onClose}>
           关闭
         </Button>

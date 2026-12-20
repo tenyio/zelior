@@ -16,6 +16,9 @@ const initialFilters = {
 }
 const reasons: Record<string, string> = {
   UNKNOWN_ACCOUNT: "账号不存在",
+  SMS_UNAVAILABLE: "短信登录未开放",
+  INVALID_PHONE: "手机号格式错误",
+  INVALID_SMS_CODE: "短信验证码无效或已过期",
   WRONG_PASSWORD: "密码错误",
   ACTIVATION_REQUIRED: "账号待激活",
   ACCOUNT_DISABLED: "账号已停用",
@@ -47,13 +50,13 @@ export function LoginLogs({
   return (
     <AdminList
       title="登录日志"
-      description="查看账号登录结果、失败原因和来源 IP。"
       entity="登录日志"
       {...list}
       empty="没有符合条件的登录日志。"
       rowKey={(log) => log.id}
       search={
         <ListSearch
+          primaryCount={3}
           values={filters}
           disabled={!!selected}
           fields={[
@@ -104,12 +107,17 @@ export function LoginLogs({
         {
           id: "created_at",
           title: "登录时间",
-          render: (log) => new Date(log.created_at).toLocaleString(),
+          render: (log) => (
+            <time className="tabular-nums" dateTime={log.created_at}>
+              {new Date(log.created_at).toLocaleString()}
+            </time>
+          ),
         },
         { id: "username", title: "账号", render: (log) => log.username },
         {
           id: "ip_address",
           title: "来源 IP",
+          className: "font-mono text-xs",
           render: (log) => log.ip_address ?? "—",
         },
         {
@@ -121,6 +129,7 @@ export function LoginLogs({
         {
           id: "duration",
           title: "耗时",
+          className: "tabular-nums text-muted-foreground",
           render: (log) => `${log.duration_ms} ms`,
         },
       ]}

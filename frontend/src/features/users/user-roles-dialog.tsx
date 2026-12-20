@@ -5,14 +5,20 @@ import {
 import { api, type User } from "@/lib/api"
 
 async function loadRoles(token: string, id: string, signal: AbortSignal) {
-  const { version, roles } = await api.userRoles(token, id, signal)
+  const { version, roles, outside_scope } = await api.userRoles(
+    token,
+    id,
+    signal
+  )
   return {
     version,
+    readOnly: outside_scope,
     options: roles.map((role) => ({
       id: role.id,
       title: role.name,
       description: role.code,
       assigned: role.assigned,
+      grantable: role.grantable,
       inactive: role.status === "DISABLED",
     })),
   }

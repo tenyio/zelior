@@ -32,12 +32,16 @@ var (
 )
 
 type Users struct {
-	DB    *gorm.DB
-	Mail  mail.Sender
-	Codes verification.Service
+	Storage     ObjectStore
+	Development bool
+	SMSDelivery func(context.Context, string, string) error
+	DB          *gorm.DB
+	Mail        mail.Sender
+	Codes       verification.Service
 }
 
 type User struct {
+	OutsideScope       bool      `json:"outside_scope,omitempty" gorm:"-"`
 	ID                 int64     `json:"id,string"`
 	Username           string    `json:"username"`
 	DisplayName        string    `json:"display_name"`
@@ -80,7 +84,21 @@ func (u Users) List(ctx context.Context, account auth.Account, filters UserListQ
 		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 			return err
 		}
-		return query.Select(userDetails).Order("id").Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error
+		if err := query.Select(userDetails).Order("id").Offset((filters.Page - 1) * filters.Size).Limit(filters.Size).Find(&rows).Error; err != nil {
+			return err
+		}
+		ids := make([]int64, len(rows))
+		for i, row := range rows {
+			ids[i] = row.ID
+		}
+		denied, err := outsideScope(tx, account, true, ids)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].OutsideScope = denied[rows[i].ID]
+		}
+		return nil
 	})
 	return rows, total, err
 }
@@ -88,7 +106,12 @@ func (u Users) List(ctx context.Context, account auth.Account, filters UserListQ
 func (u Users) Get(ctx context.Context, account auth.Account, id int64) (User, error) {
 	var row User
 	err := readAuthorized(u.DB, ctx, account, UserRead, func(tx *gorm.DB) error {
-		return findUser(tx, id, &row)
+		if err := findUser(tx, id, &row); err != nil {
+			return err
+		}
+		denied, err := outsideScope(tx, account, true, []int64{id})
+		row.OutsideScope = denied[id]
+		return err
 	})
 	return row, err
 }
@@ -104,7 +127,7 @@ func (u Users) Create(ctx context.Context, account auth.Account, requestID strin
 			return err
 		}
 		if invite != "" {
-			if u.Mail == nil {
+			if u.sender(tx) == nil {
 				return ErrMailUnavailable
 			}
 			var err error
@@ -138,49 +161,64 @@ func (u Users) Create(ctx context.Context, account auth.Account, requestID strin
 
 func (u Users) Update(ctx context.Context, account auth.Account, requestID string, id int64, patch UserPatch) (User, error) {
 	var row User
-	start := time.Now()
-	err := u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockUserForWrite(tx, account, UserUpdate, id, &row); err != nil {
-			return err
-		}
-		disabling := row.Status == "ENABLED" && patch.Status != nil && *patch.Status == "DISABLED"
-		if row.IsSuperAdmin {
-			if err := protectAdministrator(tx, account.ID, id, disabling); err != nil {
-				return err
-			}
-		}
-		if row.Version != patch.Version {
-			return ErrUserVersion
-		}
-		changes := map[string]any{}
-		if patch.DisplayName != nil && *patch.DisplayName != row.DisplayName {
-			changes["display_name"] = *patch.DisplayName
-		}
-		if patch.Status != nil && *patch.Status != row.Status {
-			changes["status"] = *patch.Status
-			changes["session_version"] = gorm.Expr("session_version + 1")
-		}
-		if len(changes) == 0 {
-			return nil
-		}
-		changes["version"] = gorm.Expr("version + 1")
-		changes["updated_at"] = gorm.Expr("now()")
-		if err := tx.Table("sys_user").Where("id = ?", id).Updates(changes).Error; err != nil {
-			return err
-		}
-		if err := findUser(tx, id, &row); err != nil {
-			return err
-		}
-		return auditWrite(tx, requestID, account.ID, UserUpdate, "USER", id, start)
+	err := batchWrite(ctx, u.DB, account, UserUpdate, map[int64]int64{id: patch.Version}, func(tx *gorm.DB, id, version int64) error {
+		return updateUser(tx, account, requestID, id, patch, &row)
 	})
 	return row, err
 }
 
-func (u Users) Delete(ctx context.Context, account auth.Account, requestID string, id, version int64) error {
+func (u Users) BatchStatus(ctx context.Context, account auth.Account, requestID string, versions map[int64]int64, status string) error {
+	return batchWrite(ctx, u.DB, account, UserUpdate, versions, func(tx *gorm.DB, id, version int64) error {
+		return updateUser(tx, account, requestID, id, UserPatch{Version: version, Status: &status}, &User{})
+	})
+}
+
+func updateUser(tx *gorm.DB, account auth.Account, requestID string, id int64, patch UserPatch, row *User) error {
 	start := time.Now()
-	return u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := findUser(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, row); err != nil {
+		return err
+	}
+
+	disabling := row.Status == "ENABLED" && patch.Status != nil && *patch.Status == "DISABLED"
+	if row.IsSuperAdmin {
+		if err := protectAdministrator(tx, account.ID, id, disabling); err != nil {
+			return err
+		}
+	}
+	if row.Version != patch.Version {
+		return ErrUserVersion
+	}
+	changes := map[string]any{}
+	if patch.DisplayName != nil && *patch.DisplayName != row.DisplayName {
+		changes["display_name"] = *patch.DisplayName
+	}
+	if patch.Status != nil && *patch.Status != row.Status {
+		changes["status"] = *patch.Status
+		changes["session_version"] = gorm.Expr("session_version + 1")
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	changes["version"] = gorm.Expr("version + 1")
+	changes["updated_at"] = gorm.Expr("now()")
+	if err := tx.Table("sys_user").Where("id = ?", id).Updates(changes).Error; err != nil {
+		return err
+	}
+	if err := findUser(tx, id, row); err != nil {
+		return err
+	}
+	return auditWrite(tx, requestID, account.ID, UserUpdate, "USER", id, start)
+}
+
+func (u Users) Delete(ctx context.Context, account auth.Account, requestID string, id, version int64) error {
+	return u.BatchDelete(ctx, account, requestID, map[int64]int64{id: version})
+}
+
+func (u Users) BatchDelete(ctx context.Context, account auth.Account, requestID string, versions map[int64]int64) error {
+	start := time.Now()
+	return batchWrite(ctx, u.DB, account, UserDelete, versions, func(tx *gorm.DB, id, version int64) error {
 		var row User
-		if err := lockUserForWrite(tx, account, UserDelete, id, &row); err != nil {
+		if err := findUser(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, &row); err != nil {
 			return err
 		}
 		if row.IsSuperAdmin {
@@ -208,8 +246,10 @@ func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestI
 		if err := lockUserForWrite(tx, account, UserResetPassword, id, &user); err != nil {
 			return err
 		}
-		if err := checkPasswordResetScope(tx, account.ID, user); err != nil {
-			return err
+		if user.IsSuperAdmin {
+			if err := protectAdministrator(tx, account.ID, id, false); err != nil {
+				return err
+			}
 		}
 		if user.Version != version {
 			return ErrUserVersion
@@ -227,7 +267,7 @@ func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestI
 			digest := activationCodeHash(issued.Code)
 			codeHash, expiresAt = &digest, &issued.ExpiresAt
 			activation = &issued
-			if u.Mail != nil {
+			if u.sender(tx) != nil {
 				if err := tx.Raw("SELECT email FROM sys_user WHERE id=? AND email_verified", id).Scan(&recipient).Error; err != nil {
 					return err
 				}
@@ -246,32 +286,6 @@ func (u Users) ResetPassword(ctx context.Context, account auth.Account, requestI
 	return activation, err
 }
 
-func checkPasswordResetScope(tx *gorm.DB, actorID int64, target User) error {
-	adminErr := protectAdministrator(tx, actorID, target.ID, false)
-	if adminErr == nil || target.IsSuperAdmin || !errors.Is(adminErr, auth.ErrForbidden) {
-		return adminErr
-	}
-	// Consider inactive target grants too. The new password can outlive a policy change.
-	var allowed bool
-	err := tx.Raw(auth.EnabledMenusCTE+`
-		SELECT NOT EXISTS (
-			SELECT m.id FROM sys_user_role ur
-			JOIN sys_role_menu rm ON rm.role_id = ur.role_id JOIN sys_menu m ON m.id = rm.menu_id
-			WHERE ur.user_id = ? AND (m.permission_code IS NOT NULL OR m.open_mode <> 'INTERNAL')
-			EXCEPT
-			SELECT e.id FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
-			JOIN sys_role_menu rm ON rm.role_id = r.id JOIN enabled_menu e ON e.id = rm.menu_id
-			WHERE ur.user_id = ? AND r.status = 'ENABLED'
-		)`, target.ID, actorID).Row().Scan(&allowed)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return auth.ErrForbidden
-	}
-	return nil
-}
-
 func lockUserForWrite(tx *gorm.DB, account auth.Account, operation string, id int64, row *User) error {
 	// Serialize changes to accounts and role membership before checking permissions.
 	if err := lockPolicy(tx); err != nil {
@@ -280,7 +294,13 @@ func lockUserForWrite(tx *gorm.DB, account auth.Account, operation string, id in
 	if err := auth.Authorize(tx, account, operation); err != nil {
 		return err
 	}
-	return findUser(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, row)
+	if err := findUser(tx.Clauses(clause.Locking{Strength: "UPDATE"}), id, row); err != nil {
+		return err
+	}
+	if row.IsSuperAdmin {
+		return nil
+	}
+	return checkScope(tx, account, true, id)
 }
 
 func findUser(tx *gorm.DB, id int64, row *User) error {

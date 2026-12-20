@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"net"
 	"net/url"
 	"slices"
@@ -23,6 +24,7 @@ import (
 )
 
 const ManagePermission = "open:application:manage"
+const SaveApplicationOperation = "open:application:save"
 const DeleteApplicationOperation = "open:application:delete"
 
 var supportedScopes = []string{"openid", "profile"}
@@ -156,40 +158,77 @@ func (r Registry) SaveApplication(ctx context.Context, audit Audit, id int64, in
 			if row.Version != in.Version {
 				return ErrConflict
 			}
-			wasEnabled := row.Enabled
-			row.Name, row.Enabled, row.Version = in.Name, in.Enabled, row.Version+1
-			if err := tx.Table("open_application").Save(&row).Error; err != nil {
+			if err := updateApplication(tx, &row, in.Name, in.Enabled); err != nil {
 				return err
 			}
-			if wasEnabled && !in.Enabled {
-				if err := tx.Exec(`UPDATE open_grant SET revoked = true WHERE NOT revoked AND client_id IN
-					(SELECT id FROM open_client WHERE application_id = ?)`, id).Error; err != nil {
-					return err
-				}
-				// Invalidate pending browser flows and authorization codes, including Redis entries.
-				if err := tx.Exec("UPDATE open_client SET version = version + 1 WHERE application_id = ?", id).Error; err != nil {
-					return err
-				}
-			}
 		}
-		return record(tx, audit, "open:application:save", "OPEN_APPLICATION", row.ID)
+		return record(tx, audit, SaveApplicationOperation, "OPEN_APPLICATION", row.ID)
 	})
 	return row, err
 }
 
+func updateApplication(tx *gorm.DB, row *Application, name string, enabled bool) error {
+	id := row.ID
+	wasEnabled := row.Enabled
+	row.Name, row.Enabled, row.Version = name, enabled, row.Version+1
+	if err := tx.Table("open_application").Save(row).Error; err != nil {
+		return err
+	}
+	if wasEnabled && !enabled {
+		if err := tx.Exec(`UPDATE open_grant SET revoked = true WHERE NOT revoked AND client_id IN
+					(SELECT id FROM open_client WHERE application_id = ?)`, id).Error; err != nil {
+			return err
+		}
+		// Invalidate pending browser flows and authorization codes, including Redis entries.
+		if err := tx.Exec("UPDATE open_client SET version = version + 1 WHERE application_id = ?", id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r Registry) DeleteApplication(ctx context.Context, audit Audit, id, version int64) error {
+	return r.BatchDelete(ctx, audit.Actor, audit.RequestID, map[int64]int64{id: version})
+}
+
+func (r Registry) BatchDelete(ctx context.Context, actor auth.Account, requestID string, versions map[int64]int64) error {
+	return r.changeApplications(ctx, Audit{Actor: actor, RequestID: requestID}, versions, nil)
+}
+
+func (r Registry) BatchStatus(ctx context.Context, actor auth.Account, requestID string, versions map[int64]int64, status string) error {
+	enabled := status == "ENABLED"
+	return r.changeApplications(ctx, Audit{Actor: actor, RequestID: requestID}, versions, &enabled)
+}
+
+func (r Registry) changeApplications(ctx context.Context, audit Audit, versions map[int64]int64, enabled *bool) error {
 	return r.change(ctx, audit, func(tx *gorm.DB) error {
-		var app Application
-		if err := findApplication(tx, id, &app); err != nil {
-			return err
+		for _, id := range slices.Sorted(maps.Keys(versions)) {
+			var app Application
+			if err := findApplication(tx, id, &app); err != nil {
+				return err
+			}
+			if app.Version != versions[id] {
+				return ErrConflict
+			}
+			operation := DeleteApplicationOperation
+			if enabled == nil {
+				if err := tx.Table("open_application").Delete(&app).Error; err != nil {
+					return err
+				}
+			} else {
+				if app.Enabled == *enabled {
+					continue
+				}
+				operation = SaveApplicationOperation
+				if err := updateApplication(tx, &app, app.Name, *enabled); err != nil {
+					return err
+				}
+			}
+			if err := record(tx, audit, operation, "OPEN_APPLICATION", id); err != nil {
+				return err
+			}
 		}
-		if app.Version != version {
-			return ErrConflict
-		}
-		if err := tx.Table("open_application").Delete(&app).Error; err != nil {
-			return err
-		}
-		return record(tx, audit, DeleteApplicationOperation, "OPEN_APPLICATION", id)
+		return nil
 	})
 }
 
@@ -323,6 +362,9 @@ func findClient(tx *gorm.DB, appID, id int64, row *Client) error {
 
 func (r Registry) change(ctx context.Context, audit Audit, fn func(*gorm.DB) error) error {
 	return registryError(r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := auth.LockPolicyShared(tx); err != nil {
+			return err
+		}
 		if err := requireAdmin(tx, audit.Actor); err != nil {
 			return err
 		}

@@ -1,3 +1,5 @@
+import { requestPageLeave } from "@/lib/page-location"
+import { NameAvatar } from "@/components/shared/name-avatar"
 import { useEffect, useState, type FormEvent } from "react"
 import { UserPlus } from "lucide-react"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
@@ -12,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { UserRolesDialog } from "./user-roles-dialog"
-import { api, ApiError, type User, type UserActivation } from "@/lib/api"
+import { api, ApiError, mutationFailure, type User, type UserActivation } from "@/lib/api"
 import type { ListPage } from "@/lib/list-query"
 
 const emptyFilters = { username: "", status: "" }
@@ -26,7 +28,9 @@ export function Users({
   can,
   isSuperAdmin,
   onAccessChange,
+  permissionRevision,
 }: {
+  permissionRevision?: string
   token: string
   onExpired: (token: string) => void
   can: (permission: string) => boolean
@@ -89,7 +93,7 @@ export function Users({
         if (!controller.signal.aborted && !correctingPage) setLoading(false)
       })
     return () => controller.abort()
-  }, [token, filters, page, pageSize, refresh, onExpired])
+  }, [token, filters, page, pageSize, refresh, onExpired, permissionRevision])
 
   function reload(nextPage: number) {
     setPage(nextPage)
@@ -154,7 +158,7 @@ export function Users({
       if (editing && details.status !== editing.status) onAccessChange()
       reload(page)
     } catch (reason) {
-      handleSaveError(reason, "无法确认保存结果，请刷新列表后重试。")
+      handleSaveError(reason)
     } finally {
       setSaving(false)
     }
@@ -172,23 +176,15 @@ export function Users({
       onAccessChange()
       reload(page)
     } catch (reason) {
-      handleSaveError(reason, "无法确认删除结果，请刷新列表后重试。")
+      handleSaveError(reason)
     } finally {
       setSaving(false)
     }
   }
 
-  function handleSaveError(reason: unknown, fallback: string) {
+  function handleSaveError(reason: unknown) {
     if (reason instanceof ApiError && reason.status === 401) onExpired(token)
-    else
-      setSaveError(
-        reason instanceof ApiError
-          ? {
-              message: reason.message,
-              stale: reason.code === "VERSION_CONFLICT",
-            }
-          : { message: fallback }
-      )
+    else setSaveError(mutationFailure(reason))
   }
 
   function closeForm() {
@@ -206,10 +202,10 @@ export function Users({
           type="button"
           variant="outline"
           className="justify-self-start"
-          onClick={() => {
+          onClick={() => requestPageLeave(() => {
             closeForm()
             reload(page)
-          }}
+          })}
         >
           刷新列表
         </Button>
@@ -220,8 +216,8 @@ export function Users({
   return (
     <AdminList
       title="用户管理"
-      description="管理用户账号、状态和角色。"
-      selectable
+      entityList
+      selectionCopy={{ label: "复制账号", value: (row) => row.username }}
       createIcon={<UserPlus aria-hidden="true" />}
       entity="用户"
       result={result}
@@ -230,6 +226,17 @@ export function Users({
       notice={notice}
       empty="没有符合条件的用户。"
       rowKey={(row) => row.id}
+      batch={{
+        token,
+        onExpired,
+        setNotice,
+        resource: "users",
+        record: (row) => row,
+        status: can("system:user:update"),
+        delete: can("system:user:delete"),
+        selectable: (row) => !row.is_super_admin && !row.outside_scope,
+        onAccessChange,
+      }}
       onRefresh={() => reload(page)}
       onPageChange={reload}
       onPageSizeChange={(size) => {
@@ -243,7 +250,8 @@ export function Users({
       }
       search={
         <ListSearch
-          disabled={!!selected || !!form}
+          values={filters}
+          disabled={!!selected || !!form || !!issuedActivation}
           fields={[
             {
               name: "username",
@@ -270,10 +278,30 @@ export function Users({
         {
           id: "username",
           title: "账号",
-          className: "font-medium",
-          render: (row) => row.username,
+          render: (row) => (
+            <div className="flex min-w-0 items-center gap-3 py-1.5">
+              <NameAvatar name={row.display_name || row.username} />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="truncate font-medium">{row.display_name || row.username}</span>
+                  {row.is_super_admin && <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">超管</span>}
+                </div>
+                <p className="truncate text-xs text-muted-foreground">@{row.username}</p>
+              </div>
+            </div>
+          ),
         },
-        { id: "name", title: "显示名称", render: (row) => row.display_name },
+        {
+          id: "created",
+          title: "创建时间",
+          className: "text-muted-foreground",
+          render: (row) => (
+            <time dateTime={row.created_at}>
+              <span className="@2xl/content:hidden">创建于 </span>
+              {new Date(row.created_at).toLocaleDateString()}
+            </time>
+          ),
+        },
         {
           id: "status",
           title: "状态",
@@ -289,11 +317,11 @@ export function Users({
         label: row.username,
         onView: can("system:user:read") ? () => setSelected(row.id) : undefined,
         onEdit:
-          can("system:user:update") && (!row.is_super_admin || isSuperAdmin)
+          can("system:user:update") && !row.outside_scope && (!row.is_super_admin || isSuperAdmin)
             ? () => setForm({ kind: "edit", user: row })
             : undefined,
         assignment:
-          !row.is_super_admin && can("system:user:grant")
+          !row.outside_scope && !row.is_super_admin && can("system:user:grant")
             ? {
                 label: "分配角色",
                 onSelect: () => setForm({ kind: "roles", user: row }),
@@ -301,11 +329,11 @@ export function Users({
             : undefined,
         onResetPassword:
           can("system:user:reset-password") &&
-          (!row.is_super_admin || isSuperAdmin)
+          !row.outside_scope && (!row.is_super_admin || isSuperAdmin)
             ? () => setForm({ kind: "password", user: row })
             : undefined,
         onDelete:
-          !row.is_super_admin && can("system:user:delete")
+          !row.outside_scope && !row.is_super_admin && can("system:user:delete")
             ? () => setForm({ kind: "delete", user: row })
             : undefined,
       })}
@@ -328,6 +356,7 @@ export function Users({
           </RecordDialog>
         ) : form?.kind === "roles" ? (
           <UserRolesDialog
+            key={permissionRevision}
             token={token}
             user={form.user}
             onExpired={onExpired}

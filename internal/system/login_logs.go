@@ -82,9 +82,11 @@ func (l LoginLogs) Get(ctx context.Context, account auth.Account, id int64) (Log
 	return row, err
 }
 
-func (l LoginLogs) Record(ctx context.Context, event LoginLog) error {
-	return l.DB.WithContext(ctx).Exec(`INSERT INTO sys_login_log
+func (l LoginLogs) Record(ctx context.Context, event LoginLog) (int64, error) {
+	var id int64
+	err := l.DB.WithContext(ctx).Raw(`INSERT INTO sys_login_log
 		(request_id, username, user_id, ip_address, result, reason, duration_ms)
-		VALUES (?, ?, ?, CAST(? AS inet), ?, ?, ?)`, event.RequestID, event.Username, event.UserID, event.IPAddress,
-		event.Result, event.Reason, event.DurationMS).Error
+		VALUES (?, ?, ?, CAST(? AS inet), ?, ?, ?) RETURNING id`, event.RequestID, event.Username, event.UserID, event.IPAddress,
+		event.Result, event.Reason, event.DurationMS).Row().Scan(&id)
+	return id, err
 }

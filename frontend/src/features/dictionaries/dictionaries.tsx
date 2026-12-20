@@ -1,8 +1,25 @@
-import { ArrowLeft, ChevronDown, ChevronRight, List, ListTree } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
+import { requestPageLeave } from "@/lib/page-location"
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  List,
+  ListTree,
+} from "lucide-react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 
-import { AdminList, ListSearch, StatusBadge } from "@/components/shared/admin-list"
+import {
+  AdminList,
+  ListSearch,
+  StatusBadge,
+} from "@/components/shared/admin-list"
 import {
   DeleteRecordDialog,
   RecordDetails,
@@ -14,12 +31,18 @@ import { Input } from "@/components/ui/input"
 import {
   api,
   ApiError,
+  mutationFailure,
   type DictionaryPage,
   type DictionaryRecord,
   type DictionaryType,
 } from "@/lib/api"
 import { pageSizeOptions, useListQuery } from "@/lib/list-query"
-import { buildItemTree, itemPath, parentLabels, visibleItems } from "./dictionary-tree"
+import {
+  buildItemTree,
+  itemPath,
+  parentLabels,
+  visibleItems,
+} from "./dictionary-tree"
 
 type Props = {
   accountID: string
@@ -30,7 +53,6 @@ type Props = {
 
 type Action =
   | { kind: "create" }
-  | { kind: "delete-selected"; parentID: string; rows: DictionaryRecord[] }
   | { kind: "view" | "edit" | "delete"; row: DictionaryRecord }
 
 const emptyFilters = { keyword: "", status: "" }
@@ -71,32 +93,18 @@ export function Dictionaries(props: Props) {
   const parentName = selected?.id === parentID ? selected?.name : undefined
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4">
-      {parentID && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="self-start"
-          onClick={() => update({ ...clearItemQuery, dictionary: "" })}
-        >
-          <ArrowLeft aria-hidden="true" />
-          返回字典列表
-        </Button>
-      )}
-      <DictionaryTable
-        key={`${props.accountID}:${parentID ?? "types"}`}
-        {...props}
-        parentID={parentID}
-        initialParentName={parentName}
-        params={params}
-        update={update}
-        onOpenItems={(row) => {
-          setSelected(row)
-          update({ ...clearItemQuery, dictionary: row.id })
-        }}
-      />
-    </div>
+    <DictionaryTable
+      key={`${props.accountID}:${parentID ?? "types"}`}
+      {...props}
+      parentID={parentID}
+      initialParentName={parentName}
+      params={params}
+      update={update}
+      onOpenItems={(row) => {
+        setSelected(row)
+        update({ ...clearItemQuery, dictionary: row.id })
+      }}
+    />
   )
 }
 
@@ -110,23 +118,29 @@ function DictionaryTable({
   params,
   update,
   onOpenItems,
-}: Props & Pick<ReturnType<typeof useListQuery>, "params" | "update"> & {
-  parentID?: string
-  initialParentName?: string
-  onOpenItems: (row: DictionaryType) => void
-}) {
+}: Props &
+  Pick<ReturnType<typeof useListQuery>, "params" | "update"> & {
+    parentID?: string
+    initialParentName?: string
+    onOpenItems: (row: DictionaryType) => void
+  }) {
   const itemMode = parentID !== undefined
   const viewStorageKey = `zelior.dictionary.view.${accountID}.${parentID}`
   const [savedView, setSavedView] = useState(() => {
     if (!itemMode) return "flat"
     try {
-      return window.localStorage.getItem(viewStorageKey) === "tree" ? "tree" : "flat"
+      return window.localStorage.getItem(viewStorageKey) === "tree"
+        ? "tree"
+        : "flat"
     } catch {
       return "flat"
     }
   })
   const requestedView = params.get("item_view")
-  const treeMode = itemMode && (requestedView === "tree" || (requestedView !== "flat" && savedView === "tree"))
+  const treeMode =
+    itemMode &&
+    (requestedView === "tree" ||
+      (requestedView !== "flat" && savedView === "tree"))
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const queryKeys = itemMode ? itemQueryKeys : typeQueryKeys
   const keyword = (params.get(queryKeys.keyword) ?? "").trim().slice(0, 100)
@@ -149,9 +163,16 @@ function DictionaryTable({
     : defaultPageSize
   const [revision, setRevision] = useState(0)
   const requestPage = treeMode ? 1 : page
-  const requestQuery = new URLSearchParams(treeMode ? { view: "tree" } : {
-    keyword, status, page: String(page), page_size: String(pageSize),
-  }).toString()
+  const requestQuery = new URLSearchParams(
+    treeMode
+      ? { view: "tree" }
+      : {
+          keyword,
+          status,
+          page: String(page),
+          page_size: String(pageSize),
+        }
+  ).toString()
   const requestKey = JSON.stringify([token, parentID, requestQuery, revision])
   const [response, setResponse] = useState<{
     key: string
@@ -175,11 +196,17 @@ function DictionaryTable({
   useEffect(() => {
     const controller = new AbortController()
     api
-      .dictionaries(token, parentID, new URLSearchParams(requestQuery), controller.signal)
+      .dictionaries(
+        token,
+        parentID,
+        new URLSearchParams(requestQuery),
+        controller.signal
+      )
       .then((result) => {
         if (controller.signal.aborted) return
         const lastPage = Math.max(1, Math.ceil(result.total / result.page_size))
-        if (requestPage > lastPage) update({ [queryKeys.page]: String(lastPage) }, true)
+        if (requestPage > lastPage)
+          update({ [queryKeys.page]: String(lastPage) }, true)
         else setResponse({ key: requestKey, result })
       })
       .catch((reason: unknown) => {
@@ -252,13 +279,7 @@ function DictionaryTable({
       setNotice(success)
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) onExpired(token)
-      else if (reason instanceof ApiError)
-        setFailure({
-          message: reason.message,
-          stale: reason.code === "VERSION_CONFLICT" || reason.status === 404,
-        })
-      else
-        setFailure({ message: "无法确认保存结果，请刷新列表。", stale: true })
+      else setFailure(mutationFailure(reason))
     } finally {
       setBusy(false)
     }
@@ -271,7 +292,10 @@ function DictionaryTable({
   const hierarchyResult = useMemo(() => {
     if (!treeRows) return undefined
     const rows = visibleItems(tree, expanded, keyword, status)
-    const visiblePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
+    const visiblePage = Math.min(
+      page,
+      Math.max(1, Math.ceil(rows.length / pageSize))
+    )
     return {
       data: rows.slice((visiblePage - 1) * pageSize, visiblePage * pageSize),
       total: rows.length,
@@ -291,10 +315,12 @@ function DictionaryTable({
           type="button"
           variant="outline"
           className="justify-self-start"
-          onClick={() => {
-            close()
-            refresh()
-          }}
+          onClick={() =>
+            requestPageLeave(() => {
+              close()
+              refresh()
+            })
+          }
         >
           刷新列表
         </Button>
@@ -343,8 +369,8 @@ function DictionaryTable({
       entity={entity}
       description={
         itemMode
-          ? parentName ?? (current ? `字典 ID ${parentID}` : undefined)
-          : "维护字典类型和业务选项。"
+          ? (parentName ?? (current ? `字典 ID ${parentID}` : undefined))
+          : undefined
       }
       empty={`没有符合条件的${entity}。`}
       rowKey={(row) => row.id}
@@ -352,27 +378,43 @@ function DictionaryTable({
       loading={!current}
       error={current?.error}
       notice={notice}
-      selectable={itemMode && canDelete}
-      onDeleteSelected={parentID && canDelete
-        ? (rows) => setAction({ kind: "delete-selected", parentID, rows })
-        : undefined}
+      batch={{
+        token,
+        onExpired,
+        setNotice,
+        resource: parentID ? { dictionary: parentID } : "dict-types",
+        record: (row) => row,
+        status: canUpdate,
+        delete: canDelete,
+      }}
       onRefresh={refresh}
-      headerActions={itemMode && (
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          className="rounded-md px-3"
-          disabled={!!action}
-          onClick={switchView}
-        >
-          {treeMode ? <List aria-hidden="true" /> : <ListTree aria-hidden="true" />}
-          {treeMode ? "平铺展示" : "按层级展示"}
-        </Button>
-      )}
+      headerActions={
+        itemMode
+          ? [
+              {
+                label: treeMode ? "平铺展示" : "按层级展示",
+                icon: treeMode ? (
+                  <List aria-hidden="true" />
+                ) : (
+                  <ListTree aria-hidden="true" />
+                ),
+                disabled: !!action,
+                onClick: switchView,
+              },
+              {
+                label: "返回字典列表",
+                icon: <ArrowLeft />,
+                onClick: () => update({ ...clearItemQuery, dictionary: "" }),
+              },
+            ]
+          : undefined
+      }
       onPageChange={(page) => update({ [queryKeys.page]: String(page) }, true)}
       onPageSizeChange={(size) => {
-        update({ [queryKeys.pageSize]: String(size), [queryKeys.page]: "" }, true)
+        update(
+          { [queryKeys.pageSize]: String(size), [queryKeys.page]: "" },
+          true
+        )
       }}
       onCreate={
         can("system:dict:create")
@@ -408,11 +450,19 @@ function DictionaryTable({
           id: "key",
           title: itemMode ? "选项值" : "字典编码",
           render: (row) => {
-            if (!treeMode || !("value" in row)) return <span className="font-mono">{recordKey(row)}</span>
+            if (!treeMode || !("value" in row))
+              return <span className="font-mono">{recordKey(row)}</span>
             const open = expanded.has(row.value)
             const hasChildren = tree.children.has(row.value)
             return (
-              <div className="flex items-center gap-1" style={{ paddingInlineStart: 16 * Math.min(itemPath(row.value).length - 1, 5) }}>
+              <div
+                className="flex items-center gap-1"
+                data-tree-node=""
+                style={{
+                  paddingInlineStart:
+                    16 * Math.min(itemPath(row.value).length - 1, 5),
+                }}
+              >
                 {hasChildren && !filteringTree ? (
                   <Button
                     type="button"
@@ -421,16 +471,24 @@ function DictionaryTable({
                     aria-label={`${open ? "折叠" : "展开"}${row.label}`}
                     aria-expanded={open}
                     disabled={!!action}
-                    onClick={() => setExpanded((previous) => {
-                      const next = new Set(previous)
-                      if (open) next.delete(row.value)
-                      else next.add(row.value)
-                      return next
-                    })}
+                    onClick={() =>
+                      setExpanded((previous) => {
+                        const next = new Set(previous)
+                        if (open) next.delete(row.value)
+                        else next.add(row.value)
+                        return next
+                      })
+                    }
                   >
-                    {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                    {open ? (
+                      <ChevronDown aria-hidden="true" />
+                    ) : (
+                      <ChevronRight aria-hidden="true" />
+                    )}
                   </Button>
-                ) : <span className="size-6 shrink-0" aria-hidden="true" />}
+                ) : (
+                  <span className="size-6 shrink-0" aria-hidden="true" />
+                )}
                 <span className="font-mono">{row.value}</span>
               </div>
             )
@@ -445,7 +503,8 @@ function DictionaryTable({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="-ms-2 max-w-64 justify-start"
+                className="-ms-2 max-w-[min(16rem,100%)] justify-start"
+                title={row.name}
                 aria-label={`查看${row.name}的明细`}
                 disabled={!!action}
                 onClick={() => onOpenItems(row)}
@@ -457,7 +516,9 @@ function DictionaryTable({
               <div>
                 {row.label}
                 {filteringTree && tree.parents.has(row.value) && (
-                  <div className="text-xs text-muted-foreground">{parentLabels(tree, row.value)}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {parentLabels(tree, row.value)}
+                  </div>
                 )}
               </div>
             ),
@@ -472,7 +533,8 @@ function DictionaryTable({
               {
                 id: "level",
                 title: "层级",
-                render: (row: DictionaryRecord) => "value" in row ? itemPath(row.value).length : null,
+                render: (row: DictionaryRecord) =>
+                  "value" in row ? itemPath(row.value).length : null,
               },
               {
                 id: "sort_order",
@@ -528,21 +590,6 @@ function DictionaryTable({
               },
             ]}
           />
-        ) : action?.kind === "delete-selected" ? (
-          <DeleteRecordDialog
-            title={`删除 ${action.rows.length} 条字典明细`}
-            name={`${action.rows.length} 条已选明细`}
-            description="此操作无法撤销。"
-            confirmationText="删除"
-            busy={busy}
-            feedback={feedback}
-            confirmDisabled={failure?.stale}
-            onCancel={close}
-            onConfirm={() => void mutate(
-              () => api.deleteDictionaryItems(token, action.parentID, action.rows.map(({ id, version }) => ({ id, version }))),
-              `已删除 ${action.rows.length} 条字典明细。`
-            )}
-          />
         ) : action?.kind === "delete" ? (
           <DeleteRecordDialog
             title={`删除${entity}`}
@@ -589,10 +636,16 @@ function DictionaryTable({
                       ? undefined
                       : "[a-z][a-z0-9_\\-]*(\\.[a-z0-9_\\-]+)*"
                   }
-                  placeholder={itemMode ? "例如 32/3205/320583" : "例如 order_status"}
+                  placeholder={
+                    itemMode ? "例如 32/3205/320583" : "例如 order_status"
+                  }
                   required
                 />
-                {itemMode && !editing && <span className="text-xs text-muted-foreground">用 / 分隔层级，上级选项需单独创建。</span>}
+                {itemMode && !editing && (
+                  <span className="text-xs text-muted-foreground">
+                    用 / 分隔层级，上级选项需单独创建。
+                  </span>
+                )}
               </label>
               <label className="grid gap-1.5 text-sm">
                 {itemMode ? "显示名称" : "字典名称"}

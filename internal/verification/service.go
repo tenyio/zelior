@@ -57,14 +57,17 @@ if redis.call('hget',KEYS[1],'digest')==ARGV[1] then redis.call('del',KEYS[1]) e
 if redis.call('get',KEYS[2])==ARGV[1] then redis.call('del',KEYS[2]) end`)
 
 func (s Service) Issue(ctx context.Context, c Challenge, ip string, ttl, interval int64, deliver func(string) error) error {
-	if s.Redis == nil || deliver == nil || len(s.Secret) < 16 || c.Destination == "" || c.Purpose == "" || ttl < 1 || interval < 1 {
+	return s.IssueDigits(ctx, c, ip, ttl, interval, 6, deliver)
+}
+func (s Service) IssueDigits(ctx context.Context, c Challenge, ip string, ttl, interval int64, digits int, deliver func(string) error) error {
+	if digits < 4 || digits > 8 || s.Redis == nil || deliver == nil || len(s.Secret) < 16 || c.Destination == "" || c.Purpose == "" || ttl < 1 || interval < 1 {
 		return errors.New("invalid verification configuration")
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	n, err := rand.Int(rand.Reader, new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(digits)), nil))
 	if err != nil {
 		return err
 	}
-	code := fmt.Sprintf("%06d", n)
+	code := fmt.Sprintf("%0*d", digits, n)
 	key := s.key(c)
 	digest := s.digest("code", key, code)
 	base := s.Prefix + ":verification:"
@@ -93,7 +96,10 @@ if redis.call('hincrby',KEYS[1],'remaining',-1)<=0 then redis.call('del',KEYS[1]
 return 0`)
 
 func (s Service) Consume(ctx context.Context, c Challenge, code string) error {
-	if s.Redis == nil || len(s.Secret) < 16 || c.Destination == "" || c.Purpose == "" || len(code) != 6 {
+	return s.ConsumeDigits(ctx, c, code, 6)
+}
+func (s Service) ConsumeDigits(ctx context.Context, c Challenge, code string, digits int) error {
+	if s.Redis == nil || len(s.Secret) < 16 || c.Destination == "" || c.Purpose == "" || digits < 4 || digits > 8 || len(code) != digits {
 		return ErrInvalid
 	}
 	key := s.key(c)

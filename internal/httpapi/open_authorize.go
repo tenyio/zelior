@@ -21,6 +21,8 @@ const openSessionCookie = "zelior_open_session"
 const openFlowCookie = "zelior_open_flow_"
 
 type openProtocol struct {
+	users        system.Users
+	origin       string
 	provider     *openplatform.Provider
 	accounts     *auth.Service
 	loginLimiter auth.LoginLimiter
@@ -172,7 +174,7 @@ func (h openProtocol) login(c *gin.Context, client openplatform.Client, flow ope
 	start := time.Now()
 	reason := "SERVICE_UNAVAILABLE"
 	event := system.LoginLog{Username: username, IPAddress: normalizeLoginIP(c.ClientIP()), Result: "FAILURE", Reason: &reason}
-	defer func() { recordLoginAudit(c, h.accounts, event, start) }()
+	defer func() { recordLoginAudit(c, h.users, event, start) }()
 	key, wait, err := h.loginLimiter.Reserve(ctx, c.ClientIP(), username)
 	if err != nil {
 		protocolError(c, err)
@@ -205,6 +207,7 @@ func (h openProtocol) login(c *gin.Context, client openplatform.Client, flow ope
 		protocolError(c, err)
 		return
 	}
+	rememberBrowser(c, "", h.origin)
 	event.Result, event.Reason = "SUCCESS", nil
 	h.setCookie(c, openSessionCookie, session, openplatform.BrowserLifetime)
 	if err := h.provider.ConsumeFlow(ctx, id); err != nil {

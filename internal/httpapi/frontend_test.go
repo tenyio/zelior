@@ -14,9 +14,10 @@ import (
 func TestFrontendUsesSamePortAsAPI(t *testing.T) {
 	const index = `<!doctype html><div id="root"></div>`
 	files := fstest.MapFS{
-		"index.html":         {Data: []byte(index)},
-		"assets/app-hash.js": {Data: []byte("console.log('zelior')")},
-		".env":               {Data: []byte("private")},
+		"index.html":          {Data: []byte(index)},
+		"home-extension.html": {Data: []byte("<!doctype html>")},
+		"assets/app-hash.js":  {Data: []byte("console.log('zelior')")},
+		".env":                {Data: []byte("private")},
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	router, err := NewRouter(log, RouterOptions{
@@ -60,4 +61,36 @@ func TestFrontendUsesSamePortAsAPI(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("isolated home extensions", func(t *testing.T) {
+		for _, page := range []string{"/", "/settings", "/home-extension.html"} {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, page, nil))
+			csp := response.Header().Get("Content-Security-Policy")
+			if page == "/home-extension.html" {
+				if response.Code != 200 || !strings.Contains(csp, "sandbox allow-scripts; frame-ancestors 'self'") || !strings.Contains(csp, "default-src 'none'") {
+					t.Fatalf("missing extension isolation: %q", csp)
+				}
+			} else if !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "script-src 'unsafe-inline'") {
+				t.Fatalf("unexpected page policy: %q", csp)
+			}
+		}
+	})
+	t.Run("refresh after frontend rebuild", func(t *testing.T) {
+		delete(files, "index.html")
+		unavailable := httptest.NewRecorder()
+		router.ServeHTTP(unavailable, httptest.NewRequest(http.MethodGet, "/", nil))
+		if unavailable.Code != http.StatusServiceUnavailable || unavailable.Header().Get("Retry-After") != "1" {
+			t.Fatalf("expected retryable response during rebuild, got HTTP %d", unavailable.Code)
+		}
+		const updated = `<script type="module" src="/assets/new.js"></script>`
+		files["index.html"] = &fstest.MapFile{Data: []byte(updated)}
+		delete(files, "assets/app-hash.js")
+		files["assets/new.js"] = &fstest.MapFile{Data: []byte("export {}")}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settings/appearance", nil))
+		if response.Code != http.StatusOK || response.Body.String() != updated {
+			t.Fatalf("expected rebuilt entry point, got HTTP %d: %s", response.Code, response.Body)
+		}
+	})
 }

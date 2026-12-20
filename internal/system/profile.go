@@ -21,18 +21,22 @@ const (
 )
 
 var (
+	ErrProfileIcon        = errors.New("invalid personal link icon")
 	ErrProfileLocation    = errors.New("profile location is not enabled")
+	ErrProfileRequired    = errors.New("display name and email are required")
 	ErrProfileEmailDomain = errors.New("profile email domain is not enabled")
 )
 
 type ProfileChanges struct {
 	DisplayName                *string
 	Bio                        *string
+	LinkIcons                  *[]string
 	Links                      *[]string
 	Email                      *string
 	EmailCode, CurrentPassword string
 	Birthday                   *string
 	PhoneNumber                *string
+	PhoneCode                  string
 	Location                   *string
 }
 
@@ -54,35 +58,71 @@ func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, request
 		next := current
 		if changes.DisplayName != nil {
 			next.DisplayName = *changes.DisplayName
+			if next.DisplayName != current.DisplayName {
+				if err := checkReservedName(tx, next.DisplayName); err != nil {
+					return err
+				}
+			}
 		}
 		if changes.Bio != nil {
 			next.Bio = *changes.Bio
 		}
 		if changes.Links != nil {
 			next.ProfileLinks = *changes.Links
+			if changes.LinkIcons != nil {
+				if len(*changes.LinkIcons) != len(next.ProfileLinks) {
+					return ErrProfileIcon
+				}
+				next.ProfileLinkIcons = *changes.LinkIcons
+				for _, icon := range next.ProfileLinkIcons {
+					if validMenuIcon(icon) {
+						continue
+					}
+					if !validFooterIcon(icon) {
+						return ErrProfileIcon
+					}
+					var owned bool
+					if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM site_attachment WHERE public_path=? AND uploader_id=? AND NOT is_avatar AND media_type LIKE 'image/%')", icon, actor.ID).Scan(&owned).Error; err != nil {
+						return err
+					}
+					if !owned {
+						return ErrProfileIcon
+					}
+				}
+			} else if !slices.Equal(next.ProfileLinks, current.ProfileLinks) {
+				// Legacy clients send only URLs. Keep the icons paired by URL.
+				next.ProfileLinkIcons = make([]string, len(next.ProfileLinks))
+				for i, link := range next.ProfileLinks {
+					if j := slices.Index(current.ProfileLinks, link); j >= 0 && j < len(current.ProfileLinkIcons) {
+						next.ProfileLinkIcons[i] = current.ProfileLinkIcons[j]
+					}
+				}
+			}
+			if !slices.ContainsFunc(next.ProfileLinkIcons, func(icon string) bool { return icon != "" }) {
+				next.ProfileLinkIcons = []string{}
+			}
 		}
-		if changes.Email != nil && (*changes.Email != current.Email || *changes.Email != "" && !current.EmailVerified) {
+		if strings.TrimSpace(next.DisplayName) == "" || (changes.Email == nil && current.Email == "") || (changes.Email != nil && strings.TrimSpace(*changes.Email) == "") {
+			return ErrProfileRequired
+		}
+		if changes.Email != nil && (*changes.Email != current.Email || !current.EmailVerified) {
 			if !current.MatchesPassword(changes.CurrentPassword) {
 				return auth.ErrCredentials
 			}
-			next.EmailVerified = false
-			next.Email = *changes.Email
-			if next.Email != "" {
-				next.Email, err = normalizeEmail(next.Email)
-				if err != nil {
-					return err
-				}
-				if err = checkDomain(tx, next.Email); err != nil {
-					return err
-				}
-				if u.Mail == nil {
-					return ErrMailUnavailable
-				}
-				if err = u.Codes.Consume(ctx, challenge(Bind, next.Email, current), changes.EmailCode); err != nil {
-					return err
-				}
-				next.EmailVerified = true
+			next.Email, err = normalizeEmail(*changes.Email)
+			if err != nil {
+				return err
 			}
+			if err = checkDomain(tx, next.Email); err != nil {
+				return err
+			}
+			if u.sender(tx) == nil {
+				return ErrMailUnavailable
+			}
+			if err = u.Codes.Consume(ctx, challenge(Bind, next.Email, current), changes.EmailCode); err != nil {
+				return err
+			}
+			next.EmailVerified = true
 		}
 		if changes.Location != nil && *changes.Location != current.Location {
 			next.Location = *changes.Location
@@ -95,11 +135,19 @@ func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, request
 		if changes.Birthday != nil {
 			next.Birthday = *changes.Birthday
 		}
-		if changes.PhoneNumber != nil {
+		if changes.PhoneNumber != nil && (*changes.PhoneNumber != current.PhoneNumber || changes.PhoneCode != "") {
 			next.PhoneNumber = *changes.PhoneNumber
+			next.VerifiedPhone = ""
+			if next.PhoneNumber != "" {
+				next.VerifiedPhone, err = u.verifyPhone(ctx, tx, current, next.PhoneNumber, changes.PhoneCode)
+				if err != nil {
+					return err
+				}
+			}
+			next.PhoneVerified = next.VerifiedPhone != ""
 		}
-		if current.DisplayName == next.DisplayName && current.Bio == next.Bio && slices.Equal(current.ProfileLinks, next.ProfileLinks) &&
-			current.Email == next.Email && current.EmailVerified == next.EmailVerified && current.Birthday == next.Birthday && current.PhoneNumber == next.PhoneNumber &&
+		if current.DisplayName == next.DisplayName && current.Bio == next.Bio && slices.Equal(current.ProfileLinks, next.ProfileLinks) && slices.Equal(current.ProfileLinkIcons, next.ProfileLinkIcons) &&
+			current.Email == next.Email && current.EmailVerified == next.EmailVerified && current.Birthday == next.Birthday && current.PhoneNumber == next.PhoneNumber && current.VerifiedPhone == next.VerifiedPhone &&
 			current.Location == next.Location {
 			return nil
 		}
@@ -107,10 +155,14 @@ func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, request
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`UPDATE sys_user SET display_name = ?, bio = ?, profile_links = CAST(? AS jsonb),
-			email = ?, email_verified=?, birthday = NULLIF(?, '')::date, phone_number = ?, location = ?,
+		icons, err := json.Marshal(append([]string{}, next.ProfileLinkIcons...))
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec(`UPDATE sys_user SET profile_link_icons=CAST(? AS jsonb), display_name = ?, bio = ?, profile_links = CAST(? AS jsonb),
+			email = ?, email_verified=?, birthday = NULLIF(?, '')::date, phone_number = ?, verified_phone=?, location = ?,
 			version = version + 1, updated_at = now() WHERE id = ?`,
-			next.DisplayName, next.Bio, string(links), next.Email, next.EmailVerified, next.Birthday, next.PhoneNumber, next.Location, current.ID).Error; err != nil {
+			string(icons), next.DisplayName, next.Bio, string(links), next.Email, next.EmailVerified, next.Birthday, next.PhoneNumber, next.VerifiedPhone, next.Location, current.ID).Error; err != nil {
 			return err
 		}
 		next.Version++
@@ -118,7 +170,7 @@ func (u Users) UpdateOwnProfile(ctx context.Context, actor auth.Account, request
 		return auditWrite(tx, requestID, actor.ID, ProfileUpdate, "USER", current.ID, start)
 	})
 	current.PasswordHash = ""
-	return current, emailConflict(err)
+	return current, phoneConflict(emailConflict(err))
 }
 
 func requireProfileLocation(tx *gorm.DB, value string) error {

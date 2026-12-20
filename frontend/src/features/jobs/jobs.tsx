@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { History, Play } from "lucide-react"
 
-import { AdminList } from "@/components/shared/admin-list"
+import { AdminList, StatusBadge } from "@/components/shared/admin-list"
 import { RecordDialog, RecordForm } from "@/components/shared/record-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
-import { api, ApiError, type ScheduledJob } from "@/lib/api"
+import { api, ApiError, mutationFailure, type ScheduledJob } from "@/lib/api"
 import { navigateToPage, usePageSearch } from "@/lib/page-location"
 import { cleanupResultText, jobDate, jobRunReason } from "./job-results"
 import { JobRuns } from "./job-runs"
@@ -73,11 +73,7 @@ export function Jobs({
       setRevision((value) => value + 1)
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) onExpired(token)
-      else if (reason instanceof ApiError) {
-        setFailure({ message: reason.message, stale: reason.status === 409 || reason.status === 404 })
-      } else {
-        setFailure({ message: "无法确认保存结果，请关闭弹窗并刷新列表。", stale: true })
-      }
+      else setFailure(mutationFailure(reason))
     } finally {
       setBusy(false)
     }
@@ -126,7 +122,7 @@ export function Jobs({
   return (
     <AdminList
       title="任务管理"
-      description="配置后台任务的执行计划。Cron 和列表时间使用 UTC+08:00。"
+      description="Cron 和列表时间使用 UTC+08:00。"
       entity="任务"
       empty="暂无定时任务。"
       rowKey={(row) => row.id}
@@ -139,6 +135,14 @@ export function Jobs({
       loading={!current}
       error={current?.error}
       notice={notice}
+      batch={{
+        token,
+        onExpired,
+        setNotice,
+        resource: "jobs",
+        record: (row) => row,
+        status: canEdit,
+      }}
       onRefresh={() => setRevision((value) => value + 1)}
       onPageChange={setPage}
       onPageSizeChange={(size) => {
@@ -148,7 +152,7 @@ export function Jobs({
       columns={[
         { id: "name", title: "任务名称", render: (row) => row.name },
         { id: "cron", title: "Cron", render: (row) => <code>{row.cron}</code> },
-        { id: "enabled", title: "状态", render: (row) => row.enabled ? "启用" : "停用" },
+        { id: "enabled", title: "状态", render: (row) => <StatusBadge status={row.enabled ? "ENABLED" : "DISABLED"} /> },
         { id: "retention", title: "保留期限", render: (row) => row.retention_days ? `${row.retention_days} 天` : "清理已关闭" },
         { id: "next_run_at", title: "下次执行", render: (row) => jobDate(row.next_run_at) },
         { id: "last_run_at", title: "上次执行", render: (row) => jobDate(row.last_run_at) },

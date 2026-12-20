@@ -1,10 +1,30 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { Clock, Database, Layers, ListChecks, RefreshCw, Server } from "lucide-react"
+import {
+  Clock,
+  Database,
+  Layers,
+  ListChecks,
+  RefreshCw,
+  Server,
+} from "lucide-react"
 
-import { Button } from "@/components/ui/button"
+import { PageHeader, HeaderButton } from "@/components/shared/page-header"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cleanupResultText } from "@/features/jobs/job-results"
-import { api, ApiError, type MonitorJobRun, type MonitorSnapshot } from "@/lib/api"
+import {
+  api,
+  ApiError,
+  type MonitorJobRun,
+  type MonitorSnapshot,
+} from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 type Response = {
@@ -15,7 +35,7 @@ type Response = {
 }
 const refreshIntervals = [0, 10, 30, 60, 120] as const
 type RefreshInterval = (typeof refreshIntervals)[number]
-const panelClass = "min-w-0 rounded-xl border bg-card p-5 shadow-xs"
+const panelClass = "surface min-w-0 p-5"
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 
 function readRefreshInterval(storageKey: string): RefreshInterval {
@@ -56,7 +76,9 @@ export function ServiceMonitor({
 }) {
   const storageKey = `zelior.monitor.refresh_interval.${accountID}`
   const [revision, setRevision] = useState(0)
-  const [refreshInterval, setRefreshInterval] = useState(() => readRefreshInterval(storageKey))
+  const [refreshInterval, setRefreshInterval] = useState(() =>
+    readRefreshInterval(storageKey)
+  )
   const [saveFailed, setSaveFailed] = useState(false)
   const [lastResponse, setResponse] = useState<Response>()
   const response = lastResponse?.token === token ? lastResponse : undefined
@@ -68,7 +90,8 @@ export function ServiceMonitor({
     api
       .monitor(token, controller.signal)
       .then((snapshot) => {
-        if (!controller.signal.aborted) setResponse({ token, revision, snapshot })
+        if (!controller.signal.aborted)
+          setResponse({ token, revision, snapshot })
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
@@ -106,27 +129,40 @@ export function ServiceMonitor({
 
   return (
     <section className="grid min-w-0 gap-4 sm:gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">服务监控</h1>
-          {snapshot && (
-            <p className="text-sm text-muted-foreground">
-              检查时间{" "}
-              <time dateTime={snapshot.checked_at}>
-                {new Date(snapshot.checked_at).toLocaleString()}
-              </time>
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            自动刷新
-            <select
-              className="h-9 rounded-md border border-input bg-background px-3"
-              value={refreshInterval}
-              onChange={(event) => {
-                const value = event.currentTarget.value
-                const interval = refreshIntervals.find((seconds) => String(seconds) === value)
+      <PageHeader
+        title="服务监控"
+        description={
+          snapshot && (
+            <time dateTime={snapshot.checked_at}>
+              检查时间 {new Date(snapshot.checked_at).toLocaleString()}
+            </time>
+          )
+        }
+      >
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <HeaderButton
+              title="自动刷新"
+              aria-label={
+                "自动刷新 · " +
+                (refreshInterval ? refreshInterval + " 秒" : "关闭")
+              }
+              className="@max-lg/page:size-9 @max-lg/page:p-0"
+            >
+              <Clock />
+              <span className="@max-lg/page:hidden">
+                自动刷新 · {refreshInterval ? refreshInterval + " 秒" : "关闭"}
+              </span>
+            </HeaderButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>自动刷新</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={String(refreshInterval)}
+              onValueChange={(value) => {
+                const interval = refreshIntervals.find(
+                  (seconds) => String(seconds) === value
+                )
                 if (interval === undefined) return
                 setRefreshInterval(interval)
                 try {
@@ -138,26 +174,18 @@ export function ServiceMonitor({
               }}
             >
               {refreshIntervals.map((seconds) => (
-                <option key={seconds} value={seconds}>
-                  {seconds ? `每 ${seconds} 秒` : "关闭"}
-                </option>
+                <DropdownMenuRadioItem key={seconds} value={String(seconds)}>
+                  {seconds ? "每 " + seconds + " 秒" : "关闭"}
+                </DropdownMenuRadioItem>
               ))}
-            </select>
-          </label>
-          <Button
-            variant="outline"
-            size="lg"
-            disabled={busy}
-            onClick={() => setRevision((value) => value + 1)}
-          >
-            {busy ? "检查中" : "刷新状态"}{" "}
-            <RefreshCw
-              className={cn(busy && "motion-safe:animate-spin")}
-              aria-hidden="true"
-            />
-          </Button>
-        </div>
-      </div>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <HeaderButton disabled={busy} onClick={() => setRevision((v) => v + 1)}>
+          <RefreshCw className={cn(busy && "motion-safe:animate-spin")} />
+          {busy ? "检查中" : "刷新"}
+        </HeaderButton>
+      </PageHeader>
 
       {saveFailed && (
         <p role="alert" className="text-sm text-destructive">
@@ -232,14 +260,18 @@ export function ServiceMonitor({
           {snapshot.cache_jobs && (
             <section className={panelClass}>
               <h2 className="mb-3 flex items-center gap-2 font-semibold">
-                <ListChecks className="size-4 text-muted-foreground" aria-hidden="true" />
+                <ListChecks
+                  className="size-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
                 业务缓存
               </h2>
               <dl className="divide-y text-sm">
-                <CacheJobResult label="启动预热" run={snapshot.cache_jobs.warmup} />
-
+                <CacheJobResult
+                  label="启动预热"
+                  run={snapshot.cache_jobs.warmup}
+                />
               </dl>
-
             </section>
           )}
           {!!snapshot.audit_cleanup?.length && (
@@ -249,9 +281,14 @@ export function ServiceMonitor({
               fields={snapshot.audit_cleanup.map((run) => [
                 run.name,
                 <span className="flex flex-col">
-                  <span>{run.retention_days ? cleanupResultText(run) : "清理已关闭"}</span>
+                  <span>
+                    {run.retention_days ? cleanupResultText(run) : "清理已关闭"}
+                  </span>
                   {run.last_run_at && (
-                    <time className="text-xs text-muted-foreground" dateTime={run.last_run_at}>
+                    <time
+                      className="text-xs text-muted-foreground"
+                      dateTime={run.last_run_at}
+                    >
                       {new Date(run.last_run_at).toLocaleString()}
                     </time>
                   )}
@@ -266,12 +303,27 @@ export function ServiceMonitor({
 }
 
 const cacheJobStatuses = {
-  SUCCEEDED: { label: "成功", className: "text-emerald-700 dark:text-emerald-300" },
+  SUCCEEDED: {
+    label: "成功",
+    className: "text-emerald-700 dark:text-emerald-300",
+  },
   FAILED: { label: "失败", className: "text-destructive" },
-  SKIPPED: { label: "依赖未就绪", className: "text-amber-700 dark:text-amber-300" },
-} satisfies Record<MonitorJobRun["status"], { label: string; className: string }>
+  SKIPPED: {
+    label: "依赖未就绪",
+    className: "text-amber-700 dark:text-amber-300",
+  },
+} satisfies Record<
+  MonitorJobRun["status"],
+  { label: string; className: string }
+>
 
-function CacheJobResult({ label, run }: { label: string; run: MonitorJobRun | null }) {
+function CacheJobResult({
+  label,
+  run,
+}: {
+  label: string
+  run: MonitorJobRun | null
+}) {
   const status = run ? cacheJobStatuses[run.status] : undefined
   return (
     <div className="flex flex-wrap items-start justify-between gap-2 py-2.5 last:pb-0">
@@ -314,20 +366,22 @@ function Panel({
           <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
           {title}
         </h2>
-        {healthy !== undefined && <span
-          className={cn(
-            "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium",
-            healthy
-              ? "border-emerald-300/80 bg-emerald-100/65 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-950/55 dark:text-emerald-300"
-              : "border-destructive/25 bg-destructive/10 text-destructive"
-          )}
-        >
+        {healthy !== undefined && (
           <span
-            className="size-1.5 rounded-full bg-current"
-            aria-hidden="true"
-          />
-          {healthy ? "正常" : warning}
-        </span>}
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium",
+              healthy
+                ? "border-emerald-300/80 bg-emerald-100/65 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-950/55 dark:text-emerald-300"
+                : "border-destructive/25 bg-destructive/10 text-destructive"
+            )}
+          >
+            <span
+              className="size-1.5 rounded-full bg-current"
+              aria-hidden="true"
+            />
+            {healthy ? "正常" : warning}
+          </span>
+        )}
       </div>
       <dl className="divide-y text-sm">
         {fields.map(([label, value]) => (

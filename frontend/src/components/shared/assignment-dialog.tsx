@@ -1,10 +1,11 @@
+import { requestPageLeave } from "@/lib/page-location"
 import { useEffect, useId, useState, type FormEvent } from "react"
 
 import { StatusBadge } from "./admin-list"
 import { RecordDialog, RecordForm } from "./record-dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { ApiError } from "@/lib/api"
+import { ApiError, mutationFailure } from "@/lib/api"
 
 export type AssignmentOption = {
   id: string
@@ -16,7 +17,11 @@ export type AssignmentOption = {
   depth?: number
 }
 
-type Selection = { version: number; options: AssignmentOption[] }
+type Selection = {
+  readOnly?: boolean
+  version: number
+  options: AssignmentOption[]
+}
 type LoadedSelection = Selection & { selected: Set<string>; ends: number[] }
 
 function selectionEnds(options: AssignmentOption[], cascade: boolean) {
@@ -118,7 +123,7 @@ export function AssignmentDialog({
 
   function toggle(index: number, value: boolean) {
     setSelection((current) => {
-      if (!current) return current
+      if (!current || current.readOnly) return current
       const selected = new Set(current.selected)
       for (const option of current.options.slice(index, current.ends[index])) {
         if (!changeable(option)) continue
@@ -138,7 +143,7 @@ export function AssignmentDialog({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selection || saving || stale) return
+    if (!selection || selection.readOnly || saving || stale) return
     const ids = selection.options
       .filter((option) => selection.selected.has(option.id))
       .map((option) => option.id)
@@ -153,13 +158,9 @@ export function AssignmentDialog({
         else {
           setError(reason.message)
           setStale(
-            [
-              "VERSION_CONFLICT",
-              "ROLE_DISABLED",
-              "ROLE_NOT_FOUND",
-              "MENU_DISABLED",
-              "MENU_NOT_FOUND",
-            ].includes(reason.code)
+            mutationFailure(reason).stale ||
+              reason.status === 403 ||
+              ["ROLE_DISABLED", "ROLE_NOT_FOUND"].includes(reason.code)
           )
         }
       } else {
@@ -180,13 +181,24 @@ export function AssignmentDialog({
     >
       <RecordForm
         busy={saving}
+        submitLabel={
+          selection ? `保存（已选 ${selection.selected.size} 项）` : "保存"
+        }
+        dirty={
+          !!selection?.options.some(
+            (option) => selection.selected.has(option.id) !== option.assigned
+          )
+        }
         onCancel={onClose}
         onSubmit={save}
-        submitDisabled={!selection || stale}
+        submitDisabled={!selection || selection.readOnly || stale}
       >
+        {selection?.readOnly && (
+          <p role="status">此用户的角色超出你的管理范围，仅可查看。</p>
+        )}
         {selection &&
           (selection.options.length ? (
-            <div className="max-h-72 divide-y overflow-y-auto rounded-lg border">
+            <div className="divide-y rounded-lg border">
               {selection.options.map((option, index) => {
                 const checkboxId = `${checkboxPrefix}-${option.id}`
                 const end = selection.ends[index]
@@ -204,7 +216,9 @@ export function AssignmentDialog({
                   >
                     <Checkbox
                       id={checkboxId}
-                      disabled={saving || total === 0}
+                      disabled={
+                        saving || stale || selection.readOnly || total === 0
+                      }
                       checked={
                         count > 0 && (count === total ? true : "indeterminate")
                       }
@@ -220,6 +234,11 @@ export function AssignmentDialog({
                         </span>
                       )}
                     </span>
+                    {!option.inactive && option.grantable === false && (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        不可分配
+                      </span>
+                    )}
                     {option.inactive && <StatusBadge status="DISABLED" />}
                   </label>
                 )
@@ -245,7 +264,7 @@ export function AssignmentDialog({
             type="button"
             variant="outline"
             className="justify-self-start"
-            onClick={reload}
+            onClick={() => requestPageLeave(reload)}
           >
             刷新{entity}
           </Button>

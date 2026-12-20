@@ -84,49 +84,58 @@ func (j Jobs) List(ctx context.Context, account auth.Account) ([]ScheduledJob, e
 func (j Jobs) Update(ctx context.Context, account auth.Account, requestID string, id int64, patch JobPatch) (ScheduledJob, error) {
 	var row ScheduledJob
 	start := time.Now()
-	err := j.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockPolicyShared(tx); err != nil {
-			return err
-		}
-		if err := auth.Authorize(tx, account, JobUpdate); err != nil {
-			return err
-		}
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, id).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrJobMissing
-		}
-		if err != nil {
-			return err
-		}
-		if row.Version != patch.Version {
-			return ErrJobVersion
-		}
-		expression := strings.Join(strings.Fields(patch.Cron), " ")
-		next, err := nextJobRun(expression, time.Now())
-		if err != nil {
-			return err
-		}
-		if patch.Enabled == nil {
-			return ErrJobCron
-		}
-		if row.Cron == expression && row.Enabled == *patch.Enabled {
-			return nil
-		}
-		row.Cron, row.Enabled = expression, *patch.Enabled
-		row.NextRunAt = nil
-		if row.Enabled {
-			row.NextRunAt = &next
-		}
-		row.Version++
-		if err := tx.Model(&row).Updates(map[string]any{
-			"cron": row.Cron, "enabled": row.Enabled, "version": row.Version, "next_run_at": row.NextRunAt,
-		}).Error; err != nil {
-			return err
-		}
-		return auditWrite(tx, requestID, account.ID, JobUpdate, "JOB", id, start)
+	err := batchWrite(ctx, j.DB, account, JobUpdate, map[int64]int64{id: patch.Version}, func(tx *gorm.DB, id, version int64) error {
+		return changeJob(tx, account, requestID, id, patch, &row, start, false)
 	})
 	row.RetentionDays = j.retentionDays(row.Code)
 	return row, err
+}
+
+func (j Jobs) BatchStatus(ctx context.Context, account auth.Account, requestID string, versions map[int64]int64, status string) error {
+	enabled := status == "ENABLED"
+	start := time.Now()
+	return batchWrite(ctx, j.DB, account, JobUpdate, versions, func(tx *gorm.DB, id, version int64) error {
+		return changeJob(tx, account, requestID, id, JobPatch{Version: version, Enabled: &enabled}, &ScheduledJob{}, start, true)
+	})
+}
+
+func changeJob(tx *gorm.DB, account auth.Account, requestID string, id int64, patch JobPatch, row *ScheduledJob, start time.Time, statusOnly bool) error {
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(row, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrJobMissing
+	}
+	if err != nil {
+		return err
+	}
+	if row.Version != patch.Version {
+		return ErrJobVersion
+	}
+	expression := strings.Join(strings.Fields(patch.Cron), " ")
+	if statusOnly {
+		expression = row.Cron
+	}
+	next, err := nextJobRun(expression, time.Now())
+	if err != nil {
+		return err
+	}
+	if patch.Enabled == nil {
+		return ErrJobCron
+	}
+	if row.Cron == expression && row.Enabled == *patch.Enabled {
+		return nil
+	}
+	row.Cron, row.Enabled = expression, *patch.Enabled
+	row.NextRunAt = nil
+	if row.Enabled {
+		row.NextRunAt = &next
+	}
+	row.Version++
+	if err := tx.Model(row).Updates(map[string]any{
+		"cron": row.Cron, "enabled": row.Enabled, "version": row.Version, "next_run_at": row.NextRunAt,
+	}).Error; err != nil {
+		return err
+	}
+	return auditWrite(tx, requestID, account.ID, JobUpdate, "JOB", id, start)
 }
 
 func (j Jobs) CleanupResults(ctx context.Context) ([]monitor.CleanupResult, error) {

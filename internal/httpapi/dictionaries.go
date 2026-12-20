@@ -47,15 +47,6 @@ type dictionaryItemsPage struct {
 	PageSize   int                     `json:"page_size"`
 }
 
-type dictionaryBatchDeleteItem struct {
-	ID      string `json:"id" binding:"required"`
-	Version int64  `json:"version" binding:"required,min=1"`
-}
-
-type dictionaryBatchDeleteRequest struct {
-	Items []dictionaryBatchDeleteItem `json:"items" binding:"required,min=1,max=100,dive"`
-}
-
 func RegisterDictionaries(router *gin.Engine, service *auth.Service, store system.Dictionaries, origin string) {
 	// @Summary 查询启用字典选项
 	// @Tags 字典管理
@@ -387,7 +378,7 @@ func RegisterDictionaries(router *gin.Engine, service *auth.Service, store syste
 	// @Security BearerAuth
 	// @Accept json
 	// @Param id path string true "字典 ID"
-	// @Param body body dictionaryBatchDeleteRequest true "待删除明细和当前版本"
+	// @Param body body batchDeleteRequest true "待删除明细和当前版本"
 	// @Success 204 "操作成功"
 	// @Failure 400 {object} apiErrorResponse "参数无效"
 	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
@@ -398,18 +389,13 @@ func RegisterDictionaries(router *gin.Engine, service *auth.Service, store syste
 	// @Router /api/v1/dict-types/{id}/items/batch-delete [post]
 	items.POST("/batch-delete", protectWrite(service, system.DictionaryDelete, "DICT_TYPE", func(c *gin.Context, actor auth.Account, _ string) {
 		parent, ok := dictionaryID(c, "id")
-		var input dictionaryBatchDeleteRequest
+		var input batchDeleteRequest
 		if !ok || !bindJSON(c, origin, &input) {
 			return
 		}
-		versions := make(map[int64]int64, len(input.Items))
-		for _, item := range input.Items {
-			id, err := strconv.ParseInt(item.ID, 10, 64)
-			if err != nil || id < 1 || versions[id] != 0 {
-				invalidDictionary(c)
-				return
-			}
-			versions[id] = item.Version
+		versions := batchVersions(c, input.Items)
+		if versions == nil {
+			return
 		}
 		if dictionaryError(c, store.DeleteItems(c.Request.Context(), actor, c.Writer.Header().Get("X-Request-ID"), parent, versions)) {
 			c.Status(http.StatusNoContent)

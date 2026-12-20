@@ -6,11 +6,14 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777
     environment:
       ZELIOR_DATABASE_URL: ${ZELIOR_DATABASE_URL:?Set ZELIOR_DATABASE_URL}
       ZELIOR_JWT_SECRET: ${ZELIOR_JWT_SECRET:?Set ZELIOR_JWT_SECRET}
       ZELIOR_REDIS_ADDR: ${ZELIOR_REDIS_ADDR:?Set ZELIOR_REDIS_ADDR}
       ZELIOR_REDIS_DB: ${ZELIOR_REDIS_DB:-0}
+      ZELIOR_STORAGE_KEY: ${ZELIOR_STORAGE_KEY:-}
       ZELIOR_SMTP_ADDR: ${ZELIOR_SMTP_ADDR:-}
       ZELIOR_SMTP_FROM: ${ZELIOR_SMTP_FROM:-}
       ZELIOR_SMTP_MODE: ${ZELIOR_SMTP_MODE:-}
@@ -30,8 +33,12 @@ services:
       - "${ZELIOR_HTTP_BIND:-0.0.0.0}:${ZELIOR_HTTP_PORT:-8090}:8090"
     volumes:
       - ./logs:/app/logs
+      - attachments:/app/data/attachments
     networks: [data]
     restart: unless-stopped
+
+volumes:
+  attachments:
 
 networks:
   data:

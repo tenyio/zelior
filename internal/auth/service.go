@@ -23,24 +23,30 @@ var (
 )
 
 type Service struct {
-	DB       *gorm.DB
-	Redis    *redis.Client
-	Key      []byte
-	Prefix   string
-	Idle     time.Duration
-	Lifetime time.Duration
+	AccessEvents *AccessEvents
+	DB           *gorm.DB
+	Redis        *redis.Client
+	Key          []byte
+	Prefix       string
+	Idle         time.Duration
+	Lifetime     time.Duration
 }
 
 type Account struct {
+	DeviceID           int64    `json:"-" gorm:"->"`
+	Avatar             string   `json:"avatar,omitempty"`
 	ID                 int64    `json:"id,string"`
 	Username           string   `json:"username"`
 	DisplayName        string   `json:"display_name"`
 	Version            int64    `json:"version"`
 	Bio                string   `json:"bio,omitempty"`
+	ProfileLinkIcons   []string `json:"profile_link_icons,omitempty" gorm:"serializer:json;type:jsonb"`
 	ProfileLinks       []string `json:"profile_links,omitempty" gorm:"serializer:json;type:jsonb"`
 	Email              string   `json:"email,omitempty"`
 	EmailVerified      bool     `json:"email_verified"`
 	Birthday           string   `json:"birthday,omitempty" format:"date"`
+	VerifiedPhone      string   `json:"-"`
+	PhoneVerified      bool     `json:"phone_verified"`
 	PhoneNumber        string   `json:"phone_number,omitempty"`
 	Location           string   `json:"location,omitempty"`
 	PasswordHash       string   `json:"-"`
@@ -49,8 +55,9 @@ type Account struct {
 	ActivationRequired bool     `json:"-"`
 }
 
+const avatarColumn = "COALESCE((SELECT f.public_path FROM site_user_avatar v JOIN site_attachment f ON f.id=v.attachment_id WHERE v.user_id=sys_user.id),'') AS avatar"
 const AccountProfileColumns = `id, username, display_name, version, session_version, status, bio,
-	profile_links, email, email_verified, COALESCE(to_char(birthday, 'YYYY-MM-DD'), '') AS birthday, phone_number, location`
+	profile_links, profile_link_icons, email, email_verified, COALESCE(to_char(birthday, 'YYYY-MM-DD'), '') AS birthday, phone_number, verified_phone, verified_phone<>'' AS phone_verified, location, ` + avatarColumn
 
 type SetupInput struct {
 	Username    string `json:"username" binding:"required,max=64"`
@@ -98,6 +105,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput) error {
 }
 
 type LoginResult struct {
+	SessionID string    `json:"-"`
 	Token     string    `json:"token"`
 	TokenType string    `json:"token_type"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -106,8 +114,9 @@ type LoginResult struct {
 }
 
 type session struct {
-	UserID  int64 `json:"user_id"`
-	Version int64 `json:"version"`
+	LastSeen int64 `json:"last_seen"`
+	UserID   int64 `json:"user_id"`
+	Version  int64 `json:"version"`
 }
 
 func (s *Service) Login(ctx context.Context, username, password string) (LoginResult, error) {
@@ -115,6 +124,15 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 	user, result, err := s.CheckCredentials(ctx, username, password)
 	if err != nil {
 		return result, err
+	}
+	return s.IssueSession(ctx, user)
+}
+
+// IssueSession starts a browser session only after the caller authenticated the account.
+func (s *Service) IssueSession(ctx context.Context, user Account) (LoginResult, error) {
+	result := LoginResult{UserID: user.ID}
+	if user.ID <= 0 || user.Status != "ENABLED" || user.ActivationRequired {
+		return result, ErrCredentials
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	expires := now.Add(s.Lifetime)
@@ -127,13 +145,18 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 	if err != nil {
 		return result, err
 	}
-	data, err := json.Marshal(session{UserID: user.ID, Version: user.SessionVersion})
+	data, err := json.Marshal(session{UserID: user.ID, Version: user.SessionVersion, LastSeen: now.Unix()})
 	if err != nil {
 		return result, err
 	}
 	if err := s.Redis.Set(ctx, rediskey.Session(s.Prefix, sid), data, min(s.Idle, time.Until(expires))).Err(); err != nil {
 		return result, err
 	}
+	if err := s.registerDevice(ctx, user, sid, now, expires); err != nil {
+		_ = s.Logout(context.WithoutCancel(ctx), sid)
+		return result, err
+	}
+	result.SessionID = sid
 	result.Token, result.TokenType, result.ExpiresAt = token, "Bearer", expires
 	return result, nil
 }
@@ -141,7 +164,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 // CheckCredentials verifies a local account without issuing an admin session.
 func (s *Service) CheckCredentials(ctx context.Context, username, password string) (Account, LoginResult, error) {
 	var user Account
-	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, activation_code_hash IS NOT NULL AS activation_required")
+	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, " + avatarColumn + ", activation_code_hash IS NOT NULL AS activation_required")
 	if strings.Contains(username, "@") {
 		// Existing literal usernames take priority over email aliases.
 		query = query.Where(`username = ? OR (email_verified AND lower(email) = ?
@@ -184,6 +207,15 @@ type browserClaims struct {
 }
 
 func (s *Service) Authenticate(ctx context.Context, raw string) (Account, string, error) {
+	return s.authenticate(ctx, raw, true)
+}
+
+// ObserveSession checks an idle page without keeping the session alive.
+func (s *Service) ObserveSession(ctx context.Context, raw string) (Account, string, error) {
+	return s.authenticate(ctx, raw, false)
+}
+
+func (s *Service) authenticate(ctx context.Context, raw string, renew bool) (Account, string, error) {
 	defer requestlog.Record(ctx, requestlog.Authentication, time.Now())
 	claims := new(browserClaims)
 	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return s.Key, nil },
@@ -208,7 +240,7 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Account, string
 	}
 	var user Account
 	err = s.DB.WithContext(ctx).Table("sys_user").
-		Select(AccountProfileColumns+", activation_code_hash IS NOT NULL AS activation_required").
+		Select(AccountProfileColumns+", activation_code_hash IS NOT NULL AS activation_required, COALESCE((SELECT CASE WHEN revoked_at IS NULL THEN id ELSE -1 END FROM sys_login_device WHERE session_id=? AND user_id=sys_user.id),0) AS device_id", claims.SessionID).
 		Take(&user, stored.UserID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Account{}, "", ErrSession
@@ -216,15 +248,29 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Account, string
 	if err != nil {
 		return Account{}, "", err
 	}
-	if user.Status != "ENABLED" || user.ActivationRequired || user.SessionVersion != stored.Version {
+	if user.DeviceID < 0 || user.Status != "ENABLED" || user.ActivationRequired || user.SessionVersion != stored.Version {
 		return Account{}, "", ErrSession
 	}
-	// EXPIRE only extends an existing session, so a concurrent logout cannot recreate it.
+	// Only renew an existing Redis key. A concurrent logout must not recreate a session.
 	ttl := min(s.Idle, time.Until(claims.ExpiresAt.Time))
 	if ttl <= 0 {
 		return Account{}, "", ErrSession
 	}
-	alive, err := s.Redis.PExpire(ctx, key, ttl).Result()
+	if !renew {
+		return user, claims.SessionID, nil
+	}
+	if user.DeviceID == 0 && claims.IssuedAt != nil {
+		// Adopt pre-upgrade sessions on their next interactive request.
+		if err := s.registerDevice(ctx, user, claims.SessionID, claims.IssuedAt.Time, claims.ExpiresAt.Time); err != nil {
+			return Account{}, "", err
+		}
+	}
+	stored.LastSeen = time.Now().Unix()
+	updated, err := json.Marshal(stored)
+	if err != nil {
+		return Account{}, "", err
+	}
+	alive, err := s.Redis.SetXX(ctx, key, updated, ttl).Result()
 	if err != nil {
 		return Account{}, "", err
 	}
@@ -236,24 +282,4 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Account, string
 
 func (s *Service) Logout(ctx context.Context, sid string) error {
 	return s.Redis.Del(ctx, rediskey.Session(s.Prefix, sid)).Err()
-}
-
-func (s *Service) ChangePassword(ctx context.Context, account Account, current, next string) error {
-	var user Account
-	if err := s.DB.WithContext(ctx).Table("sys_user").Select("id", "password_hash").Take(&user, account.ID).Error; err != nil {
-		return err
-	}
-	if !passwordMatches(user.PasswordHash, current) {
-		return ErrCredentials
-	}
-	result := s.DB.WithContext(ctx).Exec(`UPDATE sys_user SET password_hash = ?, session_version = session_version + 1,
-		version = version + 1, updated_at = now() WHERE id = ? AND session_version = ? AND status = 'ENABLED'`,
-		HashPassword(next), account.ID, account.SessionVersion)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return ErrSession
-	}
-	return nil
 }

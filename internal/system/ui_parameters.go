@@ -19,8 +19,9 @@ var (
 )
 
 type UISettings struct {
-	AppName         string `json:"app_name"`
-	DefaultPageSize int    `json:"default_page_size"`
+	Theme           *ThemeSettings `json:"theme,omitempty"`
+	AppName         string         `json:"app_name"`
+	DefaultPageSize int            `json:"default_page_size"`
 }
 
 func (p Parameters) UISettings(ctx context.Context) UISettings {
@@ -31,6 +32,7 @@ func (p Parameters) UISettings(ctx context.Context) UISettings {
 	if size, err := p.Int(ctx, UIDefaultPageSizeKey); err == nil {
 		settings.DefaultPageSize = int(size)
 	}
+	settings.Theme = p.themeSettings(ctx)
 	return settings
 }
 
@@ -39,7 +41,11 @@ func validateParameter(key, kind, value string) error {
 		return ErrParameterValue
 	}
 	switch key {
-	case RegisterEnabled:
+	case ReservedNames:
+		if kind != "STRING" {
+			return ErrParameterValue
+		}
+	case RegistrationOpen, RegisterEnabled, SMSLoginEnabled, SMSRegisterEnabled, SMSRecoverEnabled:
 		if kind != "BOOLEAN" || (value != "true" && value != "false") {
 			return ErrParameterValue
 		}
@@ -50,6 +56,14 @@ func validateParameter(key, kind, value string) error {
 	case CodeTTL, CodeInterval:
 		n, err := strconv.Atoi(value)
 		if kind != "INTEGER" || err != nil || key == CodeTTL && (n < 60 || n > 900) || key == CodeInterval && (n < 30 || n > 300) {
+			return ErrParameterValue
+		}
+	case HomeThemeKey:
+		if kind != "JSON" || parseHomeTheme(value) == nil {
+			return ErrParameterValue
+		}
+	case UIThemeKey:
+		if kind != "JSON" || parseThemeSettings(value) == nil {
 			return ErrParameterValue
 		}
 	case UIAppNameKey:

@@ -35,6 +35,7 @@ import (
 
 type outbox struct{ last mail.Message }
 
+func (o *outbox) FromAddress() string                          { return "server@example.test" }
 func (o *outbox) Send(_ context.Context, m mail.Message) error { o.last = m; return nil }
 func (o *outbox) code() string {
 	_, s, _ := strings.Cut(o.last.Text, "验证码为 ")
@@ -45,6 +46,8 @@ func (o *outbox) code() string {
 }
 
 type integrationFixture struct {
+	smsCode               string
+	storage               system.ObjectStore
 	mailbox               outbox
 	operatorPassword      string
 	db                    *gorm.DB
@@ -135,6 +138,11 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	cacheJobs := &monitor.CacheJobs{}
 	jobsStore := system.Jobs{DB: db, LoginRetentionDays: 90, OperationRetentionDays: 180}
 
+	store := system.NewObjectStore(t.TempDir())
+	if err := store.ConfigurePolicies("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.storage = store
 	router, err := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), RouterOptions{
 		PublicOrigin: "http://localhost:8090",
 		CheckReady: func(ctx context.Context) error {
@@ -144,11 +152,12 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 			return client.Ping(ctx).Err()
 		},
 	}, Services{
-		Auth:          service,
-		LoginLimiter:  auth.LoginLimiter{Redis: client, Prefix: prefix, Window: 15 * time.Minute, AccountLimit: 1, IPLimit: 30},
-		Users:         system.Users{DB: db, Mail: &f.mailbox, Codes: verification.Service{Redis: client, Secret: service.Key, Prefix: prefix}},
-		Roles:         system.Roles{DB: db},
-		Menus:         system.Menus{DB: db},
+		Auth:         service,
+		LoginLimiter: auth.LoginLimiter{Redis: client, Prefix: prefix, Window: 15 * time.Minute, AccountLimit: 1, IPLimit: 30},
+		Storage:      store,
+		Users:        system.Users{Development: true, SMSDelivery: func(_ context.Context, number, code string) error { f.smsCode = code; return nil }, DB: db, Mail: &f.mailbox, Codes: verification.Service{Redis: client, Secret: service.Key, Prefix: prefix}},
+		Roles:        system.Roles{DB: db},
+
 		Parameters:    parameterStore,
 		Dictionaries:  dictionaryStore,
 		OperationLogs: system.OperationLogs{DB: db},
@@ -201,22 +210,29 @@ func (f *integrationFixture) requester(t testing.TB) func(string, string, any, s
 
 func (f *integrationFixture) grantCreator(t *testing.T, codes ...string) {
 	t.Helper()
-	if err := f.db.Exec(`INSERT INTO sys_role_menu (role_id, menu_id)
-			SELECT r.id, m.id FROM sys_role r CROSS JOIN sys_menu m
-			WHERE r.code = 'creator' AND m.permission_code IN ?`, codes).Error; err != nil {
-		t.Fatal(err)
+	for _, code := range codes {
+		if err := f.db.Exec("INSERT INTO sys_role_permission(role_id, permission_code) SELECT id,? FROM sys_role WHERE code='creator'", code).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
-func (f *integrationFixture) readMenus(t *testing.T, token string) auth.MenuAccess {
+func (f *integrationFixture) readAccess(t *testing.T, token string) auth.Access {
 	request := f.requester(t)
 	t.Helper()
-	response := request(http.MethodGet, "/api/v1/me/menus", nil, token, http.StatusOK)
-	var result struct{ Data auth.MenuAccess }
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Data.Menus == nil || result.Data.Permissions == nil {
+	response := request(http.MethodGet, "/api/v1/me/permissions", nil, token, http.StatusOK)
+	var result struct{ Data auth.Access }
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Data.Permissions == nil {
 		t.Fatalf("invalid menu access response: %s", response.Body)
 	}
 	return result.Data
+}
+
+func (f *integrationFixture) seedProfileEmails(t testing.TB) {
+	t.Helper()
+	if err := f.db.Exec("UPDATE sys_user SET email=concat(id,'@qq.com'),email_verified=true WHERE email=''").Error; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *integrationFixture) loginOperator(t testing.TB) string {
@@ -233,9 +249,7 @@ func (f *integrationFixture) loginOperator(t testing.TB) string {
 		`INSERT INTO sys_user_role (user_id, role_id)
 		 SELECT u.id, r.id FROM sys_user u CROSS JOIN sys_role r
 		 WHERE u.username = 'operator' AND r.code IN ('reader', 'creator')`,
-		`INSERT INTO sys_role_menu (role_id, menu_id)
-		 SELECT r.id, m.id FROM sys_role r CROSS JOIN sys_menu m
-		 WHERE r.code = 'reader' AND m.permission_code = 'system:user:list'`,
+		`INSERT INTO sys_role_permission(role_id,permission_code) SELECT id,'system:user:list' FROM sys_role WHERE code='reader'`,
 	}
 	for _, query := range fixtures {
 		if err := db.Exec(query).Error; err != nil {

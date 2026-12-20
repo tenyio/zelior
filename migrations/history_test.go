@@ -21,7 +21,7 @@ func TestMigrationHistory(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatal("0.x must embed exactly one baseline migration")
 	}
-	previous := "00040"
+	previous := "00058"
 	for _, e := range entries {
 		name := e.Name()
 		if !pattern.MatchString(name) || name[:5] <= previous {

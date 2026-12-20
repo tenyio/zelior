@@ -22,6 +22,9 @@ const targets: Record<string, string> = {
   DICT_TYPE: "字典",
   DICT_ITEM: "字典明细",
   JOB: "定时任务",
+  OPEN_APPLICATION: "开放应用",
+  OPEN_CLIENT: "开放客户端",
+  OPEN_GRANT: "授权会话",
   DEPARTMENT: "部门",
 }
 
@@ -59,13 +62,13 @@ export function OperationLogs({
   return (
     <AdminList
       title="操作日志"
-      description="查看用户、角色和菜单操作的审计记录。"
       entity="操作日志"
       {...list}
       empty="没有符合条件的操作日志。"
       rowKey={(log) => log.id}
       search={
         <ListSearch
+          primaryCount={3}
           values={filters}
           disabled={!!selected}
           fields={[
@@ -119,12 +122,17 @@ export function OperationLogs({
         {
           id: "created_at",
           title: "操作时间",
-          render: (log) => new Date(log.created_at).toLocaleString(),
+          render: (log) => (
+            <time className="tabular-nums" dateTime={log.created_at}>
+              {new Date(log.created_at).toLocaleString()}
+            </time>
+          ),
         },
         { id: "actor", title: "操作者", render: actorName },
         {
           id: "operation_code",
           title: "操作",
+          className: "font-medium",
           render: (log) =>
             operationLabels[log.operation_code] ?? log.operation_code,
         },
@@ -137,6 +145,7 @@ export function OperationLogs({
         {
           id: "duration",
           title: "耗时",
+          className: "tabular-nums text-muted-foreground",
           render: (log) => `${log.duration_ms} ms`,
         },
       ]}

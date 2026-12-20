@@ -14,9 +14,10 @@ import (
 )
 
 type roleCreateRequest struct {
-	Code   string `json:"code" binding:"required,max=64"`
-	Name   string `json:"name" binding:"required,max=100"`
-	Status string `json:"status" binding:"omitempty,oneof=ENABLED DISABLED" enums:"ENABLED,DISABLED"`
+	DisallowConsole bool   `json:"disallow_console"`
+	Code            string `json:"code" binding:"required,max=64"`
+	Name            string `json:"name" binding:"required,max=100"`
+	Status          string `json:"status" binding:"omitempty,oneof=ENABLED DISABLED" enums:"ENABLED,DISABLED"`
 }
 
 type roleUpdateRequest struct {
@@ -26,10 +27,11 @@ type roleUpdateRequest struct {
 	Status  json.RawMessage `json:"status" swaggertype:"string" enums:"ENABLED,DISABLED"`
 }
 
-type roleMenuAssignmentRequest struct {
-	Version int64 `json:"version" binding:"required,min=1"`
+type rolePermissionAssignmentRequest struct {
+	DisallowConsole *bool `json:"disallow_console"`
+	Version         int64 `json:"version" binding:"required,min=1"`
 	// An empty array removes all assignments.
-	MenuIDs []string `json:"menu_ids" binding:"required"`
+	PermissionCodes []string `json:"permission_codes" binding:"required"`
 }
 
 func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles, origin string) {
@@ -121,7 +123,7 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			input.Status = "ENABLED"
 		}
 		row, err := roles.Create(c.Request.Context(), account, c.Writer.Header().Get("X-Request-ID"),
-			system.Role{Code: input.Code, Name: input.Name, Status: input.Status})
+			system.Role{Code: input.Code, Name: input.Name, Status: input.Status, DisallowConsole: input.DisallowConsole})
 		if !roleError(c, err) {
 			c.JSON(http.StatusCreated, gin.H{"data": row})
 		}
@@ -214,38 +216,38 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 			c.Status(http.StatusNoContent)
 		}
 	}))
-	// @Summary 查询角色菜单授权
+	// @Summary 查询角色权限
 	// @Tags 角色管理
 	// @Description 所需权限：system:role:grant
 	// @Security BearerAuth
 	// @Produce json
 	// @Param id path string true "资源 ID"
-	// @Success 200 {object} swaggerData{data=system.RoleMenuSelection} "操作成功"
+	// @Success 200 {object} swaggerData{data=system.RolePermissionSelection} "操作成功"
 	// @Failure 400 {object} apiErrorResponse "参数无效"
 	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
 	// @Failure 403 {object} apiErrorResponse "权限不足或请求来源不受信任"
 	// @Failure 404 {object} apiErrorResponse "资源不存在"
 	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
-	// @Router /api/v1/roles/{id}/menus [get]
-	routes.GET("/:id/menus", protect(service, func(c *gin.Context, account auth.Account, _ string) {
+	// @Router /api/v1/roles/{id}/permissions [get]
+	routes.GET("/:id/permissions", protect(service, func(c *gin.Context, account auth.Account, _ string) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id < 1 {
 			invalidRole(c)
 			return
 		}
-		selection, err := roles.MenuSelection(c.Request.Context(), account, id)
+		selection, err := roles.PermissionSelection(c.Request.Context(), account, id)
 		if !roleError(c, err) {
 			c.JSON(http.StatusOK, gin.H{"data": selection})
 		}
 	}))
-	// @Summary 替换角色菜单授权
+	// @Summary 替换角色权限
 	// @Tags 角色管理
 	// @Description 所需权限：system:role:grant
 	// @Security BearerAuth
 	// @Accept json
 	// @Produce json
 	// @Param id path string true "资源 ID"
-	// @Param body body roleMenuAssignmentRequest true "请求数据"
+	// @Param body body rolePermissionAssignmentRequest true "请求数据"
 	// @Success 200 {object} swaggerData{data=system.Role} "操作成功"
 	// @Failure 400 {object} apiErrorResponse "参数无效"
 	// @Failure 401 {object} apiErrorResponse "认证失败或会话过期"
@@ -255,22 +257,18 @@ func RegisterRoles(router *gin.Engine, service *auth.Service, roles system.Roles
 	// @Failure 413 {object} apiErrorResponse "请求体超出限制"
 	// @Failure 415 {object} apiErrorResponse "请求必须使用 JSON"
 	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
-	// @Router /api/v1/roles/{id}/menus [put]
-	routes.PUT("/:id/menus", protectWrite(service, system.RoleGrant, "ROLE", func(c *gin.Context, account auth.Account, _ string) {
+	// @Router /api/v1/roles/{id}/permissions [put]
+	routes.PUT("/:id/permissions", protectWrite(service, system.RoleGrant, "ROLE", func(c *gin.Context, account auth.Account, _ string) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id < 1 {
 			invalidRole(c)
 			return
 		}
-		var input roleMenuAssignmentRequest
+		var input rolePermissionAssignmentRequest
 		if !bindJSONLimit(c, origin, &input, maxAssignmentBody) {
 			return
 		}
-		menuIDs, ok := parseAssignmentIDs(c, input.MenuIDs, invalidRole)
-		if !ok {
-			return
-		}
-		row, err := roles.ReplaceMenus(c.Request.Context(), account, c.Writer.Header().Get("X-Request-ID"), id, input.Version, menuIDs)
+		row, err := roles.ReplacePermissions(c.Request.Context(), account, c.Writer.Header().Get("X-Request-ID"), id, input.Version, input.PermissionCodes, input.DisallowConsole)
 		if !roleError(c, err) {
 			c.JSON(http.StatusOK, gin.H{"data": row})
 		}
@@ -297,10 +295,8 @@ func roleError(c *gin.Context, err error) bool {
 		writeError(c, http.StatusConflict, "VERSION_CONFLICT", "角色已被更新，请刷新列表后重试")
 	case errors.Is(err, system.ErrBuiltInRole):
 		writeError(c, http.StatusForbidden, "BUILT_IN_ROLE_PROTECTED", "内置超级管理员角色受保护")
-	case errors.Is(err, system.ErrMenuNotFound):
-		writeError(c, http.StatusNotFound, "MENU_NOT_FOUND", "所选菜单已不存在，请刷新后重试")
-	case errors.Is(err, system.ErrDisabledMenu):
-		writeError(c, http.StatusConflict, "MENU_DISABLED", "所选菜单或上级菜单已停用，请刷新后重试")
+	case errors.Is(err, system.ErrPermissionCode):
+		writeError(c, http.StatusBadRequest, "INVALID_PERMISSION", "权限码不存在、不可分配或重复")
 	default:
 		unavailable(c)
 	}
