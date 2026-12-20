@@ -144,7 +144,9 @@ func (s ObjectStore) remove(ctx context.Context, provider, key, id string) error
 func (m Content) CleanObjects(ctx context.Context) error {
 	var jobs []struct{ ObjectKey, Provider, Path, Connection string }
 	err := m.DB.WithContext(ctx).Raw(`UPDATE site_object_cleanup SET due_at=now()+interval '5 minutes'
- WHERE object_key IN (SELECT object_key FROM site_object_cleanup WHERE due_at<=now() ORDER BY due_at LIMIT 50 FOR UPDATE SKIP LOCKED)
+ WHERE object_key IN (SELECT object_key FROM site_object_cleanup
+   WHERE due_at<=now() AND NOT (provider='minio' AND connection='')
+   ORDER BY due_at, object_key LIMIT 50 FOR UPDATE SKIP LOCKED)
  RETURNING object_key,provider,path,connection`).Scan(&jobs).Error
 	if err != nil {
 		return err
@@ -166,6 +168,21 @@ func (m Content) CleanObjects(ctx context.Context) error {
 	return nil
 }
 func (m Content) RunCleanup(ctx context.Context, report func(error)) {
+	// Legacy jobs have no bucket identity. Never guess a bucket from a
+	// current policy, or keep leasing jobs that cannot be completed.
+	probe, stop := context.WithTimeout(ctx, 5*time.Second)
+	var missing bool
+	err := m.DB.WithContext(probe).Raw(`SELECT EXISTS (
+		SELECT 1 FROM site_object_cleanup WHERE provider='minio' AND connection=''
+	)`).Scan(&missing).Error
+	stop()
+	if ctx.Err() == nil {
+		if err != nil {
+			report(err)
+		} else if missing {
+			report(ErrS3Connection)
+		}
+	}
 	timer := time.NewTicker(time.Minute)
 	defer timer.Stop()
 	for {

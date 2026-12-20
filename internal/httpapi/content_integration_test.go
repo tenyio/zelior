@@ -18,6 +18,25 @@ import (
 	"zelior/internal/system"
 )
 
+func TestLegacyCleanupReservation(t *testing.T) {
+	f, _ := newAdminFixture(t)
+	// More unresolvable entries than one whole batch must not block local jobs.
+	if err := f.db.Exec(`INSERT INTO site_object_cleanup(object_key,provider,path,due_at)
+		SELECT 'old-'||n,'minio','old/'||n,now()-interval '1 day' FROM generate_series(1,51) n;
+		INSERT INTO site_object_cleanup(object_key,provider,path) VALUES('local-test','local','missing-file')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	content := system.Content{DB: f.db, Storage: system.NewObjectStore(t.TempDir())}
+	if err := content.CleanObjects(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var retained bool
+	if err := f.db.Raw(`SELECT count(*)=51 AND bool_and(provider='minio' AND due_at < now())
+		FROM site_object_cleanup`).Scan(&retained).Error; err != nil || !retained {
+		t.Fatal("legacy jobs changed or local job was blocked", err)
+	}
+}
+
 func TestSiteMenus(t *testing.T) {
 	f, admin := newAdminFixture(t)
 	member := f.loginOperator(t)

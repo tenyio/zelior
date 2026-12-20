@@ -34,6 +34,8 @@ S3 每条策略单独保存连接。已配置的 `ZELIOR_STORAGE_KEY`（TOML 的
 
 升级到 00050 时不再读取服务器默认桶或凭据。旧版未单独配置的 S3 策略会显示未配置，需填入原桶及连接后才能恢复读写。升级前应先在旧服务上完成默认连接的待清理任务，避免遗留对象无法回收。
 
+若启动时出现 `legacy S3 cleanup paused`，表示清理队列中有缺少原桶连接的历史记录。后台保留这些记录及路径占用，跳过自动删除，其他任务照常执行。可通过 `SELECT count(*) FROM site_object_cleanup WHERE provider='minio' AND connection=''` 核对数量。需根据旧配置与备份确认原桶及对象归属后再单独处理，不能直接套用当前策略。
+
 ### 公开链接和绑定地址
 
 本地和 S3 策略均可在「绑定域名（CDN）」中填写带路径的 HTTP 或 HTTPS 地址。本地策略的绑定地址应将请求转发到 Zelior。比如绑定 `http://localhost:9000/zelior`，目录为 `/gallery/${year}/${month}`，命名方式为日期加 6 位随机字母，生成的链接形如 `http://localhost:9000/zelior/gallery/2026/03/2026-03-15-abcdef.png`。桶内对象相对路径为 `gallery/2026/03/2026-03-15-abcdef.png`。上传目录留空时直接拼接文件名。不要把桶名填入 Endpoint。

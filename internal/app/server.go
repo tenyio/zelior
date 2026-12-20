@@ -113,7 +113,13 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 		return err
 	}
 
-	go (system.Content{DB: db, Storage: services.Storage}).RunCleanup(serviceContext, func(error) { log.Warn("attachment cleanup deferred") })
+	go (system.Content{DB: db, Storage: services.Storage}).RunCleanup(serviceContext, func(err error) {
+		if err == system.ErrS3Connection {
+			log.Warn("legacy S3 cleanup paused: missing original bucket connection; see docs/content.md")
+			return
+		}
+		log.Warn("attachment cleanup deferred")
+	})
 	go services.Auth.ListenAccessChanges(serviceContext)
 	go monitor.LogCacheStats(serviceContext, log, map[string]func() cache.Stats{
 		"dict": services.Dictionaries.CacheStats, "parameter": services.Parameters.CacheStats,

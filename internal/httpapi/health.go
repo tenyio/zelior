@@ -52,6 +52,11 @@ func newEngine(log *slog.Logger, checkReady func(context.Context) error) *gin.En
 		if c.Writer.Status() >= http.StatusInternalServerError {
 			level = slog.LevelError
 		}
+		if c.Request.Method == http.MethodGet && c.Writer.Status() == http.StatusServiceUnavailable && ctx.Err() == context.Canceled {
+			// Keep the actual status and DB counters, but distinguish abandoned
+			// reads during page navigation from dependency outages.
+			attrs = append(attrs, slog.Bool("client_canceled", true))
+		}
 		log.LogAttrs(ctx, level, "http request", append(attrs, timings.Attributes()...)...)
 	}, gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
 		log.Error("http panic", "request_id", c.Writer.Header().Get("X-Request-ID"), "route", c.FullPath())
