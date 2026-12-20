@@ -1,6 +1,6 @@
 # Zelior Docker 生产部署
 
-当前发布镜像为 `tenyon/zelior:0.0.1`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
+当前发布镜像为 `tenyon/zelior:0.0.2`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
 
 ## 配置
 
@@ -8,7 +8,7 @@
 
 | 变量 | 用途 |
 | --- | --- |
-| `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:0.0.1`，也可填写带仓库地址的完整镜像标签 |
+| `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:0.0.2`，也可填写带仓库地址的完整镜像标签 |
 | `ZELIOR_DATA_NETWORK` | PostgreSQL 和 Redis 所在的外部 Docker 网络 |
 | `ZELIOR_DATABASE_URL` | PostgreSQL 连接串 |
 | `ZELIOR_JWT_SECRET` | 至少 32 字节的随机签名密钥，重启时保持一致 |
@@ -31,7 +31,7 @@
 
 会话、限流和开放平台短期状态使用配置的 Redis 逻辑库。切换逻辑库后，用户需要重新登录。
 
-系统参数和数据字典在服务启动后从 PostgreSQL 预热到所选缓存后端，条目固定 30 秒到期。`memory` 模式每个实例独立持有缓存，`redis` 模式通过同一 Redis 逻辑库共享缓存，对应的键以 `zelior:cache:` 开头。切换后端后需重启服务。
+系统参数和数据字典在服务启动后从 PostgreSQL 预热到所选缓存后端，正常值在 27 至 30 秒内随机过期。`memory` 模式每个实例独立持有缓存，`redis` 模式通过同一 Redis 逻辑库共享缓存，对应的键以 `zelior:cache:` 开头。切换后端后需重启服务。
 
 ## GitHub 发布
 
@@ -43,21 +43,21 @@
 
 ## 构建与启动
 
-在构建机的仓库根目录执行以下命令。示例使用 `0.0.1`，自行构建其他版本时请同时修改镜像标签和 `ZELIOR_VERSION` 构建参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
+在构建机的仓库根目录执行以下命令。示例使用 `0.0.2`，自行构建其他版本时请同时修改镜像标签和 `ZELIOR_VERSION` 构建参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
 
 Go 和 Node 构建阶段固定了基础镜像摘要，已有相同内容时可复用本地缓存。升级构建环境时同步核对版本与镜像摘要。发布前对实际目标平台运行 `govulncheck ./cmd/zelior`、`pnpm --dir frontend audit` 和下方镜像扫描。扫描失败或无法连接漏洞库时先核实原因。
 
 ```sh
-docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.1 -t tenyon/zelior:0.0.1 .
+docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.2 -t tenyon/zelior:0.0.2 .
 mkdir -p deploy/artifacts
-docker scout cves local://tenyon/zelior:0.0.1 --exit-code
-docker save --output deploy/artifacts/tenyon-zelior-0.0.1-linux-amd64.tar tenyon/zelior:0.0.1
+docker scout cves local://tenyon/zelior:0.0.2 --exit-code
+docker save --output deploy/artifacts/tenyon-zelior-0.0.2-linux-amd64.tar tenyon/zelior:0.0.2
 ```
 
 将镜像归档、`deploy/compose.yaml` 和填好的 `deploy/.env` 放到服务器对应位置。升级时，将已有 `.env` 的 `ZELIOR_IMAGE` 更新为新镜像标签。如需改用其他配置文件，调整 `--env-file` 参数。在 Linux 服务器上先创建日志目录，并让容器的 UID 65532 拥有写权限。
 
 ```sh
-docker load --input tenyon-zelior-0.0.1-linux-amd64.tar
+docker load --input tenyon-zelior-0.0.2-linux-amd64.tar
 sudo install -d -m 0750 -o 65532 -g 65532 deploy/logs
 docker compose --env-file deploy/.env -f deploy/compose.yaml up --wait --wait-timeout 120
 docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
