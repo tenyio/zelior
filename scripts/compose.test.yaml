@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:18
+    image: ${ZELIOR_TEST_PG_IMAGE:-postgres:18}
     environment:
       POSTGRES_DB: zelior_test
       POSTGRES_PASSWORD: ${ZELIOR_TEST_PG_PASSWORD:?Set a temporary test password}
@@ -14,7 +14,7 @@ services:
       timeout: 3s
       retries: 30
   redis:
-    image: redis:7-alpine
+    image: ${ZELIOR_TEST_REDIS_IMAGE:-redis:7-alpine}
     ports:
       - "127.0.0.1::6379"
     tmpfs:

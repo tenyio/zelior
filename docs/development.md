@@ -1,6 +1,6 @@
 # 开发验证
 
-每次推送到 `dev` 或 `main`，[Verify](https://github.com/tenyio/zelior/actions/workflows/verify.yml) 都会在独立运行器上启动临时 PostgreSQL 和 Redis，执行下方的 `release` 验证。镜像仅在运行器内构建。发布到 Docker Hub 由[正式 Release 工作流](../deploy/README.md#github-发布)单独处理。
+每次推送到 `dev` 或 `main`，[Verify](https://github.com/tenyio/zelior/actions/workflows/verify.yml) 都会在独立运行器上启动临时 PostgreSQL、Redis 和 MinIO，执行下方的 `release` 验证。镜像仅在运行器内构建。发布到 Docker Hub 由[正式 Release 工作流](../deploy/README.md#github-发布)单独处理。
 
 在仓库根目录运行。先按 [README](../README.md) 安装 Go、Node.js、pnpm 和前端依赖。历史对照见[验证基线](verification-baseline.md)。
 
@@ -36,7 +36,7 @@ pnpm --dir frontend build
 
 ## 隔离发布验证
 
-可直接在独立终端设置 `ZELIOR_TEST_DATABASE_URL`、`ZELIOR_TEST_REDIS_ADDR`，按需配置 `ZELIOR_TEST_REDIS_PASSWORD`，再运行 release。仅使用可丢弃的隔离服务，脚本无法自动判断地址所属环境。
+release 需要临时 PostgreSQL、Redis 和 MinIO，MinIO 仅用于附件集成测试。按下方示例设置测试地址、桶名与临时凭据。按需配置 `ZELIOR_TEST_REDIS_PASSWORD`。仅使用可丢弃的隔离服务，脚本无法自动判断地址所属环境。
 
 也可使用以下 PowerShell 示例。需要 Docker 引擎、Compose 和镜像访问权限。每次创建随机项目、临时存储和本机随机端口。请在新的 PowerShell 窗口执行，结束后关闭窗口。
 
@@ -44,7 +44,10 @@ pnpm --dir frontend build
 $ErrorActionPreference = 'Stop'
 $project = 'zelior-test-' + [guid]::NewGuid().ToString('N')
 $env:ZELIOR_TEST_PG_PASSWORD = [guid]::NewGuid().ToString('N')
-$compose = @('compose', '-p', $project, '-f', 'scripts/compose.test.yaml')
+$env:ZELIOR_TEST_MINIO_ACCESS_KEY = 'zelior-test'
+$env:ZELIOR_TEST_MINIO_SECRET_KEY = [guid]::NewGuid().ToString('N')
+$env:ZELIOR_TEST_MINIO_BUCKET = 'zelior-test'
+$compose = @('compose', '-p', $project, '-f', 'scripts/compose.test.yaml', '-f', 'scripts/compose.minio-test.yaml')
 try {
     docker @compose up -d --wait
     if ($LASTEXITCODE) { throw 'Cannot start test services' }
@@ -54,6 +57,7 @@ try {
     $env:ZELIOR_TEST_DATABASE_URL = "postgres://postgres:$($env:ZELIOR_TEST_PG_PASSWORD)@$pg/zelior_test?sslmode=disable"
     $env:ZELIOR_TEST_REDIS_ADDR = $redis
     $env:ZELIOR_TEST_REDIS_PASSWORD = ''
+    $env:ZELIOR_TEST_MINIO_ENDPOINT = "http://$(docker @compose port minio 9000)"
     node scripts/verify.mjs release
     if ($LASTEXITCODE) { throw 'Release verification failed' }
 } finally {

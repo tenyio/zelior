@@ -833,7 +833,6 @@ export function AdminList<T>({
           count={selected.length}
           onClear={clearSelection}
         >
-          {" "}
           <Button
             type="button"
             variant="ghost"

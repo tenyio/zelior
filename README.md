@@ -27,7 +27,7 @@ jwt_secret = ""
 
 `[redis].db` 默认是 `0`，也可用 `ZELIOR_REDIS_DB` 覆盖。`configs/config.local.toml` 由 Git 忽略。
 
-系统参数和数据字典通过 `[cache].backend` 选择单一缓存后端，默认 `memory`，可设为 `redis`。环境变量 `ZELIOR_CACHE_BACKEND` 可覆盖此配置。会话、限流和开放平台短期状态使用 Redis。
+系统参数和数据字典通过 `[cache].backend` 选择单一缓存后端，默认 `redis`，单实例可显式设为 `memory`。环境变量 `ZELIOR_CACHE_BACKEND` 可覆盖此配置。会话、限流和开放平台短期状态使用 Redis。
 
 新模块接入前请阅读[业务缓存设计与接入](_docs/缓存设计.md)，性能对照和回滚步骤见[缓存对照测试](docs/cache-trials.md)。
 
@@ -48,10 +48,11 @@ pnpm --dir frontend dev
 镜像 `tenyon/zelior:0.0.1` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
 
 ```sh
-sh deploy/scripts/build.sh
+docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.1 -t tenyon/zelior:0.0.1 .
 cp -n deploy/.env.example deploy/.env
-# 编辑 deploy/.env 后启动。
-sh deploy/scripts/up.sh
+# 编辑 deploy/.env 后准备日志目录并启动。
+sudo install -d -m 0750 -o 65532 -g 65532 deploy/logs
+docker compose --env-file deploy/.env -f deploy/compose.yaml up --wait --wait-timeout 120
 ```
 
 环境变量、离线加载和反代配置见 [部署说明](deploy/README.md)。首版使用新建的 Zelior 空库。

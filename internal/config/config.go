@@ -91,7 +91,7 @@ func load(dir string, env lookupEnv, migrate bool) (Config, error) {
 	c.HTTP.PublicOrigin = "http://localhost:8090"
 	c.Redis.Address = "127.0.0.1:6379"
 	c.Redis.Prefix = rediskey.DefaultPrefix
-	c.Cache.Backend = "memory"
+	c.Cache.Backend = "redis"
 	c.Log.RetentionDays = 7
 	c.Audit.LoginRetentionDays = 90
 	c.Audit.OperationRetentionDays = 180

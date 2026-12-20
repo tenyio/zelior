@@ -27,14 +27,18 @@ jobs:
         run: |
           npm install --global pnpm@11.29.1
           pnpm --dir frontend install --frozen-lockfile
-      - name: Test with isolated PostgreSQL and Redis and build image
+      - name: Test with isolated PostgreSQL, Redis and MinIO and build image
         run: |
           export ZELIOR_TEST_PG_PASSWORD="$(openssl rand -hex 24)"
-          compose=(docker compose -f scripts/compose.test.yaml)
+          export ZELIOR_TEST_MINIO_ACCESS_KEY=zelior-test
+          export ZELIOR_TEST_MINIO_SECRET_KEY="$(openssl rand -hex 24)"
+          export ZELIOR_TEST_MINIO_BUCKET=zelior-test
+          compose=(docker compose -f scripts/compose.test.yaml -f scripts/compose.minio-test.yaml)
           trap '"${compose[@]}" down -v' EXIT
           "${compose[@]}" up -d --wait
           pg=$("${compose[@]}" port postgres 5432)
           redis=$("${compose[@]}" port redis 6379)
           export ZELIOR_TEST_DATABASE_URL="postgres://postgres:$ZELIOR_TEST_PG_PASSWORD@$pg/zelior_test?sslmode=disable"
           export ZELIOR_TEST_REDIS_ADDR="$redis"
+          export ZELIOR_TEST_MINIO_ENDPOINT="http://$("${compose[@]}" port minio 9000)"
           node scripts/verify.mjs release

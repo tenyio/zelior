@@ -12,7 +12,156 @@ import (
 	"zelior/migrations"
 )
 
-// Exercise the published 1.0.0 baseline with data, including a failed
+// The development baselines 43–58 were deployed before the next Git
+// snapshot. Reconstruct each once, checking its exact historical digest.
+func developmentBaselines(t *testing.T) map[int64]fstest.MapFS {
+	t.Helper()
+	data, err := exec.Command("git", "show", "dc1c40a1da12a4a4dd1ca7c34126d618d2f979cf:migrations/00059_baseline.sql").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != "5a3b0a22d8d41b3ff382bce971852d9b0b564212c6b0955f81d32002b2ba0027" {
+		t.Fatal("historical 00059 checksum mismatch")
+	}
+	history := map[int64]fstest.MapFS{59: {"00059_baseline.sql": &fstest.MapFile{Data: data}}}
+	sql := strings.ReplaceAll(string(data), "\r\n", "\n")
+	_, down, _ := strings.Cut(sql, "-- +goose Down")
+	prior58, _, _ := strings.Cut(sql, "-- S3 visibility is independent")
+	sql = strings.NewReplacer("33 AND 58", "33 AND 57", "56,57,58)", "56,57)").Replace(prior58) + "-- +goose Down" + down
+	if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "8a86b7696881b6cc88a3aa927381834a8285b5af49cb6f4439abb9368be5e9e5" {
+		t.Fatal("historical 00058 checksum mismatch")
+	}
+	history[58] = fstest.MapFS{"00058_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	{
+		prior57, _, _ := strings.Cut(sql, "-- Preserve existing links and expand")
+		sql = strings.NewReplacer("33 AND 57", "33 AND 56", "55,56,57)", "55,56)").Replace(prior57) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "824f21743867918dde3d613b82f3eec5b9ff74bc6ea7ba4ac8e6c8331e865e4d" {
+			t.Fatal("historical 00057 checksum mismatch")
+		}
+		history[57] = fstest.MapFS{"00057_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		prior56, _, _ := strings.Cut(sql, "-- Keep legacy link URLs unchanged.")
+		sql = strings.NewReplacer("33 AND 56", "33 AND 55", "54,55,56)", "54,55)", "version_id IN (55,56)", "version_id=55").Replace(prior56) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "b32c79d1e782807b0f88f950df7fc90d2bfa21be048e5e6ef909e6ad28570686" {
+			t.Fatal("historical 00056 checksum mismatch")
+		}
+		history[56] = fstest.MapFS{"00056_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		prior55, _, _ := strings.Cut(sql, "END IF;\nEND;\n$avatar$;")
+		sql = strings.NewReplacer("33 AND 55", "33 AND 54", "53,54,55)", "53,54)", "version_id IN (54,55)", "version_id=54", "-- +goose StatementBegin\nDO $avatar$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=55) THEN\n", "").Replace(prior55) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "c66e3ac8fe5de6d3867ef24fe5e9d31863a69a4a355af86a39c005de19d46371" {
+			t.Fatal("historical 00055 checksum mismatch")
+		}
+		history[55] = fstest.MapFS{"00055_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		prior54, _, _ := strings.Cut(sql, "END IF;\nEND;\n$personal$;")
+		sql = strings.NewReplacer("33 AND 54", "33 AND 53", "51,52,53,54)", "51,52,53)", "version_id IN (52,53,54)", "version_id IN (52,53)", "version_id IN (53,54)", "version_id=53", "-- +goose StatementBegin\nDO $personal$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=54) THEN\n", "").Replace(prior54) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "95d4b879efcd9c1f5422d9d704feab958b22e0244fa41b3946db28aed1922acd" {
+			t.Fatal("historical 00054 checksum mismatch")
+		}
+		history[54] = fstest.MapFS{"00054_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		prior53, _, _ := strings.Cut(sql, "END IF;\nEND;\n$messages$;")
+		sql = strings.NewReplacer("33 AND 53", "33 AND 52", "51,52,53)", "51,52)", "version_id IN (52,53)", "version_id=52", "-- +goose StatementBegin\nDO $messages$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=53) THEN\n", "").Replace(prior53) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "25207dce48c053bdfa9f33764d4a27c7f2da470236a9a8fd34be9eeba1fff1ec" {
+			t.Fatal("historical 00053 checksum mismatch")
+		}
+		history[53] = fstest.MapFS{"00053_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		prior52, _, _ := strings.Cut(sql, "END IF;\nEND;\n$storage_paths$;")
+		sql = strings.NewReplacer("33 AND 52", "33 AND 51", "50,51,52)", "50,51)", "version_id IN (51,52)", "version_id=51", "-- +goose StatementBegin\nDO $storage_paths$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=52) THEN\n", "").Replace(prior52) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "0dd703e9a8a182dbbcd6e525300ddccd6385742f1070d83b46c348dda762e82c" {
+			t.Fatal("historical 00052 checksum mismatch")
+		}
+		history[52] = fstest.MapFS{"00052_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		prior51, _, _ := strings.Cut(sql, "END IF;\nEND;\n$public_paths$;")
+		sql = strings.NewReplacer("33 AND 51", "33 AND 50", "49,50,51)) THEN", "49,50)) THEN", "version_id IN (50,51)", "version_id=50", "-- +goose StatementBegin\nDO $public_paths$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=51) THEN\n", "").Replace(prior51) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "ad32100c34b8996ad19bb56cf84a0f488ad11efa3e6640f7cc320193fc4818be" {
+			t.Fatal("historical 00051 checksum mismatch")
+		}
+		history[51] = fstest.MapFS{"00051_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		base, _, _ := strings.Cut(sql, "WHERE NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=50);")
+		sql = strings.NewReplacer("33 AND 50", "33 AND 49", "version_id IN (46,47,48,49,50)", "version_id IN (46,47,48,49)", "version_id IN (48,49,50)", "version_id IN (48,49)", "version_id IN (49,50)", "version_id=49", "SELECT 'sys.user.recover.sms.enabled'", "VALUES\n    ('sys.user.recover.sms.enabled'").Replace(strings.TrimSuffix(base, "\n")) + ");\n\n-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "c6d1d20e07dbbc5a47a80536db1d71a7ed2cbce0c4150716749033562d1177bd" {
+			t.Fatal("historical 00050 checksum mismatch")
+		}
+		history[50] = fstest.MapFS{"00050_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		prior, _, _ := strings.Cut(sql, "END IF;\nEND;\n$sms_accounts$;")
+		sql = strings.NewReplacer("('本地存储','local','uploads');", "('本地存储','local','uploads'),('MinIO','minio','zelior');", "33 AND 49", "33 AND 48", "version_id IN (46,47,48,49)", "version_id IN (46,47,48)", "version_id IN (48,49)", "version_id=48", "-- +goose StatementBegin\nDO $sms_accounts$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=49) THEN\n", "").Replace(prior) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "d711cf9fc8f52af4fc0dcfbaf4346d5303b983658f54b6bcf2fe50a2d775a063" {
+			t.Fatal("historical 00049 checksum mismatch")
+		}
+		history[49] = fstest.MapFS{"00049_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		legacy, _, _ := strings.Cut(sql, "END IF;\nEND;\n$uploads$;")
+		sql = strings.NewReplacer("33 AND 48", "33 AND 47", "version_id IN (46,47,48)", "version_id IN (46,47)", "-- +goose StatementBegin\nDO $uploads$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=48) THEN\n", "").Replace(legacy) + "-- +goose Down" + down
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "da49dc53a8057f75121c1218271e1bb76a12de66fc591d976d7346a8bac045af" {
+			t.Fatal("historical 00048 checksum mismatch")
+		}
+		history[48] = fstest.MapFS{"00048_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		first, _, _ := strings.Cut(sql, "CREATE TABLE site_upload_defaults")
+		_, rest, _ := strings.Cut(sql, "-- +goose Down")
+		sql = strings.NewReplacer("33 AND 47", "33 AND 46", "version_id IN (46,47)", "version_id=46", "ADD COLUMN IF NOT EXISTS options", "ADD COLUMN options", "ADD COLUMN IF NOT EXISTS connection", "ADD COLUMN connection").Replace(first) + "-- +goose Down" + rest
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "eeb919b736984908a3f4ffa8db2b0c5a684c8ceb75506155f8663fc1cc9f38b6" {
+			t.Fatal("historical 00047 checksum mismatch")
+		}
+		history[47] = fstest.MapFS{"00047_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		sql = strings.Replace(sql, "33 AND 46", "33 AND 45", 1)
+		sql = strings.Replace(sql, "-- +goose StatementBegin\nDO $content$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=46) THEN\n", "", 1)
+		sql = strings.Replace(sql, "END IF;\nEND;\n$content$;\n-- +goose StatementEnd\n\nALTER TABLE site_storage_policy ADD COLUMN options jsonb NOT NULL DEFAULT '{}',\n    ADD COLUMN connection text NOT NULL DEFAULT '';\nALTER TABLE site_object_cleanup ADD COLUMN connection text NOT NULL DEFAULT '';\n\n", "", 1)
+		if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "1ed12a3623a1767422d3454e3167c3e87c8faad3954ea6c2849c5e77757dd2d6" {
+			t.Fatal("historical 00046 checksum mismatch")
+		}
+		history[46] = fstest.MapFS{"00046_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		before, _, ok := strings.Cut(sql, "CREATE TABLE site_menu (")
+		_, after, found := strings.Cut(sql, "-- +goose Down")
+		sql = strings.NewReplacer("33 AND 45", "33 AND 44", "prior_version >= 44", "prior_version = 44", "CREATE TABLE IF NOT EXISTS sys_workspace_layout", "CREATE TABLE sys_workspace_layout").Replace(before) + "-- +goose Down" + after
+		if !ok || !found || fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "e5a4124f1e893c583d872bbbb29ef5873523685d8cd61b7b1731db6b5842547f" {
+			t.Fatal("historical 00045 checksum mismatch")
+		}
+		history[45] = fstest.MapFS{"00045_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		before, _, ok := strings.Cut(sql, "CREATE TABLE sys_workspace_layout (")
+		_, after, found := strings.Cut(sql, "-- +goose Down")
+		sql = strings.Replace(before, "33 AND 44", "33 AND 43", 1) + "-- +goose Down" + after
+		sql = strings.Replace(sql, "    IF prior_version = 44 THEN\n        RETURN;\n    END IF;\n\n", "", 1)
+		if !ok || !found || fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "0f51e885570cad93157414618e7945af0f77509a84e38d47ee5067b6b0f954be" {
+			t.Fatal("historical 00044 checksum mismatch")
+		}
+		history[44] = fstest.MapFS{"00044_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
+	}
+	{
+		before, _, ok := strings.Cut(sql, "    -- Update only the original seed")
+		_, after, found := strings.Cut(sql, "    CREATE TABLE sys_role_permission (")
+		data = []byte(strings.Replace(before, "33 AND 43", "33 AND 42", 1) + "    CREATE TABLE sys_role_permission (" + after)
+		if !ok || !found || fmt.Sprintf("%x", sha256.Sum256(data)) != "e6aa087d6703404fe4beb94b083db25bbbcb3fecb3d0c5cf67862cc8931c4685" {
+			t.Fatal("historical 00043 checksum mismatch")
+		}
+		history[43] = fstest.MapFS{"00043_baseline.sql": &fstest.MapFile{Data: data}}
+	}
+	return history
+}
+
+// Exercise the published baseline with data, including a failed
 // retirement of the legacy authorization table and a subsequent retry.
 func TestMigrationUpgrade(t *testing.T) {
 	db, p := migrationFixture(t)
@@ -38,150 +187,13 @@ func TestMigrationUpgrade(t *testing.T) {
 		name := strings.Fields(line)[1]
 		files[name] = &fstest.MapFile{Data: show(name)}
 	}
-	for version := int64(33); version <= 58; version++ {
+	history := developmentBaselines(t)
+	for version := int64(33); version <= 59; version++ {
 		t.Run(fmt.Sprintf("from_%05d", version), func(t *testing.T) {
 			db, p := migrationFixture(t)
 			source := files
 			if version >= 43 {
-				// The isolated 00043 build preceded the parameter description update.
-				data, err := migrations.Files.ReadFile("00059_baseline.sql")
-				if err != nil {
-					t.Fatal(err)
-				}
-				sql := strings.ReplaceAll(string(data), "\r\n", "\n")
-				_, down, _ := strings.Cut(sql, "-- +goose Down")
-				prior58, _, _ := strings.Cut(sql, "-- S3 visibility is independent")
-				sql = strings.NewReplacer("33 AND 58", "33 AND 57", "56,57,58)", "56,57)").Replace(prior58) + "-- +goose Down" + down
-				if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "8a86b7696881b6cc88a3aa927381834a8285b5af49cb6f4439abb9368be5e9e5" {
-					t.Fatal("historical 00058 checksum mismatch")
-				}
-				source = fstest.MapFS{"00058_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-				if version < 58 {
-					prior57, _, _ := strings.Cut(sql, "-- Preserve existing links and expand")
-					sql = strings.NewReplacer("33 AND 57", "33 AND 56", "55,56,57)", "55,56)").Replace(prior57) + "-- +goose Down" + down
-					if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "824f21743867918dde3d613b82f3eec5b9ff74bc6ea7ba4ac8e6c8331e865e4d" {
-						t.Fatal("historical 00057 checksum mismatch")
-					}
-					source = fstest.MapFS{"00057_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-				}
-				if version < 57 {
-					prior56, _, _ := strings.Cut(sql, "-- Keep legacy link URLs unchanged.")
-					sql = strings.NewReplacer("33 AND 56", "33 AND 55", "54,55,56)", "54,55)", "version_id IN (55,56)", "version_id=55").Replace(prior56) + "-- +goose Down" + down
-					if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "b32c79d1e782807b0f88f950df7fc90d2bfa21be048e5e6ef909e6ad28570686" {
-						t.Fatal("historical 00056 checksum mismatch")
-					}
-					source = fstest.MapFS{"00056_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-				}
-				if version < 56 {
-					prior55, _, _ := strings.Cut(sql, "END IF;\nEND;\n$avatar$;")
-					sql = strings.NewReplacer("33 AND 55", "33 AND 54", "53,54,55)", "53,54)", "version_id IN (54,55)", "version_id=54", "-- +goose StatementBegin\nDO $avatar$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=55) THEN\n", "").Replace(prior55) + "-- +goose Down" + down
-					if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "c66e3ac8fe5de6d3867ef24fe5e9d31863a69a4a355af86a39c005de19d46371" {
-						t.Fatal("historical 00055 checksum mismatch")
-					}
-					source = fstest.MapFS{"00055_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-					if version < 55 {
-						prior54, _, _ := strings.Cut(sql, "END IF;\nEND;\n$personal$;")
-						sql = strings.NewReplacer("33 AND 54", "33 AND 53", "51,52,53,54)", "51,52,53)", "version_id IN (52,53,54)", "version_id IN (52,53)", "version_id IN (53,54)", "version_id=53", "-- +goose StatementBegin\nDO $personal$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=54) THEN\n", "").Replace(prior54) + "-- +goose Down" + down
-						if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "95d4b879efcd9c1f5422d9d704feab958b22e0244fa41b3946db28aed1922acd" {
-							t.Fatal("historical 00054 checksum mismatch")
-						}
-						source = fstest.MapFS{"00054_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-						if version < 54 {
-							prior53, _, _ := strings.Cut(sql, "END IF;\nEND;\n$messages$;")
-							sql = strings.NewReplacer("33 AND 53", "33 AND 52", "51,52,53)", "51,52)", "version_id IN (52,53)", "version_id=52", "-- +goose StatementBegin\nDO $messages$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=53) THEN\n", "").Replace(prior53) + "-- +goose Down" + down
-							if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "25207dce48c053bdfa9f33764d4a27c7f2da470236a9a8fd34be9eeba1fff1ec" {
-								t.Fatal("historical 00053 checksum mismatch")
-							}
-							source = fstest.MapFS{"00053_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-							if version < 53 {
-								prior52, _, _ := strings.Cut(sql, "END IF;\nEND;\n$storage_paths$;")
-								sql = strings.NewReplacer("33 AND 52", "33 AND 51", "50,51,52)", "50,51)", "version_id IN (51,52)", "version_id=51", "-- +goose StatementBegin\nDO $storage_paths$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=52) THEN\n", "").Replace(prior52) + "-- +goose Down" + down
-								if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "0dd703e9a8a182dbbcd6e525300ddccd6385742f1070d83b46c348dda762e82c" {
-									t.Fatal("historical 00052 checksum mismatch")
-								}
-								source = fstest.MapFS{"00052_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-								if version < 52 {
-									prior51, _, _ := strings.Cut(sql, "END IF;\nEND;\n$public_paths$;")
-									sql = strings.NewReplacer("33 AND 51", "33 AND 50", "49,50,51)) THEN", "49,50)) THEN", "version_id IN (50,51)", "version_id=50", "-- +goose StatementBegin\nDO $public_paths$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=51) THEN\n", "").Replace(prior51) + "-- +goose Down" + down
-									if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "ad32100c34b8996ad19bb56cf84a0f488ad11efa3e6640f7cc320193fc4818be" {
-										t.Fatal("historical 00051 checksum mismatch")
-									}
-									source = fstest.MapFS{"00051_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-									if version < 51 {
-										base, _, _ := strings.Cut(sql, "WHERE NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=50);")
-										sql = strings.NewReplacer("33 AND 50", "33 AND 49", "version_id IN (46,47,48,49,50)", "version_id IN (46,47,48,49)", "version_id IN (48,49,50)", "version_id IN (48,49)", "version_id IN (49,50)", "version_id=49", "SELECT 'sys.user.recover.sms.enabled'", "VALUES\n    ('sys.user.recover.sms.enabled'").Replace(strings.TrimSuffix(base, "\n")) + ");\n\n-- +goose Down" + down
-										if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "c6d1d20e07dbbc5a47a80536db1d71a7ed2cbce0c4150716749033562d1177bd" {
-											t.Fatal("historical 00050 checksum mismatch")
-										}
-										source = fstest.MapFS{"00050_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-									}
-									if version < 50 {
-										prior, _, _ := strings.Cut(sql, "END IF;\nEND;\n$sms_accounts$;")
-										sql = strings.NewReplacer("('本地存储','local','uploads');", "('本地存储','local','uploads'),('MinIO','minio','zelior');", "33 AND 49", "33 AND 48", "version_id IN (46,47,48,49)", "version_id IN (46,47,48)", "version_id IN (48,49)", "version_id=48", "-- +goose StatementBegin\nDO $sms_accounts$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=49) THEN\n", "").Replace(prior) + "-- +goose Down" + down
-										if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "d711cf9fc8f52af4fc0dcfbaf4346d5303b983658f54b6bcf2fe50a2d775a063" {
-											t.Fatal("historical 00049 checksum mismatch")
-										}
-										source = fstest.MapFS{"00049_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-									}
-									if version < 49 {
-										legacy, _, _ := strings.Cut(sql, "END IF;\nEND;\n$uploads$;")
-										sql = strings.NewReplacer("33 AND 48", "33 AND 47", "version_id IN (46,47,48)", "version_id IN (46,47)", "-- +goose StatementBegin\nDO $uploads$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=48) THEN\n", "").Replace(legacy) + "-- +goose Down" + down
-										if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "da49dc53a8057f75121c1218271e1bb76a12de66fc591d976d7346a8bac045af" {
-											t.Fatal("historical 00048 checksum mismatch")
-										}
-										source = fstest.MapFS{"00048_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-									}
-									if version < 48 {
-										first, _, _ := strings.Cut(sql, "CREATE TABLE site_upload_defaults")
-										_, rest, _ := strings.Cut(sql, "-- +goose Down")
-										sql = strings.NewReplacer("33 AND 47", "33 AND 46", "version_id IN (46,47)", "version_id=46", "ADD COLUMN IF NOT EXISTS options", "ADD COLUMN options", "ADD COLUMN IF NOT EXISTS connection", "ADD COLUMN connection").Replace(first) + "-- +goose Down" + rest
-										if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "eeb919b736984908a3f4ffa8db2b0c5a684c8ceb75506155f8663fc1cc9f38b6" {
-											t.Fatal("historical 00047 checksum mismatch")
-										}
-										source = fstest.MapFS{"00047_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-									}
-									if version < 47 {
-										sql = strings.Replace(sql, "33 AND 46", "33 AND 45", 1)
-										sql = strings.Replace(sql, "-- +goose StatementBegin\nDO $content$\nBEGIN\nIF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id=46) THEN\n", "", 1)
-										sql = strings.Replace(sql, "END IF;\nEND;\n$content$;\n-- +goose StatementEnd\n\nALTER TABLE site_storage_policy ADD COLUMN options jsonb NOT NULL DEFAULT '{}',\n    ADD COLUMN connection text NOT NULL DEFAULT '';\nALTER TABLE site_object_cleanup ADD COLUMN connection text NOT NULL DEFAULT '';\n\n", "", 1)
-										if fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "1ed12a3623a1767422d3454e3167c3e87c8faad3954ea6c2849c5e77757dd2d6" {
-											t.Fatal("historical 00046 checksum mismatch")
-										}
-										source = fstest.MapFS{"00046_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-									}
-									if version < 46 {
-										before, _, ok := strings.Cut(sql, "CREATE TABLE site_menu (")
-										_, after, found := strings.Cut(sql, "-- +goose Down")
-										sql = strings.NewReplacer("33 AND 45", "33 AND 44", "prior_version >= 44", "prior_version = 44", "CREATE TABLE IF NOT EXISTS sys_workspace_layout", "CREATE TABLE sys_workspace_layout").Replace(before) + "-- +goose Down" + after
-										if !ok || !found || fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "e5a4124f1e893c583d872bbbb29ef5873523685d8cd61b7b1731db6b5842547f" {
-											t.Fatal("historical 00045 checksum mismatch")
-										}
-										source = fstest.MapFS{"00045_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-										if version < 45 {
-											before, _, ok := strings.Cut(sql, "CREATE TABLE sys_workspace_layout (")
-											_, after, found := strings.Cut(sql, "-- +goose Down")
-											sql = strings.Replace(before, "33 AND 44", "33 AND 43", 1) + "-- +goose Down" + after
-											sql = strings.Replace(sql, "    IF prior_version = 44 THEN\n        RETURN;\n    END IF;\n\n", "", 1)
-											if !ok || !found || fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) != "0f51e885570cad93157414618e7945af0f77509a84e38d47ee5067b6b0f954be" {
-												t.Fatal("historical 00044 checksum mismatch")
-											}
-											source = fstest.MapFS{"00044_baseline.sql": &fstest.MapFile{Data: []byte(sql)}}
-											if version == 43 {
-												before, _, ok := strings.Cut(sql, "    -- Update only the original seed")
-												_, after, found := strings.Cut(sql, "    CREATE TABLE sys_role_permission (")
-												data = []byte(strings.Replace(before, "33 AND 43", "33 AND 42", 1) + "    CREATE TABLE sys_role_permission (" + after)
-												if !ok || !found || fmt.Sprintf("%x", sha256.Sum256(data)) != "e6aa087d6703404fe4beb94b083db25bbbcb3fecb3d0c5cf67862cc8931c4685" {
-													t.Fatal("historical 00043 checksum mismatch")
-												}
-												source = fstest.MapFS{"00043_baseline.sql": &fstest.MapFile{Data: data}}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
+				source = history[version]
 			} else if version >= 41 {
 				const name = "00041_baseline.sql"
 				data, err := exec.Command("git", "show", "ec88e2697bf77b0a2f16248a589607497edf9064:migrations/"+name).Output()
@@ -262,6 +274,11 @@ func TestMigrationUpgrade(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if version == 59 {
+				if _, err = db.ExecContext(ctx, `INSERT INTO site_attachment_group(name) VALUES('kept'); UPDATE site_attachment SET s3_detached=true,group_id=1 WHERE object_key='stable';`); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if version == 58 {
 				if _, err = db.ExecContext(ctx, "INSERT INTO site_attachment(name,object_key,media_type,size_bytes,policy_id,public_path,storage_path) VALUES('kept.txt','kept','text/plain',10,1,'/files/2026/01/kept.txt','files/2026/01/kept.txt')"); err != nil {
 					t.Fatal(err)
@@ -294,6 +311,18 @@ func TestMigrationUpgrade(t *testing.T) {
 			}
 			if applied, err := p.Up(ctx); err != nil || len(applied) != 1 {
 				t.Fatalf("upgrade: %v %v", applied, err)
+			}
+			if version == 59 {
+				var kept bool
+				if err := db.QueryRowContext(ctx, "SELECT s3_detached AND group_id=1 AND storage_path='uploads/stable' FROM site_attachment WHERE object_key='stable'").Scan(&kept); err != nil || !kept {
+					t.Fatal("previous attachment changed", err)
+				}
+				if _, err := db.ExecContext(ctx, "INSERT INTO site_attachment(name,object_key,media_type,size_bytes,policy_id,public_path,storage_path) VALUES('dup','duplicate','image/png',1,1,'/dup','uploads/stable')"); err == nil || !strings.Contains(err.Error(), "site_attachment_policy_path_idx") {
+					t.Fatal("duplicate path allowed", err)
+				}
+				if applied, err := p.Up(ctx); err != nil || len(applied) != 0 {
+					t.Fatal("repeated migration", err)
+				}
 			}
 			if version == 58 {
 				var attached bool

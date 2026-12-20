@@ -11,9 +11,10 @@ const root = fileURLToPath(new URL("../", import.meta.url))
 const release = profile === "release"
 const env = { ...process.env }
 if (release) {
-  for (const key of ["ZELIOR_TEST_DATABASE_URL", "ZELIOR_TEST_REDIS_ADDR"]) {
+  for (const key of ["ZELIOR_TEST_DATABASE_URL", "ZELIOR_TEST_REDIS_ADDR", "ZELIOR_TEST_MINIO_ENDPOINT",
+    "ZELIOR_TEST_MINIO_ACCESS_KEY", "ZELIOR_TEST_MINIO_SECRET_KEY", "ZELIOR_TEST_MINIO_BUCKET"]) {
     if (!env[key]?.trim()) {
-      console.error("FAIL release requires isolated PostgreSQL and Redis. See docs/development.md")
+      console.error("FAIL release requires " + key + " for isolated PostgreSQL, Redis and MinIO. See docs/development.md")
       process.exit(1)
     }
   }
@@ -75,7 +76,7 @@ try {
   }
   const required = ["zelior/internal/httpapi.TestSwaggerExcludedFromReleaseBuild"]
   if (release) {
-    for (const test of ["TestSiteMenus", "TestAttachmentLibrary", "TestSiteSettings", "TestSMSAccounts", "TestSMSAccountPolicies", "TestSMSRecovery", "TestSMSRecoveryEligibility", "TestUploadSettingsMatrix", "TestDefaultPolicyEdits", "TestNotificationSettingsMatrix", "TestSMTPOverride", "TestMigrationUpgrade", "TestEmailActivation", "TestEmailAccounts", "TestVerificationConsumption", "TestAuthenticationFlow", "TestOpenApplicationCascade",
+    for (const test of ["TestS3Associations", "TestBusinessCacheAcrossInstances", "TestSiteMenus", "TestAttachmentLibrary", "TestSiteSettings", "TestSMSAccounts", "TestSMSAccountPolicies", "TestSMSRecovery", "TestSMSRecoveryEligibility", "TestUploadSettingsMatrix", "TestDefaultPolicyEdits", "TestNotificationSettingsMatrix", "TestSMTPOverride", "TestMigrationUpgrade", "TestEmailActivation", "TestEmailAccounts", "TestVerificationConsumption", "TestAuthenticationFlow", "TestOpenApplicationCascade",
       "TestOpenAuthorizationCodeRedis", "TestParameters", "TestTypedParameters", "TestDictionaries", "TestMonitorAndJobs"]) {
       required.push("zelior/internal/httpapi." + test)
     }

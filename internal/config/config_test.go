@@ -121,7 +121,7 @@ url = "postgres://fixture"
 jwt_secret = "abcdefghijklmnopqrstuvwxyz012345"
 `
 	for _, tt := range []struct{ name, setting, env, want string }{
-		{name: "default", want: "memory"},
+		{name: "default", want: "redis"},
 		{name: "TOML", setting: "\n[cache]\nbackend = \"redis\"\n", want: "redis"},
 		{name: "override", setting: "\n[cache]\nbackend = \"redis\"\n", env: "memory", want: "memory"},
 		{name: "invalid", env: "unknown"},

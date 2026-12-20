@@ -20,7 +20,7 @@ DECLARE
     ];
 BEGIN
     SELECT COALESCE(max(version_id), 0) INTO prior_version FROM goose_db_version WHERE is_applied;
-    IF prior_version <> 0 AND prior_version NOT BETWEEN 33 AND 58 THEN
+    IF prior_version <> 0 AND prior_version NOT BETWEEN 33 AND 59 THEN
         RAISE EXCEPTION 'unsupported Zelior schema version %', prior_version;
     END IF;
 
@@ -3883,270 +3883,245 @@ END;
 $baseline$;
 -- +goose StatementEnd
 
-CREATE TABLE IF NOT EXISTS sys_workspace_layout (
-    user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
-    device text NOT NULL CHECK (device IN ('desktop', 'mobile')),
-    version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
-    widgets jsonb NOT NULL CHECK (jsonb_typeof(widgets) = 'array' AND jsonb_array_length(widgets) <= 6),
-    updated_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (user_id, device)
-);
-
 -- +goose StatementBegin
-DO $content$
+DO $features$
+DECLARE
+    prior_version bigint;
 BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (46,47,48,49,50,51,52,53,54,55,56,57,58)) THEN
-CREATE TABLE site_menu (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 80),
-    is_primary boolean NOT NULL DEFAULT false,
-    items jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(items) = 'array' AND jsonb_array_length(items) <= 500),
-    version bigint NOT NULL DEFAULT 1 CHECK (version > 0)
-);
-CREATE UNIQUE INDEX site_menu_single_primary ON site_menu (is_primary) WHERE is_primary;
+    SELECT COALESCE(max(version_id), 0) INTO prior_version FROM goose_db_version WHERE is_applied;
 
-CREATE TABLE site_storage_policy (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 80),
-    provider text NOT NULL CHECK (provider IN ('local','minio')),
-    prefix text NOT NULL CHECK (char_length(prefix) BETWEEN 1 AND 128),
-    version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
-    UNIQUE (provider,prefix)
-);
-INSERT INTO site_storage_policy(name, provider, prefix) VALUES ('本地存储','local','uploads');
+    IF prior_version < 45 THEN
+        CREATE TABLE sys_workspace_layout (
+            user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
+            device text NOT NULL CHECK (device IN ('desktop', 'tablet', 'mobile')),
+            version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
+            widgets jsonb NOT NULL CHECK (jsonb_typeof(widgets) = 'array' AND jsonb_array_length(widgets) <= 7),
+            updated_at timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (user_id, device)
+        );
+    END IF;
 
-CREATE TABLE site_attachment_group (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 80),
-    version bigint NOT NULL DEFAULT 1 CHECK (version > 0)
-);
-CREATE TABLE site_attachment (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 255),
-    object_key text NOT NULL UNIQUE,
-    media_type text NOT NULL,
-    size_bytes bigint NOT NULL CHECK (size_bytes>0),
-    policy_id bigint NOT NULL REFERENCES site_storage_policy(id),
-    group_id bigint REFERENCES site_attachment_group(id),
-    uploader_id bigint REFERENCES sys_user(id) ON DELETE SET NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    version bigint NOT NULL DEFAULT 1 CHECK (version > 0)
-);
-CREATE INDEX site_attachment_group_idx ON site_attachment(group_id,id);
-CREATE INDEX site_attachment_policy_idx ON site_attachment(policy_id,id);
-CREATE INDEX site_attachment_uploader_idx ON site_attachment(uploader_id);
-CREATE TABLE site_object_cleanup (
-    object_key text PRIMARY KEY,
-    provider text NOT NULL,
-    path text NOT NULL,
-    due_at timestamptz NOT NULL DEFAULT now()
-);
+    IF prior_version < 46 THEN
+        CREATE TABLE site_menu (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 80),
+            is_primary boolean NOT NULL DEFAULT false,
+            items jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(items) = 'array' AND jsonb_array_length(items) <= 500),
+            version bigint NOT NULL DEFAULT 1 CHECK (version > 0)
+        );
+        CREATE UNIQUE INDEX site_menu_single_primary ON site_menu (is_primary) WHERE is_primary;
 
-END IF;
+        CREATE TABLE site_storage_policy (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 80),
+            provider text NOT NULL CHECK (provider IN ('local','minio')),
+            prefix text NOT NULL CHECK (char_length(prefix) BETWEEN 1 AND 128),
+            version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
+            UNIQUE (provider,prefix)
+        );
+        INSERT INTO site_storage_policy(name, provider, prefix) VALUES ('本地存储','local','uploads');
+
+        CREATE TABLE site_attachment_group (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            name text NOT NULL UNIQUE CHECK (char_length(name) BETWEEN 1 AND 80),
+            version bigint NOT NULL DEFAULT 1 CHECK (version > 0)
+        );
+        CREATE TABLE site_attachment (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 255),
+            object_key text NOT NULL UNIQUE,
+            media_type text NOT NULL,
+            size_bytes bigint NOT NULL CHECK (size_bytes>0),
+            policy_id bigint NOT NULL REFERENCES site_storage_policy(id),
+            group_id bigint REFERENCES site_attachment_group(id),
+            uploader_id bigint REFERENCES sys_user(id) ON DELETE SET NULL,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            version bigint NOT NULL DEFAULT 1 CHECK (version > 0)
+        );
+        CREATE INDEX site_attachment_group_idx ON site_attachment(group_id,id);
+        CREATE INDEX site_attachment_uploader_idx ON site_attachment(uploader_id);
+        CREATE TABLE site_object_cleanup (
+            object_key text PRIMARY KEY,
+            provider text NOT NULL,
+            path text NOT NULL,
+            due_at timestamptz NOT NULL DEFAULT now()
+        );
+    END IF;
+
+    IF prior_version < 47 THEN
+        ALTER TABLE site_storage_policy ADD COLUMN options jsonb NOT NULL DEFAULT '{}',
+            ADD COLUMN connection text NOT NULL DEFAULT '';
+        ALTER TABLE site_object_cleanup ADD COLUMN connection text NOT NULL DEFAULT '';
+    END IF;
+
+    IF prior_version < 48 THEN
+        CREATE TABLE site_upload_defaults (
+            id integer PRIMARY KEY CHECK (id=1),
+            admin_policy bigint REFERENCES site_storage_policy(id),
+            admin_group bigint REFERENCES site_attachment_group(id),
+            personal_policy bigint REFERENCES site_storage_policy(id),
+            personal_group bigint REFERENCES site_attachment_group(id),
+            avatar_policy bigint REFERENCES site_storage_policy(id),
+            version bigint NOT NULL DEFAULT 1,
+            CHECK (personal_group IS NULL OR personal_policy IS NOT NULL)
+        );
+        INSERT INTO site_upload_defaults(id) VALUES (1);
+
+        CREATE TABLE site_user_avatar (
+            user_id bigint PRIMARY KEY REFERENCES sys_user(id) ON DELETE CASCADE,
+            attachment_id bigint NOT NULL REFERENCES site_attachment(id) ON DELETE CASCADE
+        );
+        CREATE INDEX site_user_avatar_file_idx ON site_user_avatar(attachment_id);
+
+        CREATE TABLE site_notifier (
+            channel text PRIMARY KEY CHECK (channel IN ('email','sms')),
+            settings jsonb NOT NULL DEFAULT '{}',
+            credentials text NOT NULL DEFAULT '',
+            version bigint NOT NULL DEFAULT 1
+        );
+        INSERT INTO site_notifier(channel) VALUES ('email'), ('sms');
+    END IF;
+
+    IF prior_version < 49 THEN
+        -- A pre-existing contact number does not establish ownership.
+        ALTER TABLE sys_user ADD COLUMN verified_phone varchar(16) NOT NULL DEFAULT '',
+            ADD CONSTRAINT verified_phone_present CHECK (verified_phone='' OR (phone_number<>'' AND verified_phone ~ '^\+[1-9][0-9]{6,14}$'));
+        CREATE UNIQUE INDEX sys_user_verified_phone_idx ON sys_user(verified_phone) WHERE verified_phone<>'';
+
+        INSERT INTO sys_parameter (key, value_type, value, description, required) VALUES
+            ('sys.user.login.sms.enabled','BOOLEAN','false','允许使用已验证的手机号和短信验证码登录，需开启短信通知。',true),
+            ('sys.user.register.sms.enabled','BOOLEAN','false','允许通过短信验证码注册普通账号，需开启短信通知。',true);
+    END IF;
+
+    IF prior_version < 50 THEN
+        INSERT INTO sys_parameter (key, value_type, value, description, required) SELECT 'sys.user.recover.sms.enabled','BOOLEAN','false','允许通过已验证手机号接收短信验证码重置密码，需开启短信通知。',true;
+    END IF;
+
+    IF prior_version < 51 THEN
+        -- Public names do not change when an attachment is moved or renamed.
+        ALTER TABLE site_attachment ADD COLUMN public_path text;
+        UPDATE site_attachment SET public_path =
+            to_char(created_at AT TIME ZONE 'Asia/Shanghai', '"/files/"YYYY/MM/YYYY-MM-DD-') ||
+            object_key || COALESCE(lower(substring(name from '(\.[a-zA-Z0-9]{1,16})$')), '');
+        ALTER TABLE site_attachment ALTER COLUMN public_path SET NOT NULL;
+        CREATE UNIQUE INDEX site_attachment_public_path_idx ON site_attachment(public_path);
+    END IF;
+
+    IF prior_version < 52 THEN
+        -- Persist the resolved relative path, independent of subsequent policy edits.
+        ALTER TABLE site_attachment ADD COLUMN storage_path text;
+        UPDATE site_attachment a SET storage_path = p.prefix || '/' || a.object_key
+        FROM site_storage_policy p WHERE p.id = a.policy_id;
+        ALTER TABLE site_attachment ALTER COLUMN storage_path SET NOT NULL;
+    END IF;
+
+    IF prior_version < 53 THEN
+        -- Login reminders expire with the underlying login event.
+        CREATE TABLE sys_message (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
+            login_log_id bigint UNIQUE REFERENCES sys_login_log(id) ON DELETE CASCADE,
+            title text NOT NULL,
+            body text NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            read_at timestamptz
+        );
+        CREATE INDEX sys_message_inbox ON sys_message(user_id, id DESC);
+        CREATE INDEX sys_message_unread ON sys_message(user_id, id DESC) WHERE read_at IS NULL;
+    END IF;
+
+    IF prior_version < 54 THEN
+        CREATE TABLE sys_notification_preference (
+            user_id bigint PRIMARY KEY REFERENCES sys_user(id) ON DELETE CASCADE,
+            login_inbox boolean NOT NULL DEFAULT true,
+            login_email boolean NOT NULL DEFAULT false,
+            password_inbox boolean NOT NULL DEFAULT true,
+            password_email boolean NOT NULL DEFAULT false,
+            version bigint NOT NULL DEFAULT 1
+        );
+
+        -- Only the numeric device ID is public. Session references stay server-side.
+        CREATE TABLE sys_login_device (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
+            session_id text UNIQUE NOT NULL,
+            device_hash text,
+            session_version bigint NOT NULL,
+            platform text NOT NULL,
+            browser text NOT NULL,
+            ip_address inet,
+            created_at timestamptz NOT NULL,
+            expires_at timestamptz NOT NULL,
+            revoked_at timestamptz
+        );
+        CREATE INDEX sys_login_device_owner ON sys_login_device(user_id, session_version);
+        CREATE INDEX sys_login_device_expiry ON sys_login_device(expires_at);
+
+        -- A remembered browser is not a credential and outlives a normal logout.
+        CREATE TABLE sys_known_device (
+            device_hash text PRIMARY KEY,
+            user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
+            agent_hash text NOT NULL,
+            expires_at timestamptz NOT NULL
+        );
+        CREATE INDEX sys_known_device_expiry ON sys_known_device(expires_at);
+        CREATE INDEX sys_login_device_browser ON sys_login_device(user_id, device_hash) WHERE revoked_at IS NULL;
+
+        -- Preserve working registration channels on upgrade. Fresh installs stay closed.
+        INSERT INTO sys_parameter(key,value_type,value,description,required) VALUES
+         ('sys.user.register.open','BOOLEAN', (EXISTS (SELECT 1 FROM sys_parameter WHERE key IN ('sys.user.register.enabled','sys.user.register.sms.enabled') AND value='true'))::text,'开放注册总开关。关闭后停止邮箱和手机号自助注册。',true),
+         ('sys.user.register.reserved','STRING','admin,administrator,root,system,superuser,guest,test,demo,user,backup,ftp,www,manager,support,service,api,超级管理员,管理员','保留用户名与名称，英文逗号分隔，留空不限制。',true);
+    END IF;
+
+    IF prior_version < 55 THEN
+        ALTER TABLE site_attachment ADD COLUMN is_avatar boolean NOT NULL DEFAULT false;
+        UPDATE site_attachment SET is_avatar=true,group_id=NULL WHERE id IN (SELECT attachment_id FROM site_user_avatar);
+        ALTER TABLE site_attachment ADD CONSTRAINT avatar_ungrouped CHECK (NOT is_avatar OR group_id IS NULL);
+    END IF;
+
+    IF prior_version BETWEEN 45 AND 50 THEN
+        ALTER TABLE sys_workspace_layout DROP CONSTRAINT sys_workspace_layout_widgets_check,
+            ADD CONSTRAINT sys_workspace_layout_widgets_check CHECK (jsonb_typeof(widgets) = 'array' AND jsonb_array_length(widgets) <= 7);
+    END IF;
+
+    IF prior_version BETWEEN 45 AND 55 THEN
+        ALTER TABLE sys_workspace_layout DROP CONSTRAINT sys_workspace_layout_device_check,
+            ADD CONSTRAINT sys_workspace_layout_device_check CHECK (device IN ('desktop', 'tablet', 'mobile'));
+    END IF;
+
+    IF prior_version < 57 THEN
+        ALTER TABLE sys_user ADD COLUMN profile_link_icons jsonb NOT NULL DEFAULT '[]'
+            CHECK (jsonb_typeof(profile_link_icons) = 'array' AND jsonb_array_length(profile_link_icons) <= 10);
+    END IF;
+
+    IF prior_version = 57 THEN
+        ALTER TABLE sys_user DROP CONSTRAINT sys_user_profile_link_icons_check,
+            ADD CONSTRAINT sys_user_profile_link_icons_check CHECK (
+                jsonb_typeof(profile_link_icons) = 'array' AND jsonb_array_length(profile_link_icons) <= 10
+            );
+    END IF;
+
+    IF prior_version < 59 THEN
+        -- S3 visibility is independent of object lifetime and the public link.
+        ALTER TABLE site_attachment ADD COLUMN s3_detached boolean NOT NULL DEFAULT false,
+            ADD CONSTRAINT site_attachment_avatar_attached CHECK (NOT is_avatar OR NOT s3_detached);
+    END IF;
+
+    IF prior_version = 59 THEN
+        DROP INDEX site_attachment_month_path_idx;
+    ELSE
+        CREATE INDEX site_attachment_created_idx ON site_attachment (created_at) WHERE NOT is_avatar;
+    END IF;
 END;
-$content$;
+$features$;
 -- +goose StatementEnd
 
-ALTER TABLE site_storage_policy ADD COLUMN IF NOT EXISTS options jsonb NOT NULL DEFAULT '{}',
-    ADD COLUMN IF NOT EXISTS connection text NOT NULL DEFAULT '';
-ALTER TABLE site_object_cleanup ADD COLUMN IF NOT EXISTS connection text NOT NULL DEFAULT '';
-
--- +goose StatementBegin
-DO $uploads$
-BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (48,49,50,51,52,53,54,55,56,57,58)) THEN
-CREATE TABLE site_upload_defaults (
-    id integer PRIMARY KEY CHECK (id=1),
-    admin_policy bigint REFERENCES site_storage_policy(id),
-    admin_group bigint REFERENCES site_attachment_group(id),
-    personal_policy bigint REFERENCES site_storage_policy(id),
-    personal_group bigint REFERENCES site_attachment_group(id),
-    avatar_policy bigint REFERENCES site_storage_policy(id),
-    version bigint NOT NULL DEFAULT 1,
-    CHECK (personal_group IS NULL OR personal_policy IS NOT NULL)
-);
-INSERT INTO site_upload_defaults(id) VALUES (1);
-
-CREATE TABLE site_user_avatar (
-    user_id bigint PRIMARY KEY REFERENCES sys_user(id) ON DELETE CASCADE,
-    attachment_id bigint NOT NULL REFERENCES site_attachment(id) ON DELETE CASCADE
-);
-CREATE INDEX site_user_avatar_file_idx ON site_user_avatar(attachment_id);
-
-CREATE TABLE site_notifier (
-    channel text PRIMARY KEY CHECK (channel IN ('email','sms')),
-    settings jsonb NOT NULL DEFAULT '{}',
-    credentials text NOT NULL DEFAULT '',
-    version bigint NOT NULL DEFAULT 1
-);
-INSERT INTO site_notifier(channel) VALUES ('email'), ('sms');
-
-END IF;
-END;
-$uploads$;
--- +goose StatementEnd
-
--- +goose StatementBegin
-DO $sms_accounts$
-BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (49,50,51,52,53,54,55,56,57,58)) THEN
--- A pre-existing contact number does not establish ownership.
-ALTER TABLE sys_user ADD COLUMN verified_phone varchar(16) NOT NULL DEFAULT '',
-    ADD CONSTRAINT verified_phone_present CHECK (verified_phone='' OR (phone_number<>'' AND verified_phone ~ '^\+[1-9][0-9]{6,14}$'));
-CREATE UNIQUE INDEX sys_user_verified_phone_idx ON sys_user(verified_phone) WHERE verified_phone<>'';
-
-INSERT INTO sys_parameter (key, value_type, value, description, required) VALUES
-    ('sys.user.login.sms.enabled','BOOLEAN','false','允许使用已验证的手机号和短信验证码登录，需开启短信通知。',true),
-    ('sys.user.register.sms.enabled','BOOLEAN','false','允许通过短信验证码注册普通账号，需开启短信通知。',true);
-
-END IF;
-END;
-$sms_accounts$;
--- +goose StatementEnd
-
-INSERT INTO sys_parameter (key, value_type, value, description, required) SELECT 'sys.user.recover.sms.enabled','BOOLEAN','false','允许通过已验证手机号接收短信验证码重置密码，需开启短信通知。',true
-WHERE NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (50,51,52,53,54,55,56,57,58));
-
--- +goose StatementBegin
-DO $public_paths$
-BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (51,52,53,54,55,56,57,58)) THEN
--- Public names do not change when an attachment is moved or renamed.
-ALTER TABLE site_attachment ADD COLUMN public_path text;
-UPDATE site_attachment SET public_path =
-    to_char(created_at AT TIME ZONE 'Asia/Shanghai', '"/files/"YYYY/MM/YYYY-MM-DD-') ||
-    object_key || COALESCE(lower(substring(name from '(\.[a-zA-Z0-9]{1,16})$')), '');
-ALTER TABLE site_attachment ALTER COLUMN public_path SET NOT NULL;
-CREATE UNIQUE INDEX site_attachment_public_path_idx ON site_attachment(public_path);
-
-ALTER TABLE sys_workspace_layout DROP CONSTRAINT sys_workspace_layout_widgets_check,
-    ADD CONSTRAINT sys_workspace_layout_widgets_check CHECK (jsonb_typeof(widgets) = 'array' AND jsonb_array_length(widgets) <= 7);
-
-END IF;
-END;
-$public_paths$;
--- +goose StatementEnd
-
--- +goose StatementBegin
-DO $storage_paths$
-BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (52,53,54,55,56,57,58)) THEN
--- Persist the resolved relative path, independent of subsequent policy edits.
-ALTER TABLE site_attachment ADD COLUMN storage_path text;
-UPDATE site_attachment a SET storage_path = p.prefix || '/' || a.object_key
-FROM site_storage_policy p WHERE p.id = a.policy_id;
-ALTER TABLE site_attachment ALTER COLUMN storage_path SET NOT NULL;
-
-END IF;
-END;
-$storage_paths$;
--- +goose StatementEnd
-
--- +goose StatementBegin
-DO $messages$
-BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (53,54,55,56,57,58)) THEN
--- Login reminders expire with the underlying login event.
-CREATE TABLE sys_message (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
-    login_log_id bigint UNIQUE REFERENCES sys_login_log(id) ON DELETE CASCADE,
-    title text NOT NULL,
-    body text NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    read_at timestamptz
-);
-CREATE INDEX sys_message_inbox ON sys_message(user_id, id DESC);
-CREATE INDEX sys_message_unread ON sys_message(user_id, id DESC) WHERE read_at IS NULL;
-
-END IF;
-END;
-$messages$;
--- +goose StatementEnd
-
--- +goose StatementBegin
-DO $personal$
-BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (54,55,56,57,58)) THEN
-CREATE TABLE sys_notification_preference (
-    user_id bigint PRIMARY KEY REFERENCES sys_user(id) ON DELETE CASCADE,
-    login_inbox boolean NOT NULL DEFAULT true,
-    login_email boolean NOT NULL DEFAULT false,
-    password_inbox boolean NOT NULL DEFAULT true,
-    password_email boolean NOT NULL DEFAULT false,
-    version bigint NOT NULL DEFAULT 1
-);
-
--- Only the numeric device ID is public. Session references stay server-side.
-CREATE TABLE sys_login_device (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
-    session_id text UNIQUE NOT NULL,
-    session_version bigint NOT NULL,
-    platform text NOT NULL,
-    browser text NOT NULL,
-    ip_address inet,
-    created_at timestamptz NOT NULL,
-    expires_at timestamptz NOT NULL,
-    revoked_at timestamptz
-);
-CREATE INDEX sys_login_device_owner ON sys_login_device(user_id, session_version);
-CREATE INDEX sys_login_device_expiry ON sys_login_device(expires_at);
-
--- A remembered browser is not a credential and outlives a normal logout.
-CREATE TABLE sys_known_device (
-    device_hash text PRIMARY KEY,
-    user_id bigint NOT NULL REFERENCES sys_user(id) ON DELETE CASCADE,
-    agent_hash text NOT NULL,
-    expires_at timestamptz NOT NULL
-);
-CREATE INDEX sys_known_device_expiry ON sys_known_device(expires_at);
-ALTER TABLE sys_login_device ADD COLUMN device_hash text;
-CREATE INDEX sys_login_device_browser ON sys_login_device(user_id, device_hash) WHERE revoked_at IS NULL;
-
--- Preserve working registration channels on upgrade. Fresh installs stay closed.
-INSERT INTO sys_parameter(key,value_type,value,description,required) VALUES
- ('sys.user.register.open','BOOLEAN', (EXISTS (SELECT 1 FROM sys_parameter WHERE key IN ('sys.user.register.enabled','sys.user.register.sms.enabled') AND value='true'))::text,'开放注册总开关。关闭后停止邮箱和手机号自助注册。',true),
- ('sys.user.register.reserved','STRING','admin,administrator,root,system,superuser,guest,test,demo,user,backup,ftp,www,manager,support,service,api,超级管理员,管理员','保留用户名与名称，英文逗号分隔，留空不限制。',true);
-
-END IF;
-END;
-$personal$;
--- +goose StatementEnd
-
--- +goose StatementBegin
-DO $avatar$
-BEGIN
-IF NOT EXISTS (SELECT 1 FROM goose_db_version WHERE is_applied AND version_id IN (55,56,57,58)) THEN
--- Keep replaced avatars separate from ordinary uploads too.
-ALTER TABLE site_attachment ADD COLUMN is_avatar boolean NOT NULL DEFAULT false;
-UPDATE site_attachment SET is_avatar=true,group_id=NULL WHERE id IN (SELECT attachment_id FROM site_user_avatar);
-ALTER TABLE site_attachment ADD CONSTRAINT avatar_ungrouped CHECK (NOT is_avatar OR group_id IS NULL);
-
-END IF;
-END;
-$avatar$;
--- +goose StatementEnd
-
--- Allow an independent tablet layout without touching the other devices.
-ALTER TABLE sys_workspace_layout DROP CONSTRAINT sys_workspace_layout_device_check,
-    ADD CONSTRAINT sys_workspace_layout_device_check CHECK (device IN ('desktop', 'tablet', 'mobile'));
-
--- Keep legacy link URLs unchanged. Missing icons use the default paperclip.
-ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS profile_link_icons jsonb NOT NULL DEFAULT '[]'
-    CHECK (jsonb_typeof(profile_link_icons) = 'array' AND jsonb_array_length(profile_link_icons) <= 5);
-
--- Preserve existing links and expand the paired icon list in place.
-ALTER TABLE sys_user DROP CONSTRAINT sys_user_profile_link_icons_check,
-    ADD CONSTRAINT sys_user_profile_link_icons_check CHECK (
-        jsonb_typeof(profile_link_icons) = 'array' AND jsonb_array_length(profile_link_icons) <= 10
-    );
-
--- S3 visibility is independent of object lifetime and the public link.
-ALTER TABLE site_attachment ADD COLUMN s3_detached boolean NOT NULL DEFAULT false,
-    ADD CONSTRAINT site_attachment_avatar_attached CHECK (NOT is_avatar OR NOT s3_detached);
-CREATE INDEX site_attachment_month_path_idx ON site_attachment (storage_path text_pattern_ops) WHERE NOT is_avatar;
-CREATE INDEX site_attachment_created_idx ON site_attachment (created_at) WHERE NOT is_avatar;
+-- A bucket scan matches on policy and the actual object path, including
+-- avatars and detached rows. Never silently merge conflicting registrations.
+CREATE UNIQUE INDEX site_attachment_policy_path_idx ON site_attachment(policy_id, storage_path);
+DROP INDEX IF EXISTS site_attachment_policy_idx;
+CREATE INDEX site_object_cleanup_path_idx ON site_object_cleanup(path) WHERE provider='minio';
+CREATE INDEX site_object_cleanup_due_idx ON site_object_cleanup(due_at, object_key);
 
 -- +goose Down
 -- +goose StatementBegin

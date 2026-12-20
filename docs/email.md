@@ -2,6 +2,8 @@
 
 ## 通知设置
 
+生产 Compose 不再传入 SMTP 参数，使用邮件前请在控制台配置并测试。以下服务端配置仅适用于自行传入 SMTP 参数的部署。
+
 超级管理员在「设置 → 通知设置」管理渠道。自定义 SMTP 或停用渠道后，新的邮箱验证码和激活邮件立即采用保存的配置。选择沿用服务端配置并保存会清除自定义 SMTP。更换主机、端口、加密方式或账号时重新输入授权码。加密凭据依赖 ZELIOR_STORAGE_KEY，所有实例必须使用相同的持久密钥。备份时将密钥与数据库分开保管。
 
 邮件通知启用并保存后，点击「测试邮箱」会向配置的发信地址发送一封测试邮件。沿用服务端配置时使用 ZELIOR_SMTP_FROM。页面就地显示发送结果，成功代表 SMTP 服务器已接受邮件，实际到达情况以收件箱为准。
@@ -14,7 +16,7 @@
 
 ## 本地调试
 
-先执行 `go run ./cmd/zelior migrate` 升级到 00059。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
+先执行 `go run ./cmd/zelior migrate` 升级到 00061。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
 
 ```powershell
 docker run -d --name zelior-dev-mailpit --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721

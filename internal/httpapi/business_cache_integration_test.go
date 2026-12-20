@@ -137,6 +137,13 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 			t.Fatal("disabled dictionary still cached", err)
 		}
 	}
+	before := params.CacheStats().Loads
+	if _, err := params.String(ctx, "cache_a"); !errors.Is(err, system.ErrParameterNotFound) || params.CacheStats().Loads != before {
+		t.Fatal("missing parameter was unnecessarily reloaded", err)
+	}
+	if ttl := client.PTTL(ctx, redisKey).Val(); ttl <= 0 || ttl > 3*time.Second {
+		t.Fatal("unexpected missing parameter TTL", ttl)
+	}
 	for i := range kinds {
 		kinds[i].Version++
 	}

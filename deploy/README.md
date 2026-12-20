@@ -15,7 +15,8 @@
 | `ZELIOR_REDIS_ADDR` | Redis 地址，例如 `redis:6379` |
 | `ZELIOR_REDIS_DB` | Redis 逻辑库编号，默认 `0`，须在目标 Redis 实例配置的范围内 |
 | `ZELIOR_REDIS_PASSWORD` | Redis 密码，按实例配置填写 |
-| `ZELIOR_CACHE_BACKEND` | 系统参数和字典的缓存后端，默认 `memory`，多实例可选 `redis` |
+| `ZELIOR_CACHE_BACKEND` | 系统参数和字典的缓存后端，默认 `redis`，单实例可选 `memory` |
+| `ZELIOR_STORAGE_KEY` | 在控制台保存通知凭据时需要，32 字节随机值的 Base64，所有实例共用并单独备份 |
 | `ZELIOR_PUBLIC_ORIGIN` | 浏览器实际访问的完整源，例如 `https://admin.example.com` |
 | `ZELIOR_HTTP_BIND`、`ZELIOR_HTTP_PORT` | 宿主机映射地址和端口，默认 `0.0.0.0:8090` |
 | `ZELIOR_TRUSTED_PROXIES` | 可选。Go 服务实际看到的可信反代地址或网段，多个值用逗号分隔 |
@@ -42,27 +43,27 @@
 
 ## 构建与启动
 
-在构建机的仓库根目录执行以下命令。构建脚本默认使用版本 `0.0.1`，也可将其他版本号作为第一个参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
+在构建机的仓库根目录执行以下命令。示例使用 `0.0.1`，自行构建其他版本时请同时修改镜像标签和 `ZELIOR_VERSION` 构建参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
 
 Go 和 Node 构建阶段固定了基础镜像摘要，已有相同内容时可复用本地缓存。升级构建环境时同步核对版本与镜像摘要。发布前对实际目标平台运行 `govulncheck ./cmd/zelior`、`pnpm --dir frontend audit` 和下方镜像扫描。扫描失败或无法连接漏洞库时先核实原因。
 
 ```sh
-sh deploy/scripts/build.sh
+docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.1 -t tenyon/zelior:0.0.1 .
 mkdir -p deploy/artifacts
 docker scout cves local://tenyon/zelior:0.0.1 --exit-code
 docker save --output deploy/artifacts/tenyon-zelior-0.0.1-linux-amd64.tar tenyon/zelior:0.0.1
 ```
 
-将镜像归档、`deploy/compose.yaml`、填好的 `deploy/.env` 和 `deploy/scripts/up.sh` 放到服务器对应位置。升级时，将已有 `.env` 的 `ZELIOR_IMAGE` 更新为新镜像标签。启动脚本默认读取 `deploy/.env`，也可以通过第一个参数指定配置文件路径。在 Linux 服务器上先创建日志目录，并让容器的 UID 65532 拥有写权限。
+将镜像归档、`deploy/compose.yaml` 和填好的 `deploy/.env` 放到服务器对应位置。升级时，将已有 `.env` 的 `ZELIOR_IMAGE` 更新为新镜像标签。如需改用其他配置文件，调整 `--env-file` 参数。在 Linux 服务器上先创建日志目录，并让容器的 UID 65532 拥有写权限。
 
 ```sh
 docker load --input tenyon-zelior-0.0.1-linux-amd64.tar
 sudo install -d -m 0750 -o 65532 -g 65532 deploy/logs
-sh deploy/scripts/up.sh
+docker compose --env-file deploy/.env -f deploy/compose.yaml up --wait --wait-timeout 120
 docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
 ```
 
-基线 `00059_baseline.sql` 支持空库和 00033 至 00058 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
+基线 `00061_baseinit.sql` 支持空库和 00033 至 00059 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
 
 升级前核对[迁移历史与备份要求](../migrations/README.md)。Compose 使用只读根文件系统、移除所有 Linux capabilities 并禁止提权。`/app/logs` 必须单独挂载可写目录，部署前检查 UID 65532 的写权限。已有 `.env` 指定的镜像优先于默认标签。
 
@@ -76,6 +77,9 @@ Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷�
 
 宿主机直跑时可在 `configs/config.local.toml` 的 `[log]` 下设置 `retention_days`。Docker Compose 将 `/app/logs` 挂载到 `compose.yaml` 同目录的 `logs/`，重建容器后日志仍保留。两类日志也继续输出到容器控制台，可用 `docker compose logs zelior` 查看。
 
-## 附件存储
+## 附件和通知
+
+生产 Compose 只启动 Zelior，使用已有 PostgreSQL 和 Redis。本地附件无需对象存储。需要 S3 时在「附件库 → 存储策略」配置，需要发邮件时在「设置 → 通知设置」配置外部 SMTP。旧部署如果沿用服务器邮件配置，应在切换 Compose 前将发信设置保存至控制台并测试，否则新容器将无法发信。
+
 
 Compose 将本地附件持久化到 attachments 卷，并为大文件上传提供临时空间。S3 策略必须在控制台配置连接。无需预先登记 Endpoint，已有的存储加密密钥应保留并备份，详见[存储配置](../docs/content.md)。所有附件均可公开下载，桶保持私有。备份数据库时同步备份本地卷和桶内对象。详见[附件与站点菜单](../docs/content.md)。

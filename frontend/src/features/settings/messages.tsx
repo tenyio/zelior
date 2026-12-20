@@ -385,7 +385,6 @@ export default function Messages({
       )}
       {!!picked.length && !deleting && (
         <SelectionToolbar count={picked.length} onClear={clear} busy={saving}>
-          {" "}
           <Button
             variant="ghost"
             size="sm"

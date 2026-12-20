@@ -42,6 +42,9 @@ type Parameters struct {
 func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Parameters {
 	return Parameters{DB: db, cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
 		Namespace: "parameter", Key: func(key string) string { return key }, Immutable: true, NotFound: ErrParameterNotFound,
+		// Optional system settings may not exist on a fresh installation.
+		// Create, update and delete all invalidate this key after commit.
+		NegativeTTL: 3 * time.Second,
 		Load: func(ctx context.Context, key string) (parameterValue, error) {
 			return readParameterValue(db.WithContext(ctx), key)
 		},
@@ -159,22 +162,10 @@ func (p Parameters) Value(ctx context.Context, key string) (value, valueType str
 }
 
 func (p Parameters) Warm(ctx context.Context) error {
-	return cache.Warm(ctx, func(ctx context.Context, cursor int64) ([]cache.WarmKey, error) {
-		var keys []cache.WarmKey
-		err := p.DB.WithContext(ctx).Table("sys_parameter").Select("id, key").
-			Where("id > ?", cursor).Order("id").Limit(100).Find(&keys).Error
-		return keys, err
-	}, func(ctx context.Context, key string) error {
-		return p.loadCache(ctx, key)
+	return warmBusinessCache(ctx, p.DB.Table("sys_parameter").Select("id, key"), ErrParameterNotFound, func(ctx context.Context, key string) error {
+		_, _, err := p.Value(ctx, key)
+		return err
 	})
-}
-
-func (p Parameters) loadCache(ctx context.Context, key string) error {
-	_, _, err := p.Value(ctx, key)
-	if errors.Is(err, ErrParameterNotFound) {
-		return nil
-	}
-	return err
 }
 
 func adminOnlyParameter(key string) bool {

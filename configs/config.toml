@@ -18,7 +18,7 @@ password = ""
 
 [cache]
 # Select one backend for system parameters and dictionaries: memory or redis.
-backend = "memory"
+backend = "redis"
 
 [log]
 # Daily files under logs/. Set to 0 to disable automatic deletion.

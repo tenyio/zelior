@@ -117,25 +117,11 @@ func validDictionaryOptions(options []DictionaryOption) bool {
 }
 
 func (d Dictionaries) Warm(ctx context.Context) error {
-	return cache.Warm(ctx, func(ctx context.Context, cursor int64) ([]cache.WarmKey, error) {
-		var keys []cache.WarmKey
-		err := d.DB.WithContext(ctx).Table("sys_dict_type").Select("id, code AS key").
-			Where("id > ? AND status = 'ENABLED'", cursor).Order("id").Limit(100).Find(&keys).Error
-		return keys, err
-	}, func(ctx context.Context, code string) error {
-		return d.loadCache(ctx, code)
+	query := d.DB.Table("sys_dict_type").Select("id, code AS key").Where("status = 'ENABLED'")
+	return warmBusinessCache(ctx, query, ErrDictionaryNotFound, func(ctx context.Context, code string) error {
+		_, err := d.Options(ctx, code)
+		return err
 	})
-}
-
-func (d Dictionaries) loadCache(ctx context.Context, code string) error {
-	if !ValidDictionaryCode(code) {
-		return nil
-	}
-	_, err := d.Options(ctx, code)
-	if errors.Is(err, ErrDictionaryNotFound) {
-		return nil
-	}
-	return err
 }
 
 type DictionaryQuery struct {

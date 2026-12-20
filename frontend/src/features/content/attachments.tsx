@@ -796,7 +796,6 @@ export function AttachmentBrowser({
           count={selected.length}
           onClear={() => setChecked([])}
         >
-          {" "}
           {s3 ? (
             <Button
               variant="ghost"
