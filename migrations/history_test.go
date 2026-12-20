@@ -18,7 +18,10 @@ func TestMigrationHistory(t *testing.T) {
 	}
 	pattern := regexp.MustCompile(`^[0-9]{5}_[a-z][a-z0-9_]*\.sql$`)
 	var actual strings.Builder
-	previous := "00032"
+	if len(entries) != 1 {
+		t.Fatal("0.x must embed exactly one baseline migration")
+	}
+	previous := "00040"
 	for _, e := range entries {
 		name := e.Name()
 		if !pattern.MatchString(name) || name[:5] <= previous {
@@ -40,6 +43,6 @@ func TestMigrationHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if actual.String() != strings.ReplaceAll(string(want), "\r\n", "\n") {
-		t.Fatalf("migration history changed: restore published SQL and append only new checksums. Current files:\n%s", actual.String())
+		t.Fatalf("migration history changed: verify the new numbered baseline and its checksum. Current files:\n%s", actual.String())
 	}
 }

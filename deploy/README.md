@@ -1,6 +1,6 @@
 # Zelior Docker 生产部署
 
-当前发布镜像为 `tenyon/zelior:1.0.2`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
+当前发布镜像为 `tenyon/zelior:0.0.1`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
 
 ## 配置
 
@@ -8,7 +8,7 @@
 
 | 变量 | 用途 |
 | --- | --- |
-| `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:1.0.2`，也可填写带仓库地址的完整镜像标签 |
+| `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:0.0.1`，也可填写带仓库地址的完整镜像标签 |
 | `ZELIOR_DATA_NETWORK` | PostgreSQL 和 Redis 所在的外部 Docker 网络 |
 | `ZELIOR_DATABASE_URL` | PostgreSQL 连接串 |
 | `ZELIOR_JWT_SECRET` | 至少 32 字节的随机签名密钥，重启时保持一致 |
@@ -42,27 +42,27 @@
 
 ## 构建与启动
 
-在构建机的仓库根目录执行以下命令。构建脚本默认使用版本 `1.0.2`，也可将其他版本号作为第一个参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
+在构建机的仓库根目录执行以下命令。构建脚本默认使用版本 `0.0.1`，也可将其他版本号作为第一个参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
 
 Go 和 Node 构建阶段固定了基础镜像摘要，已有相同内容时可复用本地缓存。升级构建环境时同步核对版本与镜像摘要。发布前对实际目标平台运行 `govulncheck ./cmd/zelior`、`pnpm --dir frontend audit` 和下方镜像扫描。扫描失败或无法连接漏洞库时先核实原因。
 
 ```sh
 sh deploy/scripts/build.sh
 mkdir -p deploy/artifacts
-docker scout cves local://tenyon/zelior:1.0.2 --exit-code
-docker save --output deploy/artifacts/tenyon-zelior-1.0.2-linux-amd64.tar tenyon/zelior:1.0.2
+docker scout cves local://tenyon/zelior:0.0.1 --exit-code
+docker save --output deploy/artifacts/tenyon-zelior-0.0.1-linux-amd64.tar tenyon/zelior:0.0.1
 ```
 
 将镜像归档、`deploy/compose.yaml`、填好的 `deploy/.env` 和 `deploy/scripts/up.sh` 放到服务器对应位置。升级时，将已有 `.env` 的 `ZELIOR_IMAGE` 更新为新镜像标签。启动脚本默认读取 `deploy/.env`，也可以通过第一个参数指定配置文件路径。在 Linux 服务器上先创建日志目录，并让容器的 UID 65532 拥有写权限。
 
 ```sh
-docker load --input tenyon-zelior-1.0.2-linux-amd64.tar
+docker load --input tenyon-zelior-0.0.1-linux-amd64.tar
 sudo install -d -m 0750 -o 65532 -g 65532 deploy/logs
 sh deploy/scripts/up.sh
 docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
 ```
 
-首版基线 `00033_initial_release.sql` 应用于新建的 Zelior 空库。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
+基线 `00041_baseline.sql` 支持空库和 00033 至 00040 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
 
 升级前核对[迁移历史与备份要求](../migrations/README.md)。Compose 使用只读根文件系统、移除所有 Linux capabilities 并禁止提权。`/app/logs` 必须单独挂载可写目录，部署前检查 UID 65532 的写权限。已有 `.env` 指定的镜像优先于默认标签。
 

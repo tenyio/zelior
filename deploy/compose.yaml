@@ -2,7 +2,7 @@ name: zelior
 
 services:
   zelior:
-    image: ${ZELIOR_IMAGE:-tenyon/zelior:1.0.2}
+    image: ${ZELIOR_IMAGE:-tenyon/zelior:0.0.1}
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true

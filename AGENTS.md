@@ -15,7 +15,9 @@ Check them against the implementation and tests. Flag conflicts that affect the 
   grants, then check versions and mutate in the same transaction.
 - Commit success audits with business changes. Record failures after rollback.
   Preserve session invalidation, built-in menus and last-enabled-admin protections.
-- Add numbered migrations without editing applied migrations. Run integration
+- For 0.x keep one numbered SQL baseline. On schema changes replace it with a
+  higher number, preserving upgrades and testing the previous schema. From 1.0
+  append migrations. Never change SQL under an applied number. Run integration
   tests only against a fresh, isolated database and dedicated Redis.
 
 ## Delivery
