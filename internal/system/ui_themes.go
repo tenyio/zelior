@@ -143,11 +143,11 @@ func parseHomeTheme(value string) *HomeTheme {
 }
 
 func (p Parameters) HomeTheme(ctx context.Context) *HomeTheme {
-	if p.cache == nil {
+	if p.themes == nil {
 		return nil
 	}
-	value, kind, err := p.Value(ctx, HomeThemeKey)
-	if err != nil || kind != "JSON" {
+	value, err := p.themes.Get(ctx, "home")
+	if err != nil {
 		return nil
 	}
 	return parseHomeTheme(value)
@@ -226,11 +226,11 @@ type AuthPalette struct {
 }
 
 func (p Parameters) themeSettings(ctx context.Context) *ThemeSettings {
-	if p.cache == nil {
+	if p.themes == nil {
 		return nil
 	}
-	value, kind, err := p.Value(ctx, UIThemeKey)
-	if err != nil || kind != "JSON" {
+	value, err := p.themes.Get(ctx, "console")
+	if err != nil {
 		return nil
 	}
 	return parseThemeSettings(value)

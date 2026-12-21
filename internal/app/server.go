@@ -123,6 +123,7 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 	go services.Auth.ListenAccessChanges(serviceContext)
 	go monitor.LogCacheStats(serviceContext, log, map[string]func() cache.Stats{
 		"dict": services.Dictionaries.CacheStats, "parameter": services.Parameters.CacheStats,
+		"theme-config": services.Parameters.ThemeCacheStats,
 	})
 	stopWarmup := startCacheWarmup(ctx, log, services.Parameters, services.Dictionaries, checkMigrations, cacheJobs)
 	defer stopWarmup()

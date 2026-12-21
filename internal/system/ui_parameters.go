@@ -58,14 +58,8 @@ func validateParameter(key, kind, value string) error {
 		if kind != "INTEGER" || err != nil || key == CodeTTL && (n < 60 || n > 900) || key == CodeInterval && (n < 30 || n > 300) {
 			return ErrParameterValue
 		}
-	case HomeThemeKey:
-		if kind != "JSON" || parseHomeTheme(value) == nil {
-			return ErrParameterValue
-		}
-	case UIThemeKey:
-		if kind != "JSON" || parseThemeSettings(value) == nil {
-			return ErrParameterValue
-		}
+	case HomeThemeKey, UIThemeKey:
+		return ErrThemeConfig
 	case UIAppNameKey:
 		if kind != "STRING" || !validParameterText(value, 40) || value == "" ||
 			value != strings.TrimSpace(value) || strings.ContainsFunc(value, unicode.IsControl) {

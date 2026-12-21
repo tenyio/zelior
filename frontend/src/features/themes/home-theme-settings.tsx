@@ -19,30 +19,23 @@ import HomeRoute from "@/features/home/home-route"
 import "@/features/home/home.css"
 import type { ContentProps } from "@/features/content/use-content"
 import type { ParameterProps } from "@/features/parameters/parameters"
-import {
-  api,
-  ApiError,
-  mutationFailure,
-  type Account,
-  type Parameter,
-} from "@/lib/api"
+import { api, ApiError, mutationFailure, type Account } from "@/lib/api"
 import {
   defaultHomeTheme,
   homeOptions,
   homePalettes,
-  homeThemeKey,
   readHomeTheme,
   footerURL,
   parseColor,
   portraits,
   sameHomeTheme,
-  serializeHomeTheme,
+  homeThemeUpdate,
   type HomeTheme,
 } from "@/lib/home-theme"
 import { ThemeColors, FooterFields, ExtensionFields } from "./home-fields"
 import { cn } from "@/lib/utils"
 
-type Snapshot = { row?: Parameter; theme: HomeTheme; explicitOff?: boolean }
+type Snapshot = { version: number; theme: HomeTheme; configured: boolean }
 const groups = ["基本样式", "主页设置", "快捷导航", "底部", "扩展设置"] as const
 const devices = [
   { name: "桌面端", icon: Monitor, width: 1280, height: 720 },
@@ -55,27 +48,14 @@ async function readTheme(
   token: string,
   signal: AbortSignal
 ): Promise<Snapshot> {
-  for (let page = 1; ; page++) {
-    const result = await api.parameters(
-      token,
-      new URLSearchParams({
-        keyword: homeThemeKey,
-        page: String(page),
-        page_size: "50",
-      }),
-      signal
-    )
-    const row = result.data.find((item) => item.key === homeThemeKey)
-    if (row) {
-      const stored = JSON.parse(row.value)
-      const theme = readHomeTheme(stored)
-      if (row.value_type !== "JSON" || !theme)
-        throw new Error("Invalid home theme")
-      return { row, theme, explicitOff: stored.enabled === false }
-    }
-    if (page * result.page_size >= result.total)
-      return { theme: defaultHomeTheme }
-  }
+  const { value, version } = await api.themeConfig<object>(
+    token,
+    "home",
+    signal
+  )
+  const theme = value === null ? defaultHomeTheme : readHomeTheme(value)
+  if (!theme) throw new Error("Invalid home theme")
+  return { configured: value !== null, version, theme }
 }
 
 // Scale the same page users see, keeping its responsive breakpoints independent
@@ -316,14 +296,15 @@ export default function HomeThemeSettings({
   const [role, setRole] = useState(0)
   const [device, setDevice] = useState(0)
   const dirty = !!snapshot && !sameHomeTheme(snapshot.theme, draft)
-  // Allow removing an explicit false saved by beta.1 without toggling the
-  // public homepage on, and without treating a clean form as unsaved.
-  const canSave = dirty || snapshot?.explicitOff
   const theme =
     draft.designer === snapshot?.theme.designer
       ? draft
       : { ...draft, designer: draft.designer.trim() }
-  const value = serializeHomeTheme(theme, snapshot?.row?.value)
+  const update = homeThemeUpdate(
+    theme,
+    snapshot?.version ?? 0,
+    snapshot?.configured ? snapshot.theme : undefined
+  )
   const { prompt, confirmLeave } = useUnsavedChanges(dirty, saving, true)
   const invalid =
     !parseColor(draft.stellar) || !parseColor(draft.satellite)
@@ -336,14 +317,11 @@ export default function HomeThemeSettings({
               (row) => !row.text.trim() || !footerURL(row.url ?? "")
             )
           ? "请填写底部信息文本并检查链接格式。"
-          : Array.from(value).length > 4096
-            ? "主题配置超过 4096 字符，请精简后保存。"
+          : new TextEncoder().encode(JSON.stringify(update)).length > 128 * 1024
+            ? "主题配置请求超过 128 KiB，请精简后保存。"
             : ""
   const disabled =
-    !snapshot ||
-    saving ||
-    !!failure?.stale ||
-    !can(snapshot.row ? "system:parameter:update" : "system:parameter:create")
+    !snapshot || saving || !!failure?.stale || !can("system:parameter:update")
   useEffect(() => {
     const controller = new AbortController()
     readTheme(token, controller.signal)
@@ -361,7 +339,7 @@ export default function HomeThemeSettings({
             message:
               reason instanceof ApiError
                 ? reason.message
-                : "无法读取首页主题，请检查首页主题参数。",
+                : "无法读取首页主题，请检查首页主题配置。",
             stale: true,
           })
       })
@@ -372,25 +350,16 @@ export default function HomeThemeSettings({
     setSaved(false)
   }
   async function save() {
-    if (invalid || !canSave || disabled || !snapshot) return
+    if (invalid || !dirty || disabled || !snapshot) return
     setSaving(true)
     setFailure(undefined)
-    const { row } = snapshot
     try {
-      const result = row
-        ? await api.updateParameter(token, row.id, {
-            version: row.version,
-            description: row.description,
-            value,
-          })
-        : await api.createParameter(token, {
-            key: homeThemeKey,
-            value_type: "JSON",
-            value,
-            description: "首页主题与快捷入口",
-          })
+      const result =
+        "enabled" in update
+          ? await api.setHomeEnabled(token, update)
+          : await api.saveThemeConfig(token, "home", update)
       setDraft(theme)
-      setSnapshot({ theme, row: result.data })
+      setSnapshot({ theme, version: result.version, configured: true })
       setSaved(true)
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) onExpired(token)
@@ -465,7 +434,7 @@ export default function HomeThemeSettings({
         <HeaderButton
           variant="default"
           onClick={() => void save()}
-          disabled={disabled || !canSave || !!invalid}
+          disabled={disabled || !dirty || !!invalid}
         >
           {saving ? "保存中…" : "保存"}
         </HeaderButton>
@@ -544,7 +513,7 @@ export default function HomeThemeSettings({
             </div>
             <div inert={disabled} className="min-w-0">
               <ThemeFields
-                revision={snapshot.row?.version ?? 0}
+                revision={snapshot.version}
                 access={{ token, onExpired, can, accountID: account.id }}
                 theme={draft}
                 change={change}

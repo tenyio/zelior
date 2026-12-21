@@ -7064,6 +7064,284 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v1/settings/themes/home": {
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "仅切换已配置首页的启用状态",
+                "parameters": [
+                    {
+                        "description": "当前首页版本与开关",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.homeSwitchRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.ThemeConfig"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "配置无效或尚未保存主题",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/settings/themes/{scope}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "查看已保存的主题配置",
+                "parameters": [
+                    {
+                        "enum": [
+                            "home",
+                            "console"
+                        ],
+                        "type": "string",
+                        "description": "主题范围",
+                        "name": "scope",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "未配置时 value 为 null",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.ThemeConfig"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "配置无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "保存主题配置",
+                "parameters": [
+                    {
+                        "enum": [
+                            "home",
+                            "console"
+                        ],
+                        "type": "string",
+                        "description": "主题范围",
+                        "name": "scope",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "当前版本与完整主题",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.themeConfigRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "保存成功",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.ThemeConfig"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "配置无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/setup": {
             "post": {
                 "consumes": [
@@ -9425,6 +9703,22 @@ const docTemplate = `{
                 }
             }
         },
+        "httpapi.homeSwitchRequest": {
+            "type": "object",
+            "required": [
+                "enabled",
+                "version"
+            ],
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
         "httpapi.loginRequest": {
             "type": "object",
             "required": [
@@ -9861,6 +10155,22 @@ const docTemplate = `{
                 "version": {
                     "type": "integer",
                     "minimum": 1
+                }
+            }
+        },
+        "httpapi.themeConfigRequest": {
+            "type": "object",
+            "required": [
+                "value",
+                "version"
+            ],
+            "properties": {
+                "value": {
+                    "type": "object"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 0
                 }
             }
         },
@@ -11604,6 +11914,17 @@ const docTemplate = `{
                 },
                 "style": {
                     "type": "string"
+                }
+            }
+        },
+        "system.ThemeConfig": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "type": "object"
+                },
+                "version": {
+                    "type": "integer"
                 }
             }
         },

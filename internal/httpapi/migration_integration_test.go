@@ -194,7 +194,13 @@ func TestMigrationUpgrade(t *testing.T) {
 		t.Fatalf("cannot verify historical %s: %v", previous, err)
 	}
 	history[61] = fstest.MapFS{previous: &fstest.MapFile{Data: data}}
-	for version := int64(33); version <= 61; version++ {
+	const latest = "00062_baseinit.sql"
+	data, err = exec.Command("git", "show", "e592aab394526c116088c4a7565755e8086e82f7:migrations/"+latest).Output()
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != "4a9c7db53022aabf121536c287cea699f38b236db5eca75e7935360015bbcfed" {
+		t.Fatalf("cannot verify historical %s: %v", latest, err)
+	}
+	history[62] = fstest.MapFS{latest: &fstest.MapFile{Data: data}}
+	for version := int64(33); version <= 62; version++ {
 		if version == 60 { // Never released.
 			continue
 		}
@@ -318,8 +324,35 @@ func TestMigrationUpgrade(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if version >= 61 {
+				if _, err := db.ExecContext(ctx, `INSERT INTO sys_parameter(key,value_type,value,version) VALUES
+					('ui.home_theme','JSON','{"palette":"mint","portrait":"large","navigation":true,"motion":true,"username":false,"bio":true,"links":false,"profile":false,"messages":true,"designer":"test","shortcuts":[{"text":"Home","url":"/"}],"extension":{"css":"body{}"}}',7),
+					('ui.console_theme','JSON','{"console":{"appearance":"dark","light":"default","dark":"graphite","allow_appearance":false,"allow_theme":false},"personal":{"appearance":"light","light":"default","dark":"default","allow_appearance":false,"allow_theme":false},"custom":[]}',4),
+					('ui.unrelated','JSON','{}',2)`); err != nil {
+					t.Fatal(err)
+				}
+				if version == 62 {
+					if _, err := db.ExecContext(ctx, `UPDATE sys_parameter SET value=(value::jsonb || '{"enabled":true}')::text WHERE key='ui.home_theme'`); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			if applied, err := p.Up(ctx); err != nil || len(applied) != 1 {
 				t.Fatalf("upgrade: %v %v", applied, err)
+			}
+			if version >= 61 {
+				var ok bool
+				err := db.QueryRowContext(ctx, `SELECT
+					(SELECT value=to_jsonb($1::boolean) AND version=7 FROM sys_config WHERE type='site' AND key='home_enabled')
+					AND (SELECT count(*)=5 AND bool_and(version=7 AND NOT (value ? 'enabled')) FROM sys_config WHERE type='theme')
+					AND (SELECT value->>'designer'='test' FROM sys_config WHERE type='theme' AND key='footer')
+					AND (SELECT value->'extension'->>'css'='body{}' FROM sys_config WHERE type='theme' AND key='extension')
+					AND (SELECT count(*)=3 AND bool_and(version=4) FROM sys_config WHERE type='console')
+					AND NOT EXISTS (SELECT FROM sys_parameter WHERE key IN ('ui.home_theme','ui.console_theme'))
+					AND EXISTS (SELECT FROM sys_parameter WHERE key='ui.unrelated' AND version=2)`, version == 62).Scan(&ok)
+				if err != nil || !ok {
+					t.Fatal("theme migration", err)
+				}
 			}
 			if version >= 59 {
 				var kept bool

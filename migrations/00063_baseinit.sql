@@ -20,7 +20,7 @@ DECLARE
     ];
 BEGIN
     SELECT COALESCE(max(version_id), 0) INTO prior_version FROM goose_db_version WHERE is_applied;
-    IF prior_version NOT IN (0, 61) AND prior_version NOT BETWEEN 33 AND 59 THEN
+    IF prior_version NOT IN (0, 61, 62) AND prior_version NOT BETWEEN 33 AND 59 THEN
         RAISE EXCEPTION 'unsupported Zelior schema version %', prior_version;
     END IF;
 
@@ -4126,7 +4126,66 @@ $features$;
 -- +goose StatementEnd
 
 -- A batch can record multiple operations under one request ID.
-CREATE INDEX sys_operation_log_request_idx ON sys_operation_log (request_id);
+CREATE INDEX IF NOT EXISTS sys_operation_log_request_idx ON sys_operation_log (request_id);
+
+CREATE TABLE sys_config (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    type varchar(64) NOT NULL CHECK (type ~ '^[a-z][a-z0-9_]*$'),
+    key varchar(100) NOT NULL CHECK (key ~ '^[a-z][a-z0-9_]*$'),
+    value jsonb NOT NULL,
+    version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (type, key),
+    CHECK (type <> 'site' OR key <> 'home_enabled' OR jsonb_typeof(value) = 'boolean')
+);
+
+-- Share the field mapping between upgrades and subsequent saves. Empty
+-- groups replace previously saved optional fields when an editor clears them.
+-- +goose StatementBegin
+CREATE FUNCTION split_theme_config(scope text, doc jsonb)
+RETURNS TABLE (type text, key text, value jsonb)
+LANGUAGE sql IMMUTABLE STRICT AS $split$
+    SELECT 'console', e.key, e.value FROM jsonb_each(doc) e WHERE scope = 'console'
+    UNION ALL
+    SELECT 'site', 'home_enabled', coalesce(doc->'enabled', 'false'::jsonb) WHERE scope = 'home'
+    UNION ALL
+    SELECT 'theme', g.name, coalesce(parts.fields, '{}'::jsonb)
+    FROM unnest(ARRAY['appearance','profile','shortcuts','footer','extension']) g(name)
+    LEFT JOIN (
+        SELECT CASE WHEN e.key IN ('username','bio','links','profile','messages') THEN 'profile'
+                    WHEN e.key IN ('designer','footer') THEN 'footer'
+                    WHEN e.key IN ('shortcuts','extension') THEN e.key
+                    ELSE 'appearance' END AS name,
+               jsonb_object_agg(e.key, e.value) AS fields
+        FROM jsonb_each(doc - 'enabled') e GROUP BY 1
+    ) parts ON parts.name = g.name
+    WHERE scope = 'home'
+$split$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+DO $config$
+BEGIN
+    LOCK TABLE sys_parameter IN SHARE ROW EXCLUSIVE MODE;
+    IF EXISTS (SELECT FROM sys_parameter WHERE key IN ('ui.home_theme','ui.console_theme')
+        AND (value_type <> 'JSON' OR jsonb_typeof(value::jsonb) <> 'object'
+             OR (key = 'ui.console_theme' AND NOT (value::jsonb ?& ARRAY['console','personal','custom'])))) THEN
+        RAISE EXCEPTION 'invalid legacy theme parameter, check ui.home_theme and ui.console_theme';
+    END IF;
+
+    INSERT INTO sys_config (type, key, value, version, created_at, updated_at)
+    SELECT c.type, c.key, c.value, p.version, p.created_at, p.updated_at
+    FROM sys_parameter p CROSS JOIN LATERAL split_theme_config(
+        CASE p.key WHEN 'ui.home_theme' THEN 'home' ELSE 'console' END, p.value::jsonb
+    ) c WHERE p.key IN ('ui.home_theme','ui.console_theme');
+
+    INSERT INTO sys_config (type, key, value) VALUES ('site', 'home_enabled', 'false')
+        ON CONFLICT (type, key) DO NOTHING;
+    DELETE FROM sys_parameter WHERE key IN ('ui.home_theme','ui.console_theme');
+END;
+$config$;
+-- +goose StatementEnd
 
 -- +goose Down
 -- +goose StatementBegin

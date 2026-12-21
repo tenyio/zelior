@@ -7,10 +7,9 @@ import { PageLink } from "@/components/shared/page-link"
 import { PalettePicker } from "@/components/shared/palette-picker"
 import { themes } from "@/components/shared/theme-switch"
 import { Button } from "@/components/ui/button"
-import { api, ApiError, mutationFailure, type Parameter } from "@/lib/api"
+import { api, ApiError, mutationFailure } from "@/lib/api"
 import {
   defaults,
-  themeKey,
   validPalette,
   withManagedPersonalTheme,
   type ThemeSettings,
@@ -27,38 +26,26 @@ type Props = {
   onDraftChange?: (dirty: boolean, saving: boolean) => void
 }
 
-type Snapshot = { row?: Parameter; settings: ThemeSettings }
+type Snapshot = { version: number; settings: ThemeSettings }
 
 async function readSettings(
   token: string,
   signal: AbortSignal
 ): Promise<Snapshot> {
-  // Read the current version from the management API, independent of the runtime cache.
-  for (let page = 1; ; page++) {
-    const result = await api.parameters(
-      token,
-      new URLSearchParams({
-        keyword: themeKey,
-        page: String(page),
-        page_size: "50",
-      }),
-      signal
-    )
-    const row = result.data.find((p) => p.key === themeKey)
-    if (row) {
-      const settings: ThemeSettings = JSON.parse(row.value)
-      if (
-        row.value_type !== "JSON" ||
-        !settings?.console ||
-        !settings.personal ||
-        !Array.isArray(settings.custom) ||
-        !settings.custom.every(validPalette)
-      )
-        throw new Error("Invalid theme settings")
-      return { row, settings: withManagedPersonalTheme(settings) }
-    }
-    if (page * result.page_size >= result.total) return { settings: defaults }
-  }
+  const { value, version } = await api.themeConfig<ThemeSettings>(
+    token,
+    "console",
+    signal
+  )
+  if (value === null) return { version, settings: defaults }
+  if (
+    !value.console ||
+    !value.personal ||
+    !Array.isArray(value.custom) ||
+    !value.custom.every(validPalette)
+  )
+    throw new Error("Invalid theme settings")
+  return { version, settings: withManagedPersonalTheme(value) }
 }
 
 export default function ThemeSettingsPage({
@@ -95,7 +82,7 @@ export default function ThemeSettingsPage({
           setError(
             reason instanceof ApiError
               ? reason.message
-              : "无法读取主题配置，请检查连接和控制台主题参数。"
+              : "无法读取主题配置，请检查连接和控制台主题配置。"
           )
       })
     return () => controller.abort()
@@ -106,22 +93,12 @@ export default function ThemeSettingsPage({
     setBusy(true)
     onDraftChange?.(true, true)
     setSaved(false)
-    const row = snapshot.row
-    const value = JSON.stringify(settings)
     try {
-      const result = row
-        ? await api.updateParameter(token, row.id, {
-            version: row.version,
-            value,
-            description: row.description,
-          })
-        : await api.createParameter(token, {
-            key: themeKey,
-            value_type: "JSON",
-            value,
-            description: "控制台和个人中心的主题设置",
-          })
-      setSnapshot({ row: result.data, settings })
+      const { version } = await api.saveThemeConfig(token, "console", {
+        version: snapshot.version,
+        value: settings,
+      })
+      setSnapshot({ version, settings })
       setDraft(undefined)
       onDraftChange?.(false, false)
       setSaved(true)

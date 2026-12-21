@@ -67,6 +67,31 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 	if params.CacheStats().Loads != 0 || dicts.CacheStats().Loads != 0 {
 		t.Fatal("warm cache was not shared")
 	}
+	const homePath = "/api/v1/settings/themes/home"
+	const homeKey = "theme-config:home"
+	const theme = `{"palette":"mint","portrait":"medium","navigation":true,"motion":true,"username":true,"bio":true,"links":true,"profile":true,"messages":true}`
+	if params.HomeTheme(ctx) != nil || params.ThemeCacheStats().Loads != 0 {
+		t.Fatal("missing home theme should be shared after warmup")
+	}
+	req("PUT", homePath, map[string]any{"version": 1, "value": json.RawMessage(theme)}, admin, 200)
+	entry(homeKey, true)
+	if home := params.HomeTheme(ctx); home == nil || home.Enabled || home.Palette != "mint" {
+		t.Fatalf("unexpected theme after first save: %+v", home)
+	}
+	previousTheme := entry(homeKey, false)
+	req("PATCH", homePath, map[string]any{"version": 1, "enabled": true}, admin, 409)
+	if entry(homeKey, false) != previousTheme {
+		t.Fatal("stale write invalidated the active theme")
+	}
+	req("PATCH", homePath, map[string]any{"version": 2, "enabled": true}, admin, 200)
+	entry(homeKey, true)
+	if home := params.HomeTheme(ctx); home == nil || !home.Enabled || home.Palette != "mint" {
+		t.Fatalf("second instance missed switch change: %+v", home)
+	}
+	var count int64
+	if err := f.db.Table("sys_config").Where("type='theme' AND version=2").Count(&count).Error; err != nil || count != 5 {
+		t.Fatal("switch-only update rewrote theme groups", count, err)
+	}
 	path := parameters + "/" + items[0].ID
 	const pkey = "parameter:cache_a"
 	original := entry(pkey, false)

@@ -1,4 +1,4 @@
-import { colorRGB,defaultHomeTheme,shortcutFavicon,footerURL,isHomeTheme,normalizeColor,parseColor,readHomeTheme,sameHomeTheme,serializeHomeTheme } from "../src/lib/home-theme.ts"
+import { colorRGB,defaultHomeTheme,shortcutFavicon,footerURL,isHomeTheme,normalizeColor,parseColor,readHomeTheme,sameHomeTheme,homeThemeUpdate } from "../src/lib/home-theme.ts"
 import { siteLocation } from "../src/lib/site-location.ts"
 import { insert, subtree, levels } from "../src/features/content/menu-tree.ts"
 import { retainSelection } from "../src/lib/list-selection.ts"
@@ -138,39 +138,27 @@ test("the public homepage is opt-in and switching it off preserves the theme", (
   assert.deepEqual(inactive, {...configured, enabled:false})
 })
 
-test("disabled homepage saves the 0.0.2 theme shape even after a beta.1 edit", () => {
-  const {enabled, ...original} = defaultHomeTheme
-  const legacy = {...original, palette:"mint", footer:[{text:"Docs",url:"/docs"}],
-    extension:{css:".enabled { color: red }"}}
-  for (const input of [legacy, {...legacy, enabled:false}, {...legacy, enabled:true}]) {
-    const draft = readHomeTheme(input)
-    const active = JSON.parse(serializeHomeTheme({...draft, enabled:true}))
-    assert.deepEqual(active, {...legacy, enabled:true})
-    const disabled = JSON.parse(serializeHomeTheme({...draft, enabled:false}))
-    assert.deepEqual(disabled, legacy)
-    assert.equal(readHomeTheme(disabled).enabled, enabled)
+test("switch-only saves preserve sparse groups and large extensions", () => {
+  const stored = {
+    palette:"mint", portrait:"medium", navigation:true, motion:true, username:true,
+    bio:true, links:true, profile:true, messages:true, extension:{css:"x".repeat(8192)},
   }
+  const draft = readHomeTheme(stored)
+  assert.deepEqual(homeThemeUpdate(draft,1), {version:1,value:draft})
+  assert.deepEqual(homeThemeUpdate({...draft,enabled:true},2,draft), {version:2,enabled:true})
+  const edited = homeThemeUpdate({...draft, palette:"cloud", extension:{}},3,draft)
+  assert.equal(edited.value.palette, "cloud")
+  assert.deepEqual(edited.value.extension, {})
 })
 
-test("switch-only saves preserve sparse themes at the parameter size limit", () => {
-  const sparse = {
-    palette:"mint", portrait:"medium", navigation:true, motion:true, username:true,
-    bio:true, links:true, profile:true, messages:true, extension:{css:""},
-  }
-  const initial = JSON.stringify({...sparse, enabled:false})
-  sparse.extension.css = "x".repeat(4096 - initial.length)
-  const stored = JSON.stringify({...sparse, enabled:false})
-  const draft = readHomeTheme(JSON.parse(stored))
-  assert.equal(stored.length, 4096)
-  const off = serializeHomeTheme(draft, stored)
-  assert.deepEqual(JSON.parse(off), sparse)
-  const on = serializeHomeTheme({...draft, enabled:true}, off)
-  assert.ok(on.length <= 4096)
-  assert.deepEqual(JSON.parse(on), {...sparse, enabled:true})
-  assert.equal(serializeHomeTheme(draft, on), off)
-  const edited = serializeHomeTheme({...draft, palette:"cloud", extension:{}}, stored)
-  assert.equal(JSON.parse(edited).palette, "cloud")
-  assert.deepEqual(JSON.parse(edited).extension, {})
+test("a full 128 KiB home theme can still be disabled when the version grows", () => {
+  const theme = {...defaultHomeTheme,enabled:true,extension:{css:""}}
+  const bytes = value => Buffer.byteLength(JSON.stringify(value))
+  theme.extension.css = "x".repeat(128*1024 - bytes(homeThemeUpdate(theme,9)))
+  assert.equal(bytes(homeThemeUpdate(theme,9)), 128*1024)
+  const off = homeThemeUpdate({...theme,enabled:false},10,theme)
+  assert.deepEqual(off,{version:10,enabled:false})
+  assert.ok(bytes(off)<64)
 })
 
 test("personal navigation is independent of workspace access", () => {

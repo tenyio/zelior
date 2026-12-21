@@ -343,9 +343,6 @@ export function ExtensionFields({ theme, change }: Props) {
           </label>
         )
       )}
-      <p className="text-xs text-muted-foreground">
-        主题配置已使用 {Array.from(JSON.stringify(theme)).length} / 4096 字符
-      </p>
     </div>
   )
 }

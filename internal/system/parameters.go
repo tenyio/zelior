@@ -35,12 +35,13 @@ var (
 )
 
 type Parameters struct {
-	DB    *gorm.DB
-	cache *cache.Cache[string, parameterValue]
+	DB     *gorm.DB
+	cache  *cache.Cache[string, parameterValue]
+	themes *cache.Cache[string, string]
 }
 
 func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Parameters {
-	return Parameters{DB: db, cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
+	return Parameters{DB: db, themes: newThemeCache(ctx, db, backend), cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
 		Namespace: "parameter", Key: func(key string) string { return key }, Immutable: true, NotFound: ErrParameterNotFound,
 		// Optional system settings may not exist on a fresh installation.
 		// Create, update and delete all invalidate this key after commit.
@@ -54,7 +55,8 @@ func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Para
 	})}
 }
 
-func (p Parameters) CacheStats() cache.Stats { return p.cache.Stats() }
+func (p Parameters) CacheStats() cache.Stats      { return p.cache.Stats() }
+func (p Parameters) ThemeCacheStats() cache.Stats { return p.themes.Stats() }
 
 type Parameter struct {
 	ID          int64     `json:"id,string"`
@@ -151,7 +153,7 @@ func (p Parameters) Get(ctx context.Context, account auth.Account, id int64) (Pa
 
 // Value reads the current business configuration for an internal caller.
 func (p Parameters) Value(ctx context.Context, key string) (value, valueType string, err error) {
-	if len(key) > 100 || !parameterKeyPattern.MatchString(key) {
+	if key == HomeThemeKey || key == UIThemeKey || len(key) > 100 || !parameterKeyPattern.MatchString(key) {
 		return "", "", ErrParameterFields
 	}
 	result, err := p.cache.Get(ctx, key)
@@ -159,6 +161,11 @@ func (p Parameters) Value(ctx context.Context, key string) (value, valueType str
 }
 
 func (p Parameters) Warm(ctx context.Context) error {
+	for _, scope := range []string{"home", "console"} {
+		if _, err := p.themes.Get(ctx, scope); err != nil && !errors.Is(err, ErrParameterNotFound) {
+			return err
+		}
+	}
 	return warmBusinessCache(ctx, p.DB.Table("sys_parameter").Select("id, key"), ErrParameterNotFound, func(ctx context.Context, key string) error {
 		_, _, err := p.Value(ctx, key)
 		return err

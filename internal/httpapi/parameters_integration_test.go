@@ -155,7 +155,7 @@ func TestConsoleThemes(t *testing.T) {
 	operator := f.loginOperator(t)
 	f.grantCreator(t, system.ParameterList, system.ParameterCreate, system.ParameterUpdate, system.ParameterDelete)
 	request := f.requester(t)
-	const path = "/api/v1/parameters"
+	const path = "/api/v1/settings/themes/console"
 	const value = `{"console":{"appearance":"dark","light":"graphite","dark":"custom-sky","allow_appearance":false,"allow_theme":true},"personal":{"appearance":"light","light":"default","dark":"default","allow_appearance":true,"allow_theme":true},"custom":[{"id":"custom-sky","name":"天蓝","base":"flexoki","light":"#123456","dark":"#abcdef"}]}`
 	check := func(want string) {
 		t.Helper()
@@ -195,18 +195,13 @@ func TestConsoleThemes(t *testing.T) {
 		}
 	}
 	check("")
-	create := map[string]string{"key": system.UIThemeKey, "value_type": "JSON", "value": value}
-	request(http.MethodPost, path, create, operator, http.StatusForbidden)
-	response := request(http.MethodPost, path, create, admin, http.StatusCreated)
-	var result struct{ Data system.Parameter }
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	request("GET", path, nil, operator, 403)
+	request("POST", "/api/v1/parameters", map[string]string{"key": system.UIThemeKey, "value_type": "JSON", "value": value}, admin, 400)
+	request("PUT", path, map[string]any{"version": 0, "value": json.RawMessage(value)}, operator, 403)
+	request("PUT", path, map[string]any{"version": 0, "value": json.RawMessage(value)}, admin, 200)
 	check("dark")
-	item := fmt.Sprintf("%s/%d", path, result.Data.ID)
-	change := map[string]any{"version": 1, "value": strings.Replace(value, "dark", "system", 1)}
-	request(http.MethodPatch, item, change, operator, http.StatusForbidden)
-	request(http.MethodDelete, item+"?version=1", nil, operator, http.StatusForbidden)
+	change := map[string]any{"version": 1, "value": json.RawMessage(strings.Replace(value, "dark", "system", 1))}
+	request("PUT", path, change, operator, 403)
 	for _, invalid := range []string{
 		strings.Replace(value, "custom-sky", "custom-missing", 1),
 		strings.Replace(value, "#abcdef", "url(https://example.org)", 1),
@@ -215,13 +210,12 @@ func TestConsoleThemes(t *testing.T) {
 		strings.Replace(value, "dark", "unknown", 1),
 		strings.Replace(value, "天蓝", `天蓝","css":"x`, 1),
 	} {
-		request(http.MethodPatch, item, map[string]any{"version": 1, "value": invalid}, admin, http.StatusBadRequest)
+		request("PUT", path, map[string]any{"version": 1, "value": json.RawMessage(invalid)}, admin, http.StatusBadRequest)
 	}
-	request(http.MethodPatch, item, change, admin, http.StatusOK)
-	request(http.MethodPatch, item, change, admin, http.StatusConflict)
+	request("PUT", path, change, admin, http.StatusOK)
+	request("PUT", path, change, admin, http.StatusConflict)
 	check("system")
-	request(http.MethodDelete, item+"?version=2", nil, admin, http.StatusNoContent)
-	check("")
+	request("GET", path, nil, admin, 200)
 }
 
 func TestHomeTheme(t *testing.T) {
@@ -229,7 +223,7 @@ func TestHomeTheme(t *testing.T) {
 	operator := f.loginOperator(t)
 	f.grantCreator(t, system.ParameterList, system.ParameterCreate, system.ParameterUpdate, system.ParameterDelete)
 	req := f.requester(t)
-	const path = "/api/v1/parameters"
+	const path = "/api/v1/settings/themes/home"
 	const value = `{"palette":"mint","portrait":"large","navigation":false,"designer":"Zelior","motion":false,"username":false,"bio":true,"links":false,"profile":false,"messages":true}`
 	check := func(want string) {
 		t.Helper()
@@ -243,21 +237,26 @@ func TestHomeTheme(t *testing.T) {
 		}
 	}
 	check("")
-	input := map[string]string{"key": system.HomeThemeKey, "value_type": "JSON", "value": value, "description": "private description"}
-	req("POST", path, input, operator, 403)
-	created := req("POST", path, input, admin, 201)
-	var result struct{ Data system.Parameter }
-	if err := json.Unmarshal(created.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	item := fmt.Sprintf("%s/%d", path, result.Data.ID)
+	req("GET", path, nil, operator, 403)
+	req("GET", path, nil, admin, 200)
+	req("PATCH", path, map[string]any{"version": 1, "enabled": true}, admin, 400)
+	input := map[string]string{"key": system.HomeThemeKey, "value_type": "JSON", "value": value}
+	req("POST", "/api/v1/parameters", input, operator, 403)
+	req("POST", "/api/v1/parameters", input, admin, 400)
+	req("PUT", path, map[string]any{"version": 1, "value": json.RawMessage(value)}, admin, 200)
 	check(value)
 	next := strings.TrimSuffix(strings.Replace(value, "mint", "cloud", 1), "}") + `,"stellar":"239deg 29% 54%","satellite":"203.45deg 40.09% 57.45%","colorful":true,"avatar_breathing":true,"footer":[{"text":"Guide","url":"/guide","icon":"/files/2026/12/guide.png"}],"shortcuts":[{"text":"Source","url":"https://example.org","icon":"brand-github"},{"text":"Docs","url":"/guide","icon":"/files/2026/12/guide.png"},{"text":"Auto","url":"/"}],"extension":{"css":"body{}","js":"void 0","header":"Hello","footer":"Docs"}}`
 	next = strings.Replace(next, `{"palette"`, `{"enabled":true,"palette"`, 1)
-	change := map[string]any{"version": 1, "value": next}
-	req("PATCH", item, change, operator, 403)
-	req("DELETE", item+"?version=1", nil, operator, 403)
+	change := map[string]any{"version": 2, "value": json.RawMessage(next)}
+	req("PUT", path, change, operator, 403)
 	for _, bad := range []string{
+		strings.Replace(value, `"mint"`, `"mint","extension":null`, 1),
+		strings.Replace(value, `"mint"`, `"mint","extension":{"css":null}`, 1),
+		strings.Replace(value, `"mint"`, `"mint","shortcuts":null`, 1),
+		strings.Replace(value, `"mint"`, `"mint","footer":null`, 1),
+		strings.Replace(value, `"mint"`, `"mint","footer":[{"text":"Docs","url":null}]`, 1),
+		strings.Replace(next, `"enabled":true`, `"Enabled":true`, 1),
+		strings.Replace(next, "body{}", `\u0000`, 1),
 		strings.Replace(next, `"enabled":true`, `"enabled":"true"`, 1),
 		strings.Replace(next, `"enabled":true`, `"enabled":null`, 1),
 		strings.Replace(value, "mint", "other", 1),
@@ -278,18 +277,91 @@ func TestHomeTheme(t *testing.T) {
 		strings.Replace(value, `"links":false,`, "", 1),
 		strings.Replace(value, `"mint"`, `"mint","css":"other"`, 1),
 	} {
-		req("PATCH", item, map[string]any{"version": 1, "value": bad}, admin, 400)
+		req("PUT", path, map[string]any{"version": 2, "value": json.RawMessage(bad)}, admin, 400)
 	}
 	check(value)
-	req("PATCH", item, change, admin, 200)
-	req("PATCH", item, change, admin, 409)
+	req("PUT", path, change, admin, 200)
+	req("PUT", path, change, admin, 409)
 	check(next)
 	legacy := strings.Replace(next, `"navigation":false,"designer":"Zelior"`, `"hills":false,"icons":true`, 1)
-	req("PATCH", item, map[string]any{"version": 2, "value": legacy}, admin, 200)
+	req("PUT", path, map[string]any{"version": 3, "value": json.RawMessage(legacy)}, admin, 200)
 	check(strings.Replace(next, `"navigation":false,"designer":"Zelior"`, `"navigation":true,"designer":""`, 1))
 	disabled := strings.Replace(next, `"enabled":true`, `"enabled":false`, 1)
-	req("PATCH", item, map[string]any{"version": 3, "value": disabled}, admin, 200)
+	req("PUT", path, map[string]any{"version": 4, "value": json.RawMessage(disabled)}, admin, 200)
 	check(strings.Replace(next, `"enabled":true,`, "", 1))
-	req("DELETE", item+"?version=4", nil, admin, 204)
-	check("")
+	large := strings.Replace(next, "body{}", strings.Repeat("x", 8192), 1)
+	req("PUT", path, map[string]any{"version": 5, "value": json.RawMessage(large)}, admin, 200)
+	check(large)
+	req("PUT", path, map[string]any{"version": 6, "value": json.RawMessage(value)}, admin, 200)
+	check(value)
+	// A failed success audit must roll back both the switch and all theme parts.
+	if err := f.db.Exec(`ALTER TABLE sys_operation_log ADD CONSTRAINT reject_config_audit
+		CHECK (target_type <> 'CONFIG' OR result <> 'SUCCESS') NOT VALID`).Error; err != nil {
+		t.Fatal(err)
+	}
+	req("PUT", path, map[string]any{"version": 7, "value": json.RawMessage(next)}, admin, 503)
+	req("PATCH", path, map[string]any{"version": 7, "enabled": true}, admin, 503)
+	saved := req("GET", path, nil, admin, 200)
+	var result struct{ Data system.ThemeConfig }
+	if err := json.Unmarshal(saved.Body.Bytes(), &result); err != nil || result.Data.Version != 7 || !strings.Contains(string(result.Data.Value), `"enabled":false`) {
+		t.Fatalf("audit rollback: %s", saved.Body)
+	}
+	check(value)
+}
+
+func TestHomeThemeSwitchAtBodyLimit(t *testing.T) {
+	f, admin := newAdminFixture(t)
+	operator := f.loginOperator(t)
+	f.grantCreator(t, system.ParameterList, system.ParameterUpdate)
+	req := f.requester(t)
+	const path = "/api/v1/settings/themes/home"
+	doc := map[string]any{
+		"enabled": true, "palette": "mint", "portrait": "medium", "navigation": true,
+		"motion": true, "username": true, "bio": true, "links": true, "profile": true, "messages": true,
+		"extension": map[string]string{"css": ""},
+	}
+	input := map[string]any{"version": 1, "value": doc}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := strings.Repeat("x", 128*1024-len(raw))
+	doc["extension"] = map[string]string{"css": css + "x"}
+	req("PUT", path, input, admin, 413)
+	doc["extension"] = map[string]string{"css": css}
+	req("PUT", path, input, admin, 200)
+	update := map[string]any{"version": 2, "enabled": false}
+	req("PATCH", path, update, operator, 403)
+	req("PATCH", path, map[string]any{"version": 2, "enabled": nil}, admin, 400)
+	req("PATCH", path, update, admin, 200)
+	req("PATCH", path, update, admin, 409)
+	for _, enabled := range []bool{false, true} {
+		if enabled {
+			req("PATCH", path, map[string]any{"version": 3, "enabled": true}, admin, 200)
+		}
+		theme := f.parameters.HomeTheme(t.Context())
+		if theme == nil || theme.Enabled != enabled || theme.Extension == nil || theme.Extension.CSS != css {
+			t.Fatal("switch lost theme data")
+		}
+	}
+}
+
+func TestLegacyThemeOptionalNulls(t *testing.T) {
+	f, admin := newAdminFixture(t)
+	const path = "/api/v1/settings/themes/home"
+	const legacy = `{"palette":"mint","portrait":"medium","navigation":true,"motion":true,"username":true,"bio":true,"links":true,"profile":true,"messages":true,"extension":{"css":null,"header":"kept"},"footer":[{"text":"Docs","url":null}],"shortcuts":null}`
+	if err := f.db.Exec(`INSERT INTO sys_config(type,key,value,version)
+		SELECT type,key,value,8 FROM split_theme_config('home',?::jsonb) WHERE type='theme'`, legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := f.requester(t)
+	var result struct{ Data system.ThemeConfig }
+	if err := json.Unmarshal(req("GET", path, nil, admin, 200).Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	got := string(result.Data.Value)
+	if result.Data.Version != 8 || strings.Contains(got, ":null") || !strings.Contains(got, `"header":"kept"`) || !strings.Contains(got, `"text":"Docs"`) {
+		t.Fatal(got)
+	}
+	req("PUT", path, result.Data, admin, 200)
 }

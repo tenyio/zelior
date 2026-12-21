@@ -207,19 +207,16 @@ export function readHomeTheme(value: unknown): HomeTheme | undefined {
   return isHomeTheme(theme) ? theme : undefined
 }
 
-// 0.0.2 rejects unknown theme fields, even when the switch is false.
-// Missing enabled already means off in the current reader.
-export function serializeHomeTheme(theme: HomeTheme, savedValue?: string) {
-  const enabled = theme.enabled || undefined
-  if (savedValue) {
-    // A switch-only edit must not expand defaults into a near-limit theme.
-    const stored = JSON.parse(savedValue)
-    const previous = readHomeTheme(stored)
-    if (previous && sameHomeTheme({ ...previous, enabled: theme.enabled }, theme)) {
-      return JSON.stringify({ ...stored, enabled })
-    }
+// A switch-only save never resubmits the presentation or expands legacy defaults.
+export function homeThemeUpdate(
+  theme: HomeTheme,
+  version: number,
+  stored?: HomeTheme
+): { version: number; enabled: boolean } | { version: number; value: HomeTheme } {
+  if (stored && sameHomeTheme({ ...stored, enabled: theme.enabled }, theme)) {
+    return { version, enabled: theme.enabled }
   }
-  return JSON.stringify({ ...theme, enabled })
+  return { version, value: theme }
 }
 
 export function sameHomeTheme(a: HomeTheme, b: HomeTheme) {

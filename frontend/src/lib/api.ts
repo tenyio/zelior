@@ -264,7 +264,19 @@ export type BatchResource = "users" | "roles" | "dict-types" | "jobs" | "paramet
 export type BatchOperation = "ENABLED" | "DISABLED" | "DELETE"
 export type BatchRecord = { id: string; version: number; status?: string; enabled?: boolean }
 
+type ThemeConfig<T> = { value: T; version: number }
+type ThemeScope = "home" | "console"
+
 export const api = {
+  async themeConfig<T>(token: string, scope: ThemeScope, signal: AbortSignal) {
+    return (await request<{ data: ThemeConfig<T | null> }>(`/settings/themes/${scope}`, { token, signal })).data
+  },
+  async saveThemeConfig<T extends object>(token: string, scope: ThemeScope, body: ThemeConfig<T>) {
+    return (await request<{ data: ThemeConfig<T> }>(`/settings/themes/${scope}`, { token, method: "PUT", body })).data
+  },
+  async setHomeEnabled(token: string, body: { version: number; enabled: boolean }) {
+    return (await request<{ data: ThemeConfig<object> }>("/settings/themes/home", { token, method: "PATCH", body })).data
+  },
   batch(token: string, resource: BatchResource, operation: BatchOperation, rows: BatchRecord[]) {
     const path = typeof resource === "string" ? "/" + resource : dictionaryPath(resource.dictionary)
     const items = rows.map(({ id, version }) => ({ id, version }))
