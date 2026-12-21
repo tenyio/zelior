@@ -1,4 +1,4 @@
-import { colorRGB,defaultHomeTheme,shortcutFavicon,footerURL,isHomeTheme,normalizeColor,parseColor,readHomeTheme,sameHomeTheme } from "../src/lib/home-theme.ts"
+import { colorRGB,defaultHomeTheme,shortcutFavicon,footerURL,isHomeTheme,normalizeColor,parseColor,readHomeTheme,sameHomeTheme,serializeHomeTheme } from "../src/lib/home-theme.ts"
 import { siteLocation } from "../src/lib/site-location.ts"
 import { insert, subtree, levels } from "../src/features/content/menu-tree.ts"
 import { retainSelection } from "../src/lib/list-selection.ts"
@@ -136,6 +136,41 @@ test("the public homepage is opt-in and switching it off preserves the theme", (
   assert.equal(active.enabled, true)
   assert.equal(sameHomeTheme(active, inactive), false)
   assert.deepEqual(inactive, {...configured, enabled:false})
+})
+
+test("disabled homepage saves the 0.0.2 theme shape even after a beta.1 edit", () => {
+  const {enabled, ...original} = defaultHomeTheme
+  const legacy = {...original, palette:"mint", footer:[{text:"Docs",url:"/docs"}],
+    extension:{css:".enabled { color: red }"}}
+  for (const input of [legacy, {...legacy, enabled:false}, {...legacy, enabled:true}]) {
+    const draft = readHomeTheme(input)
+    const active = JSON.parse(serializeHomeTheme({...draft, enabled:true}))
+    assert.deepEqual(active, {...legacy, enabled:true})
+    const disabled = JSON.parse(serializeHomeTheme({...draft, enabled:false}))
+    assert.deepEqual(disabled, legacy)
+    assert.equal(readHomeTheme(disabled).enabled, enabled)
+  }
+})
+
+test("switch-only saves preserve sparse themes at the parameter size limit", () => {
+  const sparse = {
+    palette:"mint", portrait:"medium", navigation:true, motion:true, username:true,
+    bio:true, links:true, profile:true, messages:true, extension:{css:""},
+  }
+  const initial = JSON.stringify({...sparse, enabled:false})
+  sparse.extension.css = "x".repeat(4096 - initial.length)
+  const stored = JSON.stringify({...sparse, enabled:false})
+  const draft = readHomeTheme(JSON.parse(stored))
+  assert.equal(stored.length, 4096)
+  const off = serializeHomeTheme(draft, stored)
+  assert.deepEqual(JSON.parse(off), sparse)
+  const on = serializeHomeTheme({...draft, enabled:true}, off)
+  assert.ok(on.length <= 4096)
+  assert.deepEqual(JSON.parse(on), {...sparse, enabled:true})
+  assert.equal(serializeHomeTheme(draft, on), off)
+  const edited = serializeHomeTheme({...draft, palette:"cloud", extension:{}}, stored)
+  assert.equal(JSON.parse(edited).palette, "cloud")
+  assert.deepEqual(JSON.parse(edited).extension, {})
 })
 
 test("personal navigation is independent of workspace access", () => {

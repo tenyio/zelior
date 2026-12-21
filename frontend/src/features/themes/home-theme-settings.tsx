@@ -36,12 +36,13 @@ import {
   parseColor,
   portraits,
   sameHomeTheme,
+  serializeHomeTheme,
   type HomeTheme,
 } from "@/lib/home-theme"
 import { ThemeColors, FooterFields, ExtensionFields } from "./home-fields"
 import { cn } from "@/lib/utils"
 
-type Snapshot = { row?: Parameter; theme: HomeTheme }
+type Snapshot = { row?: Parameter; theme: HomeTheme; explicitOff?: boolean }
 const groups = ["基本样式", "主页设置", "快捷导航", "底部", "扩展设置"] as const
 const devices = [
   { name: "桌面端", icon: Monitor, width: 1280, height: 720 },
@@ -66,10 +67,11 @@ async function readTheme(
     )
     const row = result.data.find((item) => item.key === homeThemeKey)
     if (row) {
-      const theme = readHomeTheme(JSON.parse(row.value))
+      const stored = JSON.parse(row.value)
+      const theme = readHomeTheme(stored)
       if (row.value_type !== "JSON" || !theme)
         throw new Error("Invalid home theme")
-      return { row, theme }
+      return { row, theme, explicitOff: stored.enabled === false }
     }
     if (page * result.page_size >= result.total)
       return { theme: defaultHomeTheme }
@@ -314,6 +316,14 @@ export default function HomeThemeSettings({
   const [role, setRole] = useState(0)
   const [device, setDevice] = useState(0)
   const dirty = !!snapshot && !sameHomeTheme(snapshot.theme, draft)
+  // Allow removing an explicit false saved by beta.1 without toggling the
+  // public homepage on, and without treating a clean form as unsaved.
+  const canSave = dirty || snapshot?.explicitOff
+  const theme =
+    draft.designer === snapshot?.theme.designer
+      ? draft
+      : { ...draft, designer: draft.designer.trim() }
+  const value = serializeHomeTheme(theme, snapshot?.row?.value)
   const { prompt, confirmLeave } = useUnsavedChanges(dirty, saving, true)
   const invalid =
     !parseColor(draft.stellar) || !parseColor(draft.satellite)
@@ -326,7 +336,7 @@ export default function HomeThemeSettings({
               (row) => !row.text.trim() || !footerURL(row.url ?? "")
             )
           ? "请填写底部信息文本并检查链接格式。"
-          : Array.from(JSON.stringify(draft)).length > 4096
+          : Array.from(value).length > 4096
             ? "主题配置超过 4096 字符，请精简后保存。"
             : ""
   const disabled =
@@ -362,11 +372,9 @@ export default function HomeThemeSettings({
     setSaved(false)
   }
   async function save() {
-    if (invalid || !dirty || disabled || !snapshot) return
+    if (invalid || !canSave || disabled || !snapshot) return
     setSaving(true)
     setFailure(undefined)
-    const theme = { ...draft, designer: draft.designer.trim() }
-    const value = JSON.stringify(theme)
     const { row } = snapshot
     try {
       const result = row
@@ -457,7 +465,7 @@ export default function HomeThemeSettings({
         <HeaderButton
           variant="default"
           onClick={() => void save()}
-          disabled={disabled || !dirty || !!invalid}
+          disabled={disabled || !canSave || !!invalid}
         >
           {saving ? "保存中…" : "保存"}
         </HeaderButton>
