@@ -26,11 +26,11 @@ type UISettings struct {
 
 func (p Parameters) UISettings(ctx context.Context) UISettings {
 	settings := UISettings{AppName: "Zelior", DefaultPageSize: 10}
-	if value, err := p.String(ctx, UIAppNameKey); err == nil {
-		settings.AppName = value
-	}
-	if size, err := p.Int(ctx, UIDefaultPageSizeKey); err == nil {
-		settings.DefaultPageSize = int(size)
+	if p.settings != nil {
+		if basic, err := p.settings.Get(ctx, basicGroup); err == nil {
+			settings.AppName = basic.AppName
+			settings.DefaultPageSize = basic.PageSize
+		}
 	}
 	settings.Theme = p.themeSettings(ctx)
 	return settings

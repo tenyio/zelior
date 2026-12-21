@@ -118,7 +118,7 @@ func TestSiteSettings(t *testing.T) {
 	req("PUT", notify+"/sms", sms, admin, 409)
 	data := req("GET", notify, nil, admin, 200).Body.String()
 	var plain int
-	if err := f.db.Raw("SELECT count(*) FROM site_notifier WHERE settings::text LIKE '%sample-%' OR credentials LIKE '%sample-%'").Row().Scan(&plain); err != nil || plain > 0 || strings.Contains(data, "sample-") || strings.Count(data, `"has_secret":true`) != 2 {
+	if err := f.db.Raw("SELECT count(*) FROM sys_config c LEFT JOIN sys_secret s ON s.name=c.secret_ref WHERE c.type='notification' AND (c.value::text LIKE '%sample-%' OR s.ciphertext LIKE '%sample-%')").Row().Scan(&plain); err != nil || plain > 0 || strings.Contains(data, "sample-") || strings.Count(data, `"has_secret":true`) != 2 {
 		t.Fatal("credential handling", err)
 	}
 	req("POST", phone, map[string]string{"phone": "+85255550123"}, user, 400)
@@ -499,6 +499,10 @@ func TestNotificationSettingsMatrix(t *testing.T) {
 	req("PUT", email, map[string]any{"version": 2, "enabled": false, "clear_secret": true}, admin, 204)
 	if n := read(); n.Email.Enabled || n.Email.HasSecret || n.SMS.Enabled || n.SMS.HasSecret {
 		t.Fatal("clearing credentials")
+	}
+	var remaining int
+	if err := f.db.Raw("SELECT count(*) FROM sys_secret WHERE name IN ('notification.sms','notification.email')").Row().Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatal("cleared credentials still present", remaining, err)
 	}
 	req("POST", sms+"/test", map[string]any{"version": 5, "destination": "13800000234"}, admin, 400)
 	req("POST", email+"/test", map[string]any{"version": 3, "destination": "sink@example.test"}, admin, 400)

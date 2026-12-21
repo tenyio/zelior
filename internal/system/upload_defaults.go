@@ -55,11 +55,11 @@ func (m Content) available(p AttachmentFolder) bool {
 func (m Content) UploadSettings(ctx context.Context, a auth.Account) (UploadSettings, error) {
 	out := UploadSettings{Groups: []UploadChoice{}, Policies: []UploadChoice{}}
 	err := readAuthorized(m.DB, ctx, a, SettingsRead, func(tx *gorm.DB) error {
-		if err := tx.Raw("SELECT * FROM site_upload_defaults").Scan(&out.Defaults).Error; err != nil {
+		if err := tx.Raw("SELECT * FROM upload_config").Scan(&out.Defaults).Error; err != nil {
 			return err
 		}
 		var rows []AttachmentFolder
-		if err := tx.Raw("SELECT * FROM site_storage_policy ORDER BY id").Scan(&rows).Error; err != nil {
+		if err := tx.Raw("SELECT * FROM storage_policy_config ORDER BY id").Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, p := range rows {
@@ -84,14 +84,18 @@ func (m Content) SaveDefaults(ctx context.Context, a auth.Account, req string, d
 				continue
 			}
 			var p AttachmentFolder
-			if err := affected(tx.Raw("SELECT * FROM site_storage_policy WHERE id=? FOR SHARE", *id).Scan(&p)); err != nil {
+			if err := affected(tx.Raw("SELECT * FROM storage_policy_config WHERE id=? FOR SHARE", *id).Scan(&p)); err != nil {
 				return 0, err
 			}
 			if !m.available(p) {
 				return 0, ErrStorage
 			}
 		}
-		return 1, affected(tx.Exec("UPDATE site_upload_defaults SET admin_policy=?,admin_group=?,personal_policy=?,personal_group=?,avatar_policy=?,version=version+1 WHERE version=?", d.AdminPolicy, d.AdminGroup, d.PersonalPolicy, d.PersonalGroup, d.AvatarPolicy, d.Version))
+		return 1, saveConfig(tx, "attachment", "upload", d.Version, map[string]any{
+			"console":  map[string]any{"policy_id": d.AdminPolicy, "group_id": d.AdminGroup},
+			"personal": map[string]any{"policy_id": d.PersonalPolicy, "group_id": d.PersonalGroup},
+			"avatar":   map[string]any{"policy_id": d.AvatarPolicy},
+		}, "")
 	})
 }
 func checkDefault(tx *gorm.DB, policy bool, id int64) error {
@@ -100,7 +104,7 @@ func checkDefault(tx *gorm.DB, policy bool, id int64) error {
 		predicate = "? IN (admin_policy,personal_policy,avatar_policy)"
 	}
 	var used bool
-	if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM site_upload_defaults WHERE "+predicate+")", id).Row().Scan(&used); err != nil {
+	if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM upload_config WHERE "+predicate+")", id).Row().Scan(&used); err != nil {
 		return err
 	}
 	if used {
@@ -124,7 +128,7 @@ func (m Content) PersonalOptions(ctx context.Context, a auth.Account) (PersonalO
 		}
 		return tx.Raw(`SELECT avatar_policy IS NOT NULL AS can_avatar,personal_policy IS NOT NULL AS can_upload,
  COALESCE((SELECT f.public_path FROM site_user_avatar v JOIN site_attachment f ON f.id=v.attachment_id WHERE v.user_id=?),'') AS avatar,
- COALESCE((SELECT (settings->>'enabled')::boolean FROM site_notifier WHERE channel='sms'),false) AS sms FROM site_upload_defaults`, a.ID).Scan(&out).Error
+ COALESCE((SELECT (value->>'enabled')::boolean FROM sys_config WHERE type='notification' AND key='sms'),false) AS sms FROM upload_config`, a.ID).Scan(&out).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	return out, err
 }

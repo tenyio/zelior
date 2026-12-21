@@ -26,11 +26,13 @@ func TestEmailAccounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	enabled := func(v string) { sql("UPDATE sys_parameter SET value=? WHERE key='sys.user.register.enabled'", v) }
+	enabled := func(v string) {
+		sql("UPDATE sys_config SET value=jsonb_set(value,'{email_enabled}',?::jsonb) WHERE type='user' AND key='registration'", v)
+	}
 	req("POST", send, input, "", 403)
 	enabled("true")
 	req("POST", send, input, "", 403)
-	sql("UPDATE sys_parameter SET value='true' WHERE key='sys.user.register.open'")
+	sql("UPDATE sys_config SET value=jsonb_set(value,'{enabled}','true') WHERE type='user' AND key='registration'")
 	req("POST", send, map[string]string{"email": "no@example.test", "purpose": "register"}, "", 400)
 	req("POST", send, input, "", 200)
 	req("POST", send, input, "", 429)
@@ -38,9 +40,9 @@ func TestEmailAccounts(t *testing.T) {
 	enabled("false")
 	req("POST", register, data, "", 403)
 	enabled("true")
-	sql("UPDATE sys_parameter SET value='SUPER_ADMIN' WHERE key='sys.user.register.role'")
+	sql("UPDATE sys_config SET value=jsonb_set(value,'{default_role}',to_jsonb('SUPER_ADMIN'::text)) WHERE type='user' AND key='registration'")
 	req("POST", register, data, "", 403)
-	sql("UPDATE sys_parameter SET value='REGISTERED_USER' WHERE key='sys.user.register.role'")
+	sql("UPDATE sys_config SET value=jsonb_set(value,'{default_role}',to_jsonb('REGISTERED_USER'::text)) WHERE type='user' AND key='registration'")
 	sql("UPDATE sys_dict_type SET status='DISABLED' WHERE code='sys_email_domain'")
 	req("POST", register, data, "", 400)
 	sql("UPDATE sys_dict_type SET status='ENABLED' WHERE code='sys_email_domain'")

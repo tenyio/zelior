@@ -200,7 +200,13 @@ func TestMigrationUpgrade(t *testing.T) {
 		t.Fatalf("cannot verify historical %s: %v", latest, err)
 	}
 	history[62] = fstest.MapFS{latest: &fstest.MapFile{Data: data}}
-	for version := int64(33); version <= 62; version++ {
+	const configBase = "00063_baseinit.sql"
+	data, err = exec.Command("git", "show", "d0b6663eb4cf3f4ca58c6093d0f3f2fe438d2a58:migrations/"+configBase).Output()
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != "a11f859406f40a76ca7dd848ce6183fe1e7b14daac2d0f73f3f26c61cd8840a9" {
+		t.Fatalf("cannot verify historical %s: %v", configBase, err)
+	}
+	history[63] = fstest.MapFS{configBase: &fstest.MapFile{Data: data}}
+	for version := int64(33); version <= 63; version++ {
 		if version == 60 { // Never released.
 			continue
 		}
@@ -324,7 +330,7 @@ func TestMigrationUpgrade(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if version >= 61 {
+			if version == 61 || version == 62 {
 				if _, err := db.ExecContext(ctx, `INSERT INTO sys_parameter(key,value_type,value,version) VALUES
 					('ui.home_theme','JSON','{"palette":"mint","portrait":"large","navigation":true,"motion":true,"username":false,"bio":true,"links":false,"profile":false,"messages":true,"designer":"test","shortcuts":[{"text":"Home","url":"/"}],"extension":{"css":"body{}"}}',7),
 					('ui.console_theme','JSON','{"console":{"appearance":"dark","light":"default","dark":"graphite","allow_appearance":false,"allow_theme":false},"personal":{"appearance":"light","light":"default","dark":"default","allow_appearance":false,"allow_theme":false},"custom":[]}',4),
@@ -337,17 +343,27 @@ func TestMigrationUpgrade(t *testing.T) {
 					}
 				}
 			}
+			if version == 63 {
+				_, err = db.ExecContext(ctx, `UPDATE site_notifier SET settings='{"enabled":true,"host":"smtp.test"}',credentials='encrypted-fixture',version=8 WHERE channel='email';
+				INSERT INTO site_storage_policy(name,provider,prefix,connection) VALUES('migrated-policy','minio','migrated','encrypted-policy');
+				UPDATE site_upload_defaults SET admin_policy=1,personal_policy=1,personal_group=1,avatar_policy=1,version=4;
+				UPDATE sys_parameter SET value='admin，Foo,测试',version=6 WHERE key='sys.user.register.reserved';
+				INSERT INTO sys_config(type,key,value,version) VALUES('theme','profile','{"bio":false}',12);`)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			if applied, err := p.Up(ctx); err != nil || len(applied) != 1 {
 				t.Fatalf("upgrade: %v %v", applied, err)
 			}
-			if version >= 61 {
+			if version == 61 || version == 62 {
 				var ok bool
 				err := db.QueryRowContext(ctx, `SELECT
 					(SELECT value=to_jsonb($1::boolean) AND version=7 FROM sys_config WHERE type='site' AND key='home_enabled')
 					AND (SELECT count(*)=5 AND bool_and(version=7 AND NOT (value ? 'enabled')) FROM sys_config WHERE type='theme')
 					AND (SELECT value->>'designer'='test' FROM sys_config WHERE type='theme' AND key='footer')
 					AND (SELECT value->'extension'->>'css'='body{}' FROM sys_config WHERE type='theme' AND key='extension')
-					AND (SELECT count(*)=3 AND bool_and(version=4) FROM sys_config WHERE type='console')
+					AND (SELECT count(*)=3 AND bool_and(version=4) FROM sys_config WHERE type='console' AND key IN ('console','custom','personal'))
 					AND NOT EXISTS (SELECT FROM sys_parameter WHERE key IN ('ui.home_theme','ui.console_theme'))
 					AND EXISTS (SELECT FROM sys_parameter WHERE key='ui.unrelated' AND version=2)`, version == 62).Scan(&ok)
 				if err != nil || !ok {
@@ -389,7 +405,7 @@ func TestMigrationUpgrade(t *testing.T) {
 			}
 			if version >= 46 {
 				var count int
-				if err = db.QueryRowContext(ctx, "SELECT count(*) FROM site_attachment a JOIN site_storage_policy p ON p.id=a.policy_id WHERE a.object_key='stable' AND a.storage_path='uploads/stable' AND a.public_path LIKE '/files/____/__/____-__-__-stable.png' AND p.options='{}' AND p.connection=''").Scan(&count); err != nil || count != 1 {
+				if err = db.QueryRowContext(ctx, "SELECT count(*) FROM site_attachment a JOIN site_storage_policy p ON p.id=a.policy_id WHERE a.object_key='stable' AND a.storage_path='uploads/stable' AND a.public_path LIKE '/files/____/__/____-__-__-stable.png' AND p.options='{}' AND p.secret_ref IS NULL").Scan(&count); err != nil || count != 1 {
 					t.Fatal("lost legacy attachment", err)
 				}
 			}
@@ -408,13 +424,27 @@ func TestMigrationUpgrade(t *testing.T) {
 					t.Fatal("avatar migration", err)
 				}
 			}
+			if version == 63 {
+				var ok bool
+				err = db.QueryRowContext(ctx, `SELECT
+				EXISTS(SELECT FROM sys_config c JOIN sys_secret s ON s.name=c.secret_ref WHERE type='notification' AND key='email' AND c.version=8 AND value->>'host'='smtp.test' AND s.ciphertext='encrypted-fixture')
+				AND EXISTS(SELECT FROM storage_policy_config WHERE name='migrated-policy' AND connection='encrypted-policy')
+				AND EXISTS(SELECT FROM upload_config WHERE admin_policy=1 AND personal_group=1 AND personal_policy=1 AND avatar_policy=1 AND version=4)
+				AND EXISTS(SELECT FROM sys_config WHERE type='theme' AND key='profile' AND version=12 AND value='{"bio":false}')
+				AND EXISTS(SELECT FROM sys_config WHERE type='user' AND key='registration' AND value->'reserved_names'='["admin","Foo","测试"]' AND version=6)
+				AND NOT EXISTS (SELECT FROM sys_parameter WHERE required)
+				AND to_regclass('site_upload_defaults') IS NULL AND to_regclass('site_notifier') IS NULL`).Scan(&ok)
+				if err != nil || !ok {
+					t.Fatal("00063 settings migration", err)
+				}
+			}
 			var open bool
-			if err = db.QueryRowContext(ctx, "SELECT value::boolean FROM sys_parameter WHERE key='sys.user.register.open' AND required").Scan(&open); err != nil || open != (version == 53) {
+			if err = db.QueryRowContext(ctx, "SELECT value::boolean FROM parameter_catalog WHERE key='sys.user.register.open' AND required").Scan(&open); err != nil || open != (version == 53) {
 				t.Fatal("registration state", open, err)
 			}
 			var code string
-			err = db.QueryRowContext(ctx, `SELECT activation_code_hash FROM sys_user WHERE username='pending' AND NOT email_verified AND verified_phone=CASE WHEN $1 THEN '+8613800000000' ELSE '' END AND (SELECT value FROM sys_parameter WHERE key='sys.user.login.sms.enabled' AND required)=CASE WHEN $1 THEN 'true' ELSE 'false' END AND (SELECT count(*) FROM sys_parameter WHERE key IN ('sys.user.recover.sms.enabled','sys.user.register.sms.enabled') AND value='false' AND required)=2
- AND (SELECT count(*) FROM site_notifier)=2 AND (SELECT version FROM site_upload_defaults)=1 AND to_regclass('site_menu') IS NOT NULL AND to_regclass('site_attachment') IS NOT NULL AND to_regclass('sys_notification_preference') IS NOT NULL AND to_regclass('sys_login_device') IS NOT NULL AND to_regclass('sys_message') IS NOT NULL AND to_regclass('sys_workspace_layout') IS NOT NULL AND to_regclass('open_auth_code') IS NULL AND to_regclass('sys_business_cache_pending') IS NULL
+			err = db.QueryRowContext(ctx, `SELECT activation_code_hash FROM sys_user WHERE username='pending' AND NOT email_verified AND verified_phone=CASE WHEN $1 THEN '+8613800000000' ELSE '' END AND (SELECT value FROM parameter_catalog WHERE key='sys.user.login.sms.enabled' AND required)=CASE WHEN $1 THEN 'true' ELSE 'false' END AND (SELECT count(*) FROM parameter_catalog WHERE key IN ('sys.user.recover.sms.enabled','sys.user.register.sms.enabled') AND value='false' AND required)=2
+ AND (SELECT count(*) FROM sys_config WHERE type='notification')=2 AND (SELECT count(*) FROM upload_config)=1 AND to_regclass('site_menu') IS NOT NULL AND to_regclass('site_attachment') IS NOT NULL AND to_regclass('sys_notification_preference') IS NOT NULL AND to_regclass('sys_login_device') IS NOT NULL AND to_regclass('sys_message') IS NOT NULL AND to_regclass('sys_workspace_layout') IS NOT NULL AND to_regclass('open_auth_code') IS NULL AND to_regclass('sys_business_cache_pending') IS NULL
  AND to_regclass('open_grant_code_digest_idx') IS NOT NULL
  AND to_regclass('sys_operation_log_request_idx') IS NOT NULL
  AND (SELECT count(*) FROM pg_constraint WHERE conrelid IN ('open_client'::regclass,'open_grant'::regclass,'open_consent'::regclass) AND confrelid IN ('open_application'::regclass,'open_client'::regclass) AND confdeltype='c')=3`, version == 49).Scan(&code)
@@ -436,7 +466,7 @@ func TestMigrationUpgrade(t *testing.T) {
 			if version == 43 {
 				expected = "custom"
 			}
-			if err := db.QueryRowContext(ctx, "SELECT description FROM sys_parameter WHERE key='sys.user.register.role'").Scan(&description); err != nil || description != expected {
+			if err := db.QueryRowContext(ctx, "SELECT description FROM parameter_catalog WHERE key='sys.user.register.role'").Scan(&description); err != nil || description != expected {
 				t.Fatalf("role parameter description %q: %v", description, err)
 			}
 			var restricted bool
@@ -491,8 +521,8 @@ func TestMigrationUpgrade(t *testing.T) {
  AND EXISTS (SELECT 1 FROM sys_user WHERE username='upgrade' AND NOT email_verified AND password_hash='unused' AND session_version=1)
  AND NOT EXISTS (SELECT 1 FROM sys_parameter WHERE key='sys.init.password')
  AND EXISTS (SELECT 1 FROM sys_user WHERE username='pending' AND activation_code_hash='revoked' AND activation_expires_at IS NULL AND password_hash='' AND session_version=2)
- AND EXISTS (SELECT 1 FROM sys_parameter WHERE key='sys.user.register.enabled' AND value='false')
- AND EXISTS (SELECT 1 FROM sys_parameter WHERE key='ui.app_name' AND value='Upgrade')
+ AND EXISTS (SELECT 1 FROM parameter_catalog WHERE key='sys.user.register.enabled' AND value='false')
+ AND EXISTS (SELECT 1 FROM parameter_catalog WHERE key='ui.app_name' AND value='Upgrade')
  AND EXISTS (SELECT 1 FROM open_client WHERE client_id='upgrade')`).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatalf("upgrade postconditions failed: %v", err)

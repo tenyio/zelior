@@ -1,7 +1,7 @@
 import type { Parameter } from "@/lib/api"
 
 export function settingUpdate(row: Parameter, value: string) {
-  return { value, version: row.version, description: row.description }
+  return { key: row.key, value, version: row.version }
 }
 
 export type SettingField = {
@@ -19,21 +19,7 @@ export type SettingEntry = {
 
 export function pendingSettings(id: string, drafts: Map<string, SettingEntry>) {
   const fields = settingsGroups.find((group) => group.id === id)?.fields ?? []
-  const changes = fields.flatMap((field) => drafts.get(field.key) ?? [])
-  // Close the master first, or open it only after every other change succeeds.
-  if (id === "registration") {
-    const order = ({ row, value }: SettingEntry) => {
-      if (row.key === "sys.user.register.open") return value === "true" ? 4 : 0
-      if (
-        row.key === "sys.user.register.role" ||
-        row.key === "sys.user.register.reserved"
-      )
-        return 2
-      return value === "true" ? 3 : 1
-    }
-    changes.sort((a, b) => order(a) - order(b))
-  }
-  return changes
+  return fields.flatMap((field) => drafts.get(field.key) ?? [])
 }
 
 export const settingsGroups: {

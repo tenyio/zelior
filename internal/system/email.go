@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -64,13 +65,17 @@ func checkDomain(tx *gorm.DB, email string) error {
 }
 
 // Read policy from PostgreSQL even if the display cache has not expired.
-// Registration holds the shared policy lock and parameter row locks until commit.
+// Registration holds the shared policy lock and configuration row locks until commit.
 func checkReservedName(tx *gorm.DB, name string) error {
-	var reserved string
-	if err := tx.Raw("SELECT value FROM sys_parameter WHERE key=? FOR SHARE", ReservedNames).Row().Scan(&reserved); err != nil {
+	var raw []byte
+	if err := tx.Raw("SELECT value->'reserved_names' FROM sys_config WHERE type='user' AND key='registration' FOR SHARE").Row().Scan(&raw); err != nil {
 		return err
 	}
-	for _, entry := range strings.FieldsFunc(reserved, func(r rune) bool { return r == ',' || r == '，' || r == '\n' }) {
+	var reserved []string
+	if err := json.Unmarshal(raw, &reserved); err != nil {
+		return err
+	}
+	for _, entry := range reserved {
 		if strings.EqualFold(strings.TrimSpace(entry), strings.TrimSpace(name)) {
 			return ErrReservedName
 		}
@@ -82,13 +87,16 @@ func registrationRole(tx *gorm.DB) (int64, error) {
 }
 func registrationRoleFor(tx *gorm.DB, key string) (int64, error) {
 	var role int64
-	r := tx.Raw(`SELECT r.id FROM sys_parameter e JOIN sys_parameter p ON p.key=? JOIN sys_parameter gate ON gate.key=? AND gate.value_type='BOOLEAN' AND gate.value='true'
- JOIN sys_role r ON r.code=p.value
- WHERE e.key=? AND e.value='true' AND e.value_type='BOOLEAN' AND p.value_type='STRING'
+	field := "email_enabled"
+	if key == SMSRegisterEnabled {
+		field = "sms_enabled"
+	}
+	r := tx.Raw(`SELECT r.id FROM sys_config c JOIN sys_role r ON r.code=c.value->>'default_role'
+ WHERE c.type='user' AND c.key='registration' AND c.value->'enabled'='true'::jsonb AND c.value->?::text='true'::jsonb
  AND r.code<>'SUPER_ADMIN' AND r.status='ENABLED'
  AND EXISTS(SELECT 1 FROM sys_setup_state WHERE id=1 AND initialized_at IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM sys_role_permission WHERE role_id=r.id)
- FOR SHARE OF e,p,r,gate`, RegisterRole, RegistrationOpen, key).Scan(&role)
+ FOR SHARE OF c,r`, field).Scan(&role)
 	if r.Error != nil {
 		return 0, r.Error
 	}
@@ -160,14 +168,11 @@ func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip stri
 			return 0, err
 		}
 	}
-	ttl, err := p.Int(ctx, CodeTTL)
+	timing, err := p.settings.Get(ctx, verificationGroup)
 	if err != nil {
 		return 0, err
 	}
-	interval, err := p.Int(ctx, CodeInterval)
-	if err != nil {
-		return 0, err
-	}
+	ttl, interval := timing.TTL, timing.Interval
 	err = u.Codes.Issue(ctx, challenge(purpose, email, actor), ip, ttl, interval, func(code string) error {
 		// Unknown recipients have the same response and rate limits.
 		if purpose == Recover && actor.ID == 0 {

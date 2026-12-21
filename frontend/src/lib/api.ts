@@ -425,6 +425,16 @@ export const api = {
       })
     ).data
   },
+  settingsParameters(token: string, signal: AbortSignal) {
+    return request<{ data: Parameter[] }>("/settings/parameters", { token, signal })
+  },
+  saveSettingsParameters(token: string, changes: Pick<Parameter, "key" | "version" | "value">[]) {
+    return request<{ data: Parameter[] }>("/settings/parameters", {
+      method: "PUT",
+      token,
+      body: { changes },
+    })
+  },
   parameters(token: string, params: URLSearchParams, signal: AbortSignal) {
     return request<ListPage<Parameter>>(`/parameters?${params}`, {
       token,

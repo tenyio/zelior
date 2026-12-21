@@ -292,42 +292,26 @@ test("resend cooldown follows the recipient across forms and expires after the s
   assert.equal(codeCooldown(email), 0)
 })
 
-test("a section save isolates other drafts and applies a role before allowing signups", () => {
+test("a section save includes all its drafts in one request", async t => {
   const enabled = "sys.user.register.enabled"
   const role = "sys.user.register.role"
-  const drafts = new Map([[enabled, { row: { key: enabled }, value: "true" }],
-    [role, { row: { key: role }, value: "REGISTERED_USER" }],
+  const drafts = new Map([[enabled, { row: { key: enabled, version: 1 }, value: "true" }],
+    [role, { row: { key: role, version: 2 }, value: "REGISTERED_USER" }],
     ["ui.app_name", { row: { key: "ui.app_name" }, value: "Test" }]])
-  const keys = id => pendingSettings(id, drafts).map(entry => entry.row.key)
-  assert.deepEqual(keys("registration"), [role, enabled])
-  assert.deepEqual(keys("basic"), ["ui.app_name"])
-  assert.deepEqual(keys("verification"), [])
-  drafts.get(enabled).value = "false"
-  assert.deepEqual(keys("registration"), [enabled, role])
-  const sms = "sys.user.register.sms.enabled"
-  drafts.set(sms, { row: { key: sms }, value: "true" })
-  assert.deepEqual(keys("registration"), [enabled, role, sms])
-  const gate = "sys.user.register.open", names = "sys.user.register.reserved"
-  drafts.set(gate, { row: { key: gate }, value: "true" })
-  drafts.set(names, {row: {key:names}, value:"root"})
-  assert.deepEqual(keys("registration"), [enabled,names,role,sms,gate])
-  drafts.get(gate).value="false"
-  assert.equal(keys("registration")[0],gate)
+  const pending = pendingSettings("registration", drafts)
+  assert.deepEqual(pendingSettings("basic", drafts).map(entry => entry.row.key), ["ui.app_name"])
+  assert.deepEqual(pendingSettings("verification", drafts), [])
   assert.equal(filterSettings("邮箱域名")[0].id,"registration")
   assert.equal(filterSettings("注册设置")[0].id, "registration")
-})
-
-test("system settings only patch the selected value with its current description and version", async t => {
-  const row = { id: "8", key: "ui.default_page_size", value: "10", description: "默认分页", version: 3 }
-  const saved = { ...row, value: "20", version: 4 }
+  const changes = [{ key: enabled, value: "true", version: 1 }, { key: role, value: "REGISTERED_USER", version: 2 }]
   t.mock.method(globalThis, "fetch", async (path, options) => {
-    assert.equal(path, "/api/v1/parameters/8")
-    assert.equal(options.method, "PATCH")
-    assert.deepEqual(JSON.parse(options.body), { value: "20", description: "默认分页", version: 3 })
-    return Response.json({ data: saved })
+    assert.equal(path, "/api/v1/settings/parameters")
+    assert.equal(options.method, "PUT")
+    assert.deepEqual(JSON.parse(options.body), { changes })
+    return Response.json({ data: changes })
   })
-  const result = await api.updateParameter("token", row.id, settingUpdate(row, "20"))
-  assert.deepEqual(result.data, saved)
+  const result = await api.saveSettingsParameters("token", pending.map(({row,value}) => settingUpdate(row,value)))
+  assert.deepEqual(result.data, changes)
 })
 
 test("log detail links preserve a single encoded ID", () => {

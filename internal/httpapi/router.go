@@ -63,6 +63,7 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 	RegisterUsers(router, services.Auth, services.Users, origin)
 	RegisterRoles(router, services.Auth, services.Roles, origin)
 	RegisterParameters(router, services.Auth, services.Parameters, origin)
+	registerBuiltinSettings(router, services, origin)
 	registerThemeConfig(router, services, origin)
 	RegisterDictionaries(router, services.Auth, services.Dictionaries, origin)
 

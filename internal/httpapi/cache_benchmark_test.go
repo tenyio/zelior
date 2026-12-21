@@ -2,10 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,7 +29,12 @@ func BenchmarkBusinessCache(b *testing.B) {
 	pool.SetMaxOpenConns(24)
 	pool.SetMaxIdleConns(24)
 	var queries atomic.Int64
-	if err := f.db.Callback().Query().Before("gorm:query").Register("benchmark:count", func(*gorm.DB) { queries.Add(1) }); err != nil {
+	count := func(*gorm.DB) { queries.Add(1) }
+	if err := f.db.Callback().Query().Before("gorm:query").Register("benchmark:count", count); err != nil {
+		b.Fatal(err)
+	}
+	// Raw(...).Row() for grouped settings uses a different GORM callback from Find.
+	if err := f.db.Callback().Row().Before("gorm:row").Register("benchmark:count", count); err != nil {
 		b.Fatal(err)
 	}
 	for _, mode := range []string{"postgres", "memory", "redis"} {
@@ -38,7 +44,8 @@ func BenchmarkBusinessCache(b *testing.B) {
 					ctx := b.Context()
 					backend := cache.Backend{}
 					if mode == "redis" {
-						backend = cache.Backend{Redis: f.client, Prefix: fmt.Sprintf("%s:%d:%d", f.prefix, workers, b.N)}
+						// The two UI fields share one document. Every sample must start cold.
+						backend = cache.Backend{Redis: f.client, Prefix: f.prefix + ":" + rand.Text()}
 					}
 					p, d := system.NewParameters(ctx, f.db, backend), system.NewDictionaries(ctx, f.db, backend)
 					read := func() (any, error) {
@@ -79,6 +86,9 @@ func BenchmarkBusinessCache(b *testing.B) {
 					close(start)
 					wg.Wait()
 					b.StopTimer()
+					if queries.Load() == 0 {
+						b.Fatal("no SELECT observed for a cold sample")
+					}
 					after := f.client.PoolStats()
 					b.ReportMetric(float64(after.Hits+after.Misses-before.Hits-before.Misses), "redis-checkouts")
 					b.ReportMetric(float64(queries.Load()), "selects")
@@ -100,17 +110,28 @@ func BenchmarkBusinessCache(b *testing.B) {
 func benchmarkDirect(ctx context.Context, db *gorm.DB, key string) (any, error) {
 	db = db.WithContext(ctx)
 	if strings.HasPrefix(key, "ui.") {
-		var row system.Parameter
-		err := db.Table("sys_parameter").Select("value", "value_type").Where("key = ?", key).Take(&row).Error
-		return row.Value, err
-	}
-	rows := []system.DictionaryOption{}
-	err := db.Transaction(func(tx *gorm.DB) error {
-		var kind system.DictionaryType
-		if err := tx.Table("sys_dict_type").Where("code = ? AND status = 'ENABLED'", key).Take(&kind).Error; err != nil {
-			return err
+		var raw []byte
+		if err := db.Raw("SELECT value FROM sys_config WHERE type=? AND key=?", "console", "basic").Row().Scan(&raw); err != nil {
+			return nil, err
 		}
-		return tx.Table("sys_dict_item").Select("value, label").Where("type_id = ? AND status = 'ENABLED'", kind.ID).Order("sort_order, id").Find(&rows).Error
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		var settings system.UISettings
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			return nil, err
+		}
+		if key == system.UIAppNameKey {
+			return settings.AppName, nil
+		}
+		return strconv.Itoa(settings.DefaultPageSize), nil
+	}
+	// Match Dictionaries.readOptions: one statement for the type and its items.
+	var rows []system.DictionaryOption
+	err := db.Raw(`SELECT coalesce(i.value, '') AS value, coalesce(i.label, '') AS label
+		FROM sys_dict_type t
+		LEFT JOIN sys_dict_item i ON i.type_id = t.id AND i.status = 'ENABLED'
+		WHERE t.code = ? AND t.status = 'ENABLED'
+		ORDER BY i.sort_order, i.id`, key).Scan(&rows).Error
+	if len(rows) == 1 && rows[0].Value == "" {
+		rows = rows[:0]
+	}
 	return rows, err
 }

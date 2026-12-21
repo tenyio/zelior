@@ -87,7 +87,7 @@ func (m Content) Library(ctx context.Context, actor auth.Account, f FileFilter) 
 	out := Library{Files: []Attachment{}, Groups: []AttachmentFolder{}, Policies: []AttachmentFolder{}, Uploaders: []string{}}
 	err := readAuthorized(m.DB, ctx, actor, AttachmentList, func(tx *gorm.DB) error {
 		var d UploadDefaults
-		if err := tx.Raw("SELECT admin_policy,admin_group FROM site_upload_defaults").Scan(&d).Error; err != nil {
+		if err := tx.Raw("SELECT admin_policy,admin_group FROM upload_config").Scan(&d).Error; err != nil {
 			return err
 		}
 		out.AdminPolicy = d.AdminPolicy
@@ -95,7 +95,7 @@ func (m Content) Library(ctx context.Context, actor auth.Account, f FileFilter) 
 		if err := tx.Raw("SELECT g.*,count(a.id) AS count FROM site_attachment_group g LEFT JOIN site_attachment a ON a.group_id=g.id AND NOT a.is_avatar AND NOT a.s3_detached GROUP BY g.id ORDER BY g.id").Scan(&out.Groups).Error; err != nil {
 			return err
 		}
-		if err := tx.Raw("SELECT p.*,count(a.id) AS count FROM site_storage_policy p LEFT JOIN site_attachment a ON a.policy_id=p.id AND NOT a.is_avatar AND NOT a.s3_detached GROUP BY p.id ORDER BY p.id").Scan(&out.Policies).Error; err != nil {
+		if err := tx.Raw("SELECT p.*,COALESCE(a.count,0) AS count FROM storage_policy_config p LEFT JOIN (SELECT policy_id,count(*) AS count FROM site_attachment WHERE NOT is_avatar AND NOT s3_detached GROUP BY policy_id) a ON a.policy_id=p.id ORDER BY p.id").Scan(&out.Policies).Error; err != nil {
 			return err
 		}
 		manage := auth.Authorize(tx, actor, AttachmentPolicyManage) == nil
@@ -182,7 +182,7 @@ type FolderInput struct {
 
 func queueDeletion(tx *gorm.DB, where string, args ...any) error {
 	return tx.Exec(`INSERT INTO site_object_cleanup(object_key,provider,path,connection)
- SELECT a.object_key,p.provider,a.storage_path,p.connection FROM site_attachment a JOIN site_storage_policy p ON p.id=a.policy_id WHERE `+where, args...).Error
+ SELECT a.object_key,p.provider,a.storage_path,p.connection FROM site_attachment a JOIN storage_policy_config p ON p.id=a.policy_id WHERE `+where, args...).Error
 }
 func (m Content) Folder(ctx context.Context, a auth.Account, req, op string, id int64, in FolderInput, remove bool) (int64, error) {
 	policy := op == AttachmentPolicyManage
@@ -255,7 +255,13 @@ func (m Content) Folder(ctx context.Context, a auth.Account, req, op string, id 
 				return 0, err
 			}
 		}
-		return id, affected(tx.Exec("DELETE FROM "+table+" WHERE id=?", id))
+		if err := affected(tx.Exec("DELETE FROM "+table+" WHERE id=?", id)); err != nil {
+			return 0, err
+		}
+		if policy {
+			return id, dropSecret(tx, policySecret(id))
+		}
+		return id, nil
 	})
 	return id, err
 }
@@ -313,7 +319,7 @@ func (m Content) upload(ctx context.Context, a auth.Account, req, name string, p
 			return err
 		}
 		if op == PersonalUpload {
-			if err := tx.Raw("SELECT * FROM site_upload_defaults").Scan(&defaults).Error; err != nil {
+			if err := tx.Raw("SELECT * FROM upload_config").Scan(&defaults).Error; err != nil {
 				return err
 			}
 			id := defaults.PersonalPolicy
@@ -330,7 +336,7 @@ func (m Content) upload(ctx context.Context, a auth.Account, req, name string, p
 		if err := groupExists(tx, group); err != nil {
 			return err
 		}
-		if err := affected(tx.Raw("SELECT * FROM site_storage_policy WHERE id=? FOR KEY SHARE", policy).Scan(&store)); err != nil {
+		if err := affected(tx.Raw("SELECT * FROM storage_policy_config WHERE id=? FOR KEY SHARE", policy).Scan(&store)); err != nil {
 			return err
 		}
 		if op == PersonalUpload && !m.available(store) {
@@ -387,7 +393,7 @@ func (m Content) upload(ctx context.Context, a auth.Account, req, name string, p
 			return 0, err
 		}
 		if op == PersonalUpload {
-			if err := affected(tx.Raw("SELECT version FROM site_upload_defaults WHERE version=? FOR SHARE", defaults.Version).Scan(new(int64))); err != nil {
+			if err := affected(tx.Raw("SELECT version FROM upload_config WHERE version=? FOR SHARE", defaults.Version).Scan(new(int64))); err != nil {
 				return 0, err
 			}
 		}
@@ -519,7 +525,7 @@ func (m Content) PublicFile(ctx context.Context, key string) (Attachment, io.Rea
 		return item, nil, ErrContentMissing
 	}
 	var storagePath string
-	row := m.DB.WithContext(ctx).Raw("SELECT a.object_key,a.name,a.media_type,a.created_at,p.provider,a.storage_path,p.connection FROM site_attachment a JOIN site_storage_policy p ON p.id=a.policy_id WHERE "+lookup, key).Row()
+	row := m.DB.WithContext(ctx).Raw("SELECT a.object_key,a.name,a.media_type,a.created_at,p.provider,a.storage_path,p.connection FROM site_attachment a JOIN storage_policy_config p ON p.id=a.policy_id WHERE "+lookup, key).Row()
 	if err := row.Scan(&item.ObjectKey, &item.Name, &item.MediaType, &item.CreatedAt, &store.Provider, &storagePath, &store.Connection); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return item, nil, ErrContentMissing

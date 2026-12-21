@@ -7064,6 +7064,168 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v1/settings/parameters": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "读取系统内置设置",
+                "responses": {
+                    "200": {
+                        "description": "系统设置",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/system.Parameter"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "系统设置"
+                ],
+                "summary": "同一分组的设置一并保存",
+                "parameters": [
+                    {
+                        "description": "变更的字段、值和版本",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.settingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "已提交的字段",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/system.Parameter"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "设置无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话失效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "权限不足",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "设置不存在",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "版本冲突",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "请求体过大",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "415": {
+                        "description": "格式无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "请求频繁",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/settings/themes/home": {
             "patch": {
                 "consumes": [
@@ -9986,6 +10148,22 @@ const docTemplate = `{
                 }
             }
         },
+        "httpapi.settingsRequest": {
+            "type": "object",
+            "required": [
+                "changes"
+            ],
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "maxItems": 11,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/system.SettingChange"
+                    }
+                }
+            }
+        },
         "httpapi.setupState": {
             "type": "object",
             "properties": {
@@ -11864,6 +12042,26 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "integer"
+                }
+            }
+        },
+        "system.SettingChange": {
+            "type": "object",
+            "required": [
+                "key",
+                "value",
+                "version"
+            ],
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
                 }
             }
         },

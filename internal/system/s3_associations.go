@@ -101,7 +101,7 @@ func (m Content) scanBucket(ctx context.Context, p AttachmentFolder, prefix stri
 
 func s3Policies(tx *gorm.DB) ([]AttachmentFolder, error) {
 	var policies []AttachmentFolder
-	err := tx.Raw("SELECT id,name,provider,prefix,connection,version FROM site_storage_policy WHERE provider='minio' ORDER BY id").Scan(&policies).Error
+	err := tx.Raw("SELECT id,name,provider,prefix,connection,version FROM storage_policy_config WHERE provider='minio' ORDER BY id").Scan(&policies).Error
 	return policies, err
 }
 

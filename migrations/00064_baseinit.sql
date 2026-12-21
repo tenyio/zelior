@@ -20,7 +20,7 @@ DECLARE
     ];
 BEGIN
     SELECT COALESCE(max(version_id), 0) INTO prior_version FROM goose_db_version WHERE is_applied;
-    IF prior_version NOT IN (0, 61, 62) AND prior_version NOT BETWEEN 33 AND 59 THEN
+    IF prior_version NOT IN (0, 61, 62, 63) AND prior_version NOT BETWEEN 33 AND 59 THEN
         RAISE EXCEPTION 'unsupported Zelior schema version %', prior_version;
     END IF;
 
@@ -4128,7 +4128,7 @@ $features$;
 -- A batch can record multiple operations under one request ID.
 CREATE INDEX IF NOT EXISTS sys_operation_log_request_idx ON sys_operation_log (request_id);
 
-CREATE TABLE sys_config (
+CREATE TABLE IF NOT EXISTS sys_config (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     type varchar(64) NOT NULL CHECK (type ~ '^[a-z][a-z0-9_]*$'),
     key varchar(100) NOT NULL CHECK (key ~ '^[a-z][a-z0-9_]*$'),
@@ -4143,7 +4143,7 @@ CREATE TABLE sys_config (
 -- Share the field mapping between upgrades and subsequent saves. Empty
 -- groups replace previously saved optional fields when an editor clears them.
 -- +goose StatementBegin
-CREATE FUNCTION split_theme_config(scope text, doc jsonb)
+CREATE OR REPLACE FUNCTION split_theme_config(scope text, doc jsonb)
 RETURNS TABLE (type text, key text, value jsonb)
 LANGUAGE sql IMMUTABLE STRICT AS $split$
     SELECT 'console', e.key, e.value FROM jsonb_each(doc) e WHERE scope = 'console'
@@ -4167,6 +4167,7 @@ $split$;
 -- +goose StatementBegin
 DO $config$
 BEGIN
+    IF EXISTS (SELECT FROM goose_db_version WHERE version_id=63 AND is_applied) THEN RETURN; END IF;
     LOCK TABLE sys_parameter IN SHARE ROW EXCLUSIVE MODE;
     IF EXISTS (SELECT FROM sys_parameter WHERE key IN ('ui.home_theme','ui.console_theme')
         AND (value_type <> 'JSON' OR jsonb_typeof(value::jsonb) <> 'object'
@@ -4186,6 +4187,110 @@ BEGIN
 END;
 $config$;
 -- +goose StatementEnd
+
+-- 00064. Keep encrypted bytes intact. Only the owning service knows how to
+-- open them, using the original channel / storage encryption context.
+CREATE TABLE sys_secret (
+    name text PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 160),
+    ciphertext text NOT NULL CHECK (ciphertext <> ''),
+    version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE sys_config ADD COLUMN secret_ref text REFERENCES sys_secret(name),
+    ADD COLUMN parameter_meta jsonb CHECK (jsonb_typeof(parameter_meta)='object');
+ALTER TABLE site_storage_policy ADD COLUMN secret_ref text REFERENCES sys_secret(name);
+
+INSERT INTO sys_secret(name,ciphertext,version)
+SELECT 'storage.policy.' || id,connection,version FROM site_storage_policy WHERE connection<>'';
+UPDATE site_storage_policy SET secret_ref='storage.policy.' || id WHERE connection<>'';
+ALTER TABLE site_storage_policy DROP COLUMN connection;
+
+-- A correlated lookup keeps the policy rows lockable, including legacy
+-- policies that have no connection. Cleanup jobs retain their own snapshot.
+CREATE VIEW storage_policy_config AS
+SELECT p.*, coalesce((SELECT ciphertext FROM sys_secret WHERE name=p.secret_ref),'') AS connection
+FROM site_storage_policy p;
+
+INSERT INTO sys_secret(name,ciphertext,version)
+SELECT 'notification.' || channel,credentials,version FROM site_notifier WHERE credentials<>'';
+INSERT INTO sys_config(type,key,value,version,secret_ref)
+SELECT 'notification',channel,settings - ARRAY['version','has_secret','secret','access_id','clear_secret'],
+       version,CASE WHEN credentials<>'' THEN 'notification.' || channel END
+FROM site_notifier;
+DROP TABLE site_notifier;
+
+INSERT INTO sys_config(type,key,value,version)
+SELECT 'attachment','upload',jsonb_build_object(
+    'console',jsonb_build_object('policy_id',admin_policy,'group_id',admin_group),
+    'personal',jsonb_build_object('policy_id',personal_policy,'group_id',personal_group),
+    'avatar',jsonb_build_object('policy_id',avatar_policy)),version
+FROM site_upload_defaults;
+DROP TABLE site_upload_defaults;
+
+CREATE VIEW upload_config AS
+SELECT (value#>>'{console,policy_id}')::bigint AS admin_policy,
+       (value#>>'{console,group_id}')::bigint AS admin_group,
+       (value#>>'{personal,policy_id}')::bigint AS personal_policy,
+       (value#>>'{personal,group_id}')::bigint AS personal_group,
+       (value#>>'{avatar,policy_id}')::bigint AS avatar_policy,version
+FROM sys_config WHERE type='attachment' AND key='upload';
+
+-- Retain the old API IDs, field versions and descriptions as metadata.
+-- Only the grouped documents below contain business values.
+-- +goose StatementBegin
+DO $settings$
+DECLARE
+    migrated integer;
+BEGIN
+    LOCK TABLE sys_parameter IN SHARE ROW EXCLUSIVE MODE;
+    WITH mapping(param,kind,section,field,expected) AS (VALUES
+        ('ui.app_name','console','basic','app_name','STRING'),
+        ('ui.default_page_size','console','basic','default_page_size','INTEGER'),
+        ('sys.user.register.open','user','registration','enabled','BOOLEAN'),
+        ('sys.user.register.enabled','user','registration','email_enabled','BOOLEAN'),
+        ('sys.user.register.sms.enabled','user','registration','sms_enabled','BOOLEAN'),
+        ('sys.user.register.role','user','registration','default_role','STRING'),
+        ('sys.user.register.reserved','user','registration','reserved_names','STRING'),
+        ('sys.user.login.sms.enabled','auth','sms_login','enabled','BOOLEAN'),
+        ('sys.user.recover.sms.enabled','auth','sms_recovery','enabled','BOOLEAN'),
+        ('sys.email.code.ttl','auth','email_verification','ttl','INTEGER'),
+        ('sys.email.code.interval','auth','email_verification','interval','INTEGER')
+    ), source AS (
+        DELETE FROM sys_parameter p USING mapping m
+        WHERE p.key=m.param AND p.value_type=m.expected AND p.required
+        RETURNING p.*,m.kind,m.section,m.field
+    ), grouped AS (
+        INSERT INTO sys_config(type,key,value,version,created_at,updated_at,parameter_meta)
+        SELECT kind,section,jsonb_object_agg(field,
+            CASE WHEN field='reserved_names' THEN to_jsonb(array_remove(regexp_split_to_array(value, E'[,，\\n]'),''))
+                 WHEN value_type='STRING' THEN to_jsonb(value)
+                 WHEN value_type='INTEGER' THEN to_jsonb(value::bigint)
+                 ELSE to_jsonb(value::boolean) END),
+            max(version),min(created_at),max(updated_at),
+            jsonb_object_agg(key,(to_jsonb(source) - ARRAY['key','value','kind','section','required']))
+        FROM source GROUP BY kind,section RETURNING id
+    )
+    SELECT count(*) INTO migrated FROM source;
+    IF migrated <> 11 THEN
+        RAISE EXCEPTION 'expected 11 required settings, found %; check built-in parameter keys and types', migrated;
+    END IF;
+END;
+$settings$;
+-- +goose StatementEnd
+
+-- Read-only projection for the parameter API. Custom parameter IDs continue
+-- to use the same identity sequence, which already covers all legacy IDs.
+CREATE VIEW parameter_catalog AS
+SELECT id,key,value_type,value,description,required,version,created_at,updated_at FROM sys_parameter
+UNION ALL
+SELECT (m.value->>'id')::bigint,m.key,m.value->>'value_type',
+       CASE WHEN m.value->>'field'='reserved_names'
+            THEN array_to_string(ARRAY(SELECT jsonb_array_elements_text(c.value->'reserved_names')),',')
+            ELSE c.value->>(m.value->>'field') END,
+       m.value->>'description',true,(m.value->>'version')::bigint,
+       (m.value->>'created_at')::timestamptz,(m.value->>'updated_at')::timestamptz
+FROM sys_config c CROSS JOIN LATERAL jsonb_each(c.parameter_meta) m;
 
 -- +goose Down
 -- +goose StatementBegin

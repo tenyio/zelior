@@ -48,7 +48,7 @@ type SMSOptions struct {
 
 // Keep the notifier stable through the verification and account write.
 func (u Users) smsChannel(tx *gorm.DB) (Notifier, string, error) {
-	if err := tx.Exec("SELECT 1 FROM site_notifier WHERE channel='sms' FOR SHARE").Error; err != nil {
+	if err := tx.Exec("SELECT 1 FROM sys_config WHERE type='notification' AND key='sms' FOR SHARE").Error; err != nil {
 		return Notifier{}, "", err
 	}
 	return u.channel(tx, "sms", false)
@@ -56,7 +56,18 @@ func (u Users) smsChannel(tx *gorm.DB) (Notifier, string, error) {
 
 func smsSwitch(tx *gorm.DB, key string) (int64, error) {
 	var version int64
-	err := tx.Raw("SELECT version FROM sys_parameter WHERE key=? AND required AND value_type='BOOLEAN' AND value='true' FOR SHARE", key).Scan(&version).Error
+	kind, section, field := "auth", "sms_login", "enabled"
+	switch key {
+	case SMSLoginEnabled:
+	case SMSRecoverEnabled:
+		section = "sms_recovery"
+	case SMSRegisterEnabled:
+		kind, section, field = "user", "registration", "sms_enabled"
+	default:
+		return 0, ErrSMSClosed
+	}
+	err := tx.Raw(`SELECT (parameter_meta->?::text->>'version')::bigint FROM sys_config
+        WHERE type=? AND key=? AND value->?::text='true'::jsonb FOR SHARE`, key, kind, section, field).Scan(&version).Error
 	return version, err
 }
 

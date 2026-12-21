@@ -56,18 +56,8 @@ export default function SystemSettings(props: Props) {
 }
 
 async function readParameters(token: string, signal: AbortSignal) {
-  const wanted = new Set(
-    settingsGroups.flatMap((group) => group.fields.map((field) => field.key))
-  )
-  const rows = new Map<string, Parameter>()
-  for (let page = 1; ; page++) {
-    const query = new URLSearchParams({ page: String(page), page_size: "50" })
-    const result = await api.parameters(token, query, signal)
-    for (const row of result.data)
-      if (wanted.has(row.key)) rows.set(row.key, row)
-    if (rows.size === wanted.size || page * result.page_size >= result.total)
-      return rows
-  }
+  const { data } = await api.settingsParameters(token, signal)
+  return new Map(data.map((row) => [row.key, row]))
 }
 
 function SettingsIndex(props: Props) {
@@ -92,7 +82,6 @@ function SettingsIndex(props: Props) {
   const [saving, setSaving] = useState("")
   const [failure, setFailure] = useState<{
     id: string
-    key: string
     message: string
     stale?: boolean
   }>()
@@ -126,44 +115,39 @@ function SettingsIndex(props: Props) {
     setFailure(undefined)
     setNotice("")
     const pending = pendingSettings(id, drafts)
-    const saved: string[] = []
-    for (const item of pending) {
-      try {
-        const { data } = await api.updateParameter(
-          token,
-          item.row.id,
-          settingUpdate(item.row, item.value)
-        )
-        setRows((current) => new Map(current).set(data.key, data))
-        stage({ ...item, row: data, value: data.value })
-        saved.push(item.field.label)
-      } catch (reason) {
-        if (reason instanceof ApiError && reason.status === 401)
-          onExpired(token)
-        else {
-          const { message, stale } = mutationFailure(reason)
-          const done = saved.length ? saved.join("、") + "已保存。" : ""
-          setFailure({
-            id,
-            key: item.row.key,
-            stale,
-            message: done + "「" + item.field.label + "」" + message,
-          })
-        }
-        setSaving("")
-        if (id === "basic") props.onAccessChange()
-        return
-      }
+    try {
+      const { data } = await api.saveSettingsParameters(
+        token,
+        pending.map(({ row, value }) => settingUpdate(row, value))
+      )
+      setRows((current) => {
+        const next = new Map(current)
+        for (const row of data) next.set(row.key, row)
+        return next
+      })
+      setDrafts((current) => {
+        const next = new Map(current)
+        for (const row of data) next.delete(row.key)
+        return next
+      })
+      if (id === "basic") props.onAccessChange()
+      setNotice(id)
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 401) onExpired(token)
+      else setFailure({ id, ...mutationFailure(reason) })
+    } finally {
+      setSaving("")
     }
-    if (id === "basic") props.onAccessChange()
-    setSaving("")
-    setNotice(id)
   }
 
   function reload() {
     if (failure?.stale) {
-      const stale = drafts.get(failure.key)
-      if (stale) stage({ ...stale, value: stale.row.value })
+      setDrafts((current) => {
+        const next = new Map(current)
+        for (const item of pendingSettings(failure.id, current))
+          next.delete(item.row.key)
+        return next
+      })
     }
     setFailure(undefined)
     props.onAccessChange()
@@ -452,7 +436,7 @@ function SettingsIndex(props: Props) {
                             disabled={
                               !editable ||
                               !!saving ||
-                              (failure?.stale && failure.key === field.key)
+                              (failure?.stale && failure.id === id)
                             }
                             onClick={() => {
                               if (row) {

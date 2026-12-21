@@ -20,7 +20,7 @@ const (
 func (f *integrationFixture) smsSwitch(t *testing.T, token, key string, on bool, status int) {
 	t.Helper()
 	var row system.Parameter
-	if err := f.db.Table("sys_parameter").Where("key=?", key).Take(&row).Error; err != nil {
+	if err := f.db.Table("parameter_catalog").Where("key=?", key).Take(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 	f.requester(t)("PATCH", fmt.Sprintf("/api/v1/parameters/%d", row.ID), map[string]any{"version": row.Version, "value": fmt.Sprint(on)}, token, status)
@@ -180,10 +180,10 @@ func TestSMSAccountPolicies(t *testing.T) {
 	if f.requestSMS(t, number, "login", 200) != "" {
 		t.Fatal("pending user received SMS")
 	}
-	sql("UPDATE sys_parameter SET value='SUPER_ADMIN' WHERE key='sys.user.register.role'")
+	sql("UPDATE sys_config SET value=jsonb_set(value,'{default_role}',to_jsonb('SUPER_ADMIN'::text)) WHERE type='user' AND key='registration'")
 	f.smsOptions(t, true, false)
 	f.requestSMS(t, "13900000002", "register", 403)
-	sql("UPDATE sys_parameter SET value='REGISTERED_USER' WHERE key='sys.user.register.role'")
+	sql("UPDATE sys_config SET value=jsonb_set(value,'{default_role}',to_jsonb('REGISTERED_USER'::text)) WHERE type='user' AND key='registration'")
 	reg["phone"] = "13900000002"
 	reg["code"] = f.requestSMS(t, reg["phone"], "register", 200)
 	f.expireVerification(t, "code")

@@ -24,7 +24,7 @@ func (m Content) AttachmentLinks(ctx context.Context, actor auth.Account, ids []
 	}
 	err := readAuthorized(m.DB, ctx, actor, AttachmentList, func(tx *gorm.DB) error {
 		return tx.Raw(`SELECT a.id,a.size_bytes,a.public_path,a.storage_path,p.provider,p.connection,p.options->>'domain' AS domain
-   FROM site_attachment a JOIN site_storage_policy p ON p.id=a.policy_id WHERE NOT a.s3_detached AND a.id IN ?`, ids).Scan(&rows).Error
+   FROM site_attachment a JOIN storage_policy_config p ON p.id=a.policy_id WHERE NOT a.s3_detached AND a.id IN ?`, ids).Scan(&rows).Error
 	})
 	if err != nil {
 		return nil, err

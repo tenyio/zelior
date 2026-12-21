@@ -62,9 +62,11 @@ type channelRow struct {
 
 func (u Users) channel(tx *gorm.DB, channel string, lock bool) (Notifier, string, error) {
 	var row channelRow
-	q := "SELECT * FROM site_notifier WHERE channel=?"
+	q := `SELECT c.value AS settings,coalesce(s.ciphertext,'') AS credentials,c.version
+        FROM sys_config c LEFT JOIN sys_secret s ON s.name=c.secret_ref
+        WHERE c.type='notification' AND c.key=?`
 	if lock {
-		q += " FOR UPDATE"
+		q += " FOR UPDATE OF c"
 	}
 	if err := affected(tx.Raw(q, channel).Scan(&row)); err != nil {
 		return Notifier{}, "", err
@@ -174,13 +176,11 @@ func (u Users) SaveNotifier(ctx context.Context, a auth.Account, req, channel st
 		if channel == "sms" {
 			id = 2
 		}
-		n.Version = 0
-		n.HasSecret = false
-		data, err := json.Marshal(n)
-		if err != nil {
-			return 0, err
-		}
-		return id, affected(tx.Exec("UPDATE site_notifier SET settings=?::jsonb,credentials=?,version=version+1 WHERE channel=? AND version=?", string(data), raw, channel, in.Version))
+		return id, saveConfig(tx, "notification", channel, in.Version, struct {
+			Notifier
+			Version   *int64 `json:"version,omitempty"`
+			HasSecret *bool  `json:"has_secret,omitempty"`
+		}{Notifier: n}, raw)
 	})
 }
 

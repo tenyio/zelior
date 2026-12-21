@@ -243,7 +243,7 @@ func (m Content) Probe(ctx context.Context, a auth.Account, in ProbeInput) error
 		if in.ID == 0 {
 			return nil
 		}
-		return affected(tx.Raw("SELECT connection FROM site_storage_policy WHERE id=? AND version=? AND provider='minio'", in.ID, in.Version).Scan(&stored))
+		return affected(tx.Raw("SELECT connection FROM storage_policy_config WHERE id=? AND version=? AND provider='minio'", in.ID, in.Version).Scan(&stored))
 	})
 	if err != nil {
 		return err
@@ -314,7 +314,7 @@ func (m Content) savePolicy(tx *gorm.DB, id int64, in FolderInput) (int64, error
 	in.Connection.normalizeEndpoint()
 	var row AttachmentFolder
 	if id != 0 {
-		if err := affected(tx.Raw("SELECT * FROM site_storage_policy WHERE id=? AND version=? FOR UPDATE", id, in.Version).Scan(&row)); err != nil {
+		if err := affected(tx.Raw("SELECT * FROM storage_policy_config WHERE id=? AND version=? FOR UPDATE", id, in.Version).Scan(&row)); err != nil {
 			return 0, err
 		}
 		if in.Provider != "" && in.Provider != row.Provider {
@@ -375,8 +375,16 @@ func (m Content) savePolicy(tx *gorm.DB, id int64, in FolderInput) (int64, error
 		return 0, err
 	}
 	if id == 0 {
-		err = tx.Raw("INSERT INTO site_storage_policy(name,provider,prefix,options,connection) VALUES(?,?,?,?::jsonb,?) RETURNING id", in.Name, in.Provider, in.Prefix, string(raw), encoded).Row().Scan(&id)
+		err = tx.Raw("INSERT INTO site_storage_policy(name,provider,prefix,options) VALUES(?,?,?,?::jsonb) RETURNING id", in.Name, in.Provider, in.Prefix, string(raw)).Row().Scan(&id)
+	} else {
+		err = affected(tx.Exec("UPDATE site_storage_policy SET name=?,prefix=?,options=?::jsonb,version=version+1 WHERE id=? AND version=?", in.Name, in.Prefix, string(raw), id, in.Version))
+	}
+	if err != nil || encoded == "" {
 		return id, err
 	}
-	return id, affected(tx.Exec("UPDATE site_storage_policy SET name=?,prefix=?,options=?::jsonb,connection=?,version=version+1 WHERE id=? AND version=?", in.Name, in.Prefix, string(raw), encoded, id, in.Version))
+	ref := policySecret(id)
+	if err := putSecret(tx, ref, encoded); err != nil {
+		return 0, err
+	}
+	return id, tx.Exec("UPDATE site_storage_policy SET secret_ref=? WHERE id=? AND secret_ref IS DISTINCT FROM ?", ref, id, ref).Error
 }

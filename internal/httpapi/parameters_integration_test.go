@@ -38,7 +38,7 @@ func TestParameters(t *testing.T) {
 		{system.UIDefaultPageSizeKey, "15", "30"},
 	} {
 		var row system.Parameter
-		if err := db.Table("sys_parameter").Where("key = ?", setting.key).Take(&row).Error; err != nil || !row.Required {
+		if err := db.Table("parameter_catalog").Where("key = ?", setting.key).Take(&row).Error; err != nil || !row.Required {
 			t.Fatalf("required seed %s missing: %v", setting.key, err)
 		}
 		path := fmt.Sprintf("%s/%d", parameterAPI, row.ID)
