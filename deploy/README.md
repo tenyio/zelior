@@ -35,9 +35,18 @@
 
 ## GitHub 发布
 
-在 `tenyio/zelior` 的 Actions Secrets 中配置 `DOCKERHUB_TOKEN`，使用 Docker Hub 账号 `tenyon` 的专用读写令牌。发布前完成项目验证，在 GitHub Releases 从已验证的 main 提交发布 `vX.Y.Z` 正式版。
+在 `tenyio/zelior` 的 Actions Secrets 中配置 `DOCKERHUB_TOKEN`，使用 Docker Hub 账号 `tenyon` 的专用读写令牌。在 GitHub Releases 从已验证的 main 提交发布正式版或 Beta 版。
 
-[Build](https://github.com/tenyio/zelior/actions/workflows/docker.yml) 构建 Linux amd64 镜像，检查非 root 用户并用 Trivy 扫描。发现高危、严重漏洞或扫描失败时停止发布。通过后推送 `tenyon/zelior:X.Y.Z`，只有 GitHub 最新正式版同时更新 `latest`。手动在 main 上运行仅构建和检查。预发布版跳过。
+[Build](https://github.com/tenyio/zelior/actions/workflows/docker.yml) 构建 Linux amd64 镜像，检查非 root 用户并用 Trivy 扫描。发现高危、严重漏洞或扫描失败时停止发布。
+
+| GitHub Release | Docker Hub 标签 | 更新 `latest` |
+| --- | --- | --- |
+| 正式版 `vX.Y.Z` | `tenyon/zelior:X.Y.Z` | 仅 GitHub 最新正式版 |
+| 标记为预发布的 `vX.Y.Z-beta.N` | `tenyon/zelior:X.Y.Z-beta.N` | 否 |
+
+其他预发布版跳过。测试 Beta 时请显式指定版本，例如 `docker pull tenyon/zelior:0.0.3-beta.1`。Compose 部署可设置 `ZELIOR_IMAGE=tenyon/zelior:0.0.3-beta.1`，默认仍使用稳定版。
+
+需要补发已发布的 Beta 镜像时，在 Build 的 **Run workflow** 中选择 `main`，在 `beta_tag` 填写完整标签，例如 `v0.0.3-beta.1`。工作流核对 GitHub 预发布状态，从该标签重新构建和检查，只推送对应版本。留空则仅构建和检查 main，不推送镜像。
 
 发布前记录原镜像摘要。回滚时将 `ZELIOR_IMAGE` 设为 `tenyon/zelior@sha256:原摘要` 并重新部署，先确认数据库迁移向后兼容。重跑正式版工作流会重新推送版本标签。
 
