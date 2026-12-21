@@ -11524,7 +11524,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "email": {
-                    "$ref": "#/definitions/system.Notifier"
+                    "$ref": "#/definitions/system.NotifierStatus"
                 },
                 "fallback": {
                     "type": "boolean"
@@ -11533,72 +11533,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "sms": {
-                    "$ref": "#/definitions/system.Notifier"
-                }
-            }
-        },
-        "system.Notifier": {
-            "type": "object",
-            "properties": {
-                "app_id": {
-                    "type": "string"
-                },
-                "enabled": {
-                    "type": "boolean"
-                },
-                "from": {
-                    "type": "string"
-                },
-                "global_signature": {
-                    "type": "string"
-                },
-                "global_template": {
-                    "type": "string"
-                },
-                "has_secret": {
-                    "type": "boolean"
-                },
-                "host": {
-                    "type": "string"
-                },
-                "international": {
-                    "type": "boolean"
-                },
-                "length": {
-                    "type": "integer"
-                },
-                "mode": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "port": {
-                    "type": "integer"
-                },
-                "provider": {
-                    "type": "string"
-                },
-                "region": {
-                    "type": "string"
-                },
-                "server_default": {
-                    "type": "boolean"
-                },
-                "signature": {
-                    "type": "string"
-                },
-                "template": {
-                    "type": "string"
-                },
-                "ttl": {
-                    "type": "integer"
-                },
-                "username": {
-                    "type": "string"
-                },
-                "version": {
-                    "type": "integer"
+                    "$ref": "#/definitions/system.NotifierStatus"
                 }
             }
         },
@@ -11655,6 +11590,74 @@ const docTemplate = `{
                 },
                 "secret": {
                     "type": "string"
+                },
+                "server_default": {
+                    "type": "boolean"
+                },
+                "signature": {
+                    "type": "string"
+                },
+                "template": {
+                    "type": "string"
+                },
+                "ttl": {
+                    "type": "integer"
+                },
+                "username": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "system.NotifierStatus": {
+            "type": "object",
+            "properties": {
+                "app_id": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "global_signature": {
+                    "type": "string"
+                },
+                "global_template": {
+                    "type": "string"
+                },
+                "has_secret": {
+                    "type": "boolean"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "international": {
+                    "type": "boolean"
+                },
+                "length": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "secret_unavailable": {
+                    "type": "boolean"
                 },
                 "server_default": {
                     "type": "boolean"

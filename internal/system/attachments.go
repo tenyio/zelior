@@ -100,7 +100,7 @@ func (m Content) Library(ctx context.Context, actor auth.Account, f FileFilter) 
 		}
 		manage := auth.Authorize(tx, actor, AttachmentPolicyManage) == nil
 		if manage {
-			out.CanStoreKeys = m.Storage.vault != nil || m.Storage.derivedVault != nil
+			out.CanStoreKeys = m.Storage.policies.available()
 		}
 		for i := range out.Policies {
 			p := &out.Policies[i]
@@ -187,8 +187,16 @@ func queueDeletion(tx *gorm.DB, where string, args ...any) error {
 func (m Content) Folder(ctx context.Context, a auth.Account, req, op string, id int64, in FolderInput, remove bool) (int64, error) {
 	policy := op == AttachmentPolicyManage
 	table, target := "site_attachment_group", "ATTACHMENT_GROUP"
+	var recovery *policyRecovery
 	if policy {
 		table, target = "site_storage_policy", "STORAGE_POLICY"
+		if !remove && id != 0 && in.Connection.suppliedKeys() {
+			var err error
+			recovery, err = m.preparePolicyRecovery(ctx, a, id, in)
+			if err != nil {
+				return 0, err
+			}
+		}
 	}
 	err := m.write(ctx, a, req, op, target, func(tx *gorm.DB) (int64, error) {
 		in.Name = strings.TrimSpace(in.Name)
@@ -197,7 +205,7 @@ func (m Content) Folder(ctx context.Context, a auth.Account, req, op string, id 
 		}
 		if id == 0 {
 			if policy {
-				return m.savePolicy(tx, id, in)
+				return m.savePolicy(tx, id, in, nil)
 			} else if err := tx.Raw("INSERT INTO site_attachment_group(name) VALUES(?) RETURNING id", in.Name).Row().Scan(&id); err != nil {
 				return 0, err
 			}
@@ -208,7 +216,7 @@ func (m Content) Folder(ctx context.Context, a auth.Account, req, op string, id 
 		}
 		if !remove {
 			if policy {
-				return m.savePolicy(tx, id, in)
+				return m.savePolicy(tx, id, in, recovery)
 			}
 			return id, affected(tx.Exec("UPDATE "+table+" SET name=?,version=version+1 WHERE id=? AND version=?", in.Name, id, in.Version))
 		}

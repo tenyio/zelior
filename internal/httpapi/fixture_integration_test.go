@@ -131,7 +131,7 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	client := redis.NewClient(&redis.Options{Addr: redisAddr, Password: os.Getenv("ZELIOR_TEST_REDIS_PASSWORD")})
 	t.Cleanup(func() { _ = client.Close() })
 	prefix := "zelior-test-" + strings.ToLower(rand.Text())
-	service := &auth.Service{DB: db, Redis: client, Key: []byte(rand.Text()), Prefix: prefix, Idle: 30 * time.Minute, Lifetime: 8 * time.Hour}
+	service := &auth.Service{DB: db, Redis: client, Key: []byte(rand.Text() + rand.Text()), Prefix: prefix, Idle: 30 * time.Minute, Lifetime: 8 * time.Hour}
 	backend := cache.Backend{Redis: client, Prefix: prefix}
 	parameterStore := system.NewParameters(t.Context(), db, backend)
 	dictionaryStore := system.NewDictionaries(t.Context(), db, backend)
@@ -139,7 +139,7 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	jobsStore := system.Jobs{DB: db, LoginRetentionDays: 90, OperationRetentionDays: 180}
 
 	store := system.NewObjectStore(t.TempDir())
-	if err := store.ConfigurePolicies("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", nil); err != nil {
+	if err := store.ConfigurePolicies("", service.Key); err != nil {
 		t.Fatal(err)
 	}
 	f.storage = store

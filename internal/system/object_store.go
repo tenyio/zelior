@@ -2,7 +2,6 @@ package system
 
 import (
 	"context"
-	"crypto/cipher"
 	"errors"
 	"io"
 	"net"
@@ -19,12 +18,11 @@ import (
 )
 
 type ObjectStore struct {
-	Dir          string
-	client       *minio.Client
-	bucket       string
-	vault        cipher.AEAD
-	derivedVault cipher.AEAD
-	transport    http.RoundTripper
+	Dir                     string
+	client                  *minio.Client
+	bucket                  string
+	policies, notifications credentialVault
+	transport               http.RoundTripper
 }
 
 // Allow self-hosted MinIO, including local development, but never dial

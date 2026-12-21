@@ -2,7 +2,6 @@ package system
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net"
@@ -47,12 +46,16 @@ type NotifierInput struct {
 	AccessID    string `json:"access_id"`
 	ClearSecret bool   `json:"clear_secret"`
 }
+type NotifierStatus struct {
+	Notifier
+	SecretUnavailable bool `json:"secret_unavailable,omitempty"`
+}
 type NotificationSettings struct {
-	Email        Notifier `json:"email"`
-	SMS          Notifier `json:"sms"`
-	Local        bool     `json:"local"`
-	CanStoreKeys bool     `json:"can_store_keys"`
-	Fallback     bool     `json:"fallback"`
+	Email        NotifierStatus `json:"email"`
+	SMS          NotifierStatus `json:"sms"`
+	Local        bool           `json:"local"`
+	CanStoreKeys bool           `json:"can_store_keys"`
+	Fallback     bool           `json:"fallback"`
 }
 type channelKeys struct{ ID, Secret string }
 type channelRow struct {
@@ -84,34 +87,32 @@ func (u Users) channel(tx *gorm.DB, channel string, lock bool) (Notifier, string
 }
 
 func (u Users) Notifications(ctx context.Context, a auth.Account) (NotificationSettings, error) {
-	out := NotificationSettings{Local: u.Development, CanStoreKeys: u.Storage.vault != nil, Fallback: u.Mail != nil}
+	out := NotificationSettings{Local: u.Development, CanStoreKeys: u.Storage.notifications.available(), Fallback: u.Mail != nil}
 	err := readAuthorized(u.DB, ctx, a, SettingsRead, func(tx *gorm.DB) error {
-		var err error
-		if out.Email, _, err = u.channel(tx, "email", false); err != nil {
-			return err
+		for _, channel := range []string{"email", "sms"} {
+			n, raw, err := u.channel(tx, channel, false)
+			if err != nil {
+				return err
+			}
+			_, err = u.openCredentials(channel, raw)
+			status := NotifierStatus{Notifier: n, SecretUnavailable: err != nil}
+			if channel == "email" {
+				out.Email = status
+			} else {
+				out.SMS = status
+			}
 		}
-		out.SMS, _, err = u.channel(tx, "sms", false)
-		return err
+		return nil
 	})
 	return out, err
 }
+
+const notifierContext = "zelior/notifier/v1/"
+
 func (u Users) openCredentials(channel, raw string) (channelKeys, error) {
 	var creds channelKeys
-	if raw == "" {
-		return creds, nil
-	}
-	if u.Storage.vault == nil {
-		return creds, ErrStorageKey
-	}
-	data, err := base64.StdEncoding.DecodeString(raw)
-	if err != nil {
-		return creds, ErrStorageKey
-	}
-	plain, err := u.Storage.vault.Open(nil, nil, data, []byte("zelior/notifier/v1/"+channel))
-	if err != nil || json.Unmarshal(plain, &creds) != nil {
-		return creds, ErrStorageKey
-	}
-	return creds, nil
+	err := u.Storage.notifications.open(notifierContext+channel, raw, &creds)
+	return creds, err
 }
 func (u Users) smtp(n Notifier, creds channelKeys) (mail.Sender, error) {
 	if n.ServerDefault {
@@ -148,14 +149,13 @@ func (u Users) SaveNotifier(ctx context.Context, a auth.Account, req, channel st
 		} else if in.ClearSecret {
 			raw = ""
 		} else if in.Secret != "" || in.AccessID != "" {
-			if u.Storage.vault == nil {
-				return 0, ErrStorageKey
-			}
 			if !validText(in.Secret, 1024) || channel == "sms" && !validText(in.AccessID, 256) || channel == "email" && in.AccessID != "" {
 				return 0, ErrNotification
 			}
-			plain, _ := json.Marshal(channelKeys{in.AccessID, in.Secret})
-			raw = base64.StdEncoding.EncodeToString(u.Storage.vault.Seal(nil, nil, plain, []byte("zelior/notifier/v1/"+channel)))
+			raw, err = u.Storage.notifications.seal(notifierContext+channel, channelKeys{in.AccessID, in.Secret})
+			if err != nil {
+				return 0, err
+			}
 		} else if raw != "" && (channel == "email" && (n.Host != old.Host || n.Username != old.Username || n.Port != old.Port || n.Mode != old.Mode) || channel == "sms" && n.Provider != old.Provider) {
 			return 0, ErrNotification
 		}

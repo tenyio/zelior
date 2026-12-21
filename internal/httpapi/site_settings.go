@@ -18,6 +18,8 @@ type phoneRequest struct {
 
 func settingsError(c *gin.Context, err error) bool {
 	switch {
+	case errors.Is(err, system.ErrStorageKey):
+		writeError(c, 503, "STORAGE_KEY", "无法读取通知凭据，请重新填写并保存，或恢复原加密密钥。")
 	case errors.Is(err, system.ErrNotification):
 		writeError(c, 400, "INVALID_NOTIFICATION", "请检查渠道、收件地址和凭据。更换服务器、账号或提供商后需重新填写凭据。")
 	case errors.Is(err, system.ErrDelivery):

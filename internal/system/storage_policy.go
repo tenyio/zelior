@@ -2,11 +2,6 @@ package system
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hkdf"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/netip"
@@ -23,15 +18,17 @@ import (
 )
 
 var (
-	ErrPolicyLimit     = errors.New("upload exceeds policy limit")
-	ErrPolicyMedia     = errors.New("unsupported upload category")
-	ErrEndpoint        = errors.New("invalid storage endpoint")
-	ErrPublicBase      = errors.New("invalid public attachment base URL")
-	ErrAttachmentPath  = errors.New("reserved or invalid public attachment path")
-	ErrUploadDirectory = errors.New("invalid upload directory")
-	ErrS3Connection    = errors.New("S3 connection required")
-	ErrStorageKey      = errors.New("storage key unavailable")
-	ErrDuplicateFile   = errors.New("duplicate file")
+	ErrPolicyLimit       = errors.New("upload exceeds policy limit")
+	ErrPolicyMedia       = errors.New("unsupported upload category")
+	ErrEndpoint          = errors.New("invalid storage endpoint")
+	ErrPublicBase        = errors.New("invalid public attachment base URL")
+	ErrAttachmentPath    = errors.New("reserved or invalid public attachment path")
+	ErrUploadDirectory   = errors.New("invalid upload directory")
+	ErrS3Connection      = errors.New("S3 connection required")
+	ErrStorageKey        = errors.New("storage key unavailable")
+	ErrPolicyRecovery    = errors.New("cannot confirm original storage location")
+	ErrPolicyCredentials = errors.New("both S3 credentials are required")
+	ErrDuplicateFile     = errors.New("duplicate file")
 )
 
 type PolicyOptions struct {
@@ -59,46 +56,7 @@ type StorageConnection struct {
 	SecretKey string `json:"secret_key,omitempty"`
 }
 
-// Keep existing deployments on their configured key. New installations can
-// encrypt S3 credentials without configuring another secret. The prefix keeps
-// these records readable if a dedicated key is configured later.
-const derivedPrefix = "derived-v1:"
-
-func policyVault(raw []byte) (cipher.AEAD, error) {
-	if len(raw) != 32 {
-		return nil, ErrStorageKey
-	}
-	block, err := aes.NewCipher(raw)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCMWithRandomNonce(block)
-}
-func (s *ObjectStore) ConfigurePolicies(key string, applicationSecret []byte) error {
-	var configured, derived cipher.AEAD
-	if key != "" {
-		raw, err := base64.StdEncoding.DecodeString(key)
-		if err != nil {
-			return ErrStorageKey
-		}
-		configured, err = policyVault(raw)
-		if err != nil {
-			return err
-		}
-	}
-	if len(applicationSecret) >= 32 {
-		raw, err := hkdf.Key(sha256.New, applicationSecret, nil, "zelior/s3-credentials/v1", 32)
-		if err != nil {
-			return err
-		}
-		derived, err = policyVault(raw)
-		if err != nil {
-			return err
-		}
-	}
-	s.vault, s.derivedVault = configured, derived
-	return nil
-}
+const storageContext = "zelior/storage/v1"
 
 func validEndpoint(origin string) bool {
 	if !validOrigin(origin) {
@@ -125,26 +83,8 @@ func validOrigin(origin string) bool {
 }
 func (s ObjectStore) decode(raw string) (StorageConnection, error) {
 	var conn StorageConnection
-	if raw == "" {
-		return conn, nil
-	}
-	vault := s.vault
-	if encoded, ok := strings.CutPrefix(raw, derivedPrefix); ok {
-		vault = s.derivedVault
-		raw = encoded
-	}
-	if vault == nil {
-		return conn, ErrStorageKey
-	}
-	data, err := base64.StdEncoding.DecodeString(raw)
-	if err != nil {
-		return conn, ErrStorageKey
-	}
-	plain, err := vault.Open(nil, nil, data, []byte("zelior/storage/v1"))
-	if err != nil || json.Unmarshal(plain, &conn) != nil {
-		return conn, ErrStorageKey
-	}
-	return conn, nil
+	err := s.policies.open(storageContext, raw, &conn)
+	return conn, err
 }
 func (s ObjectStore) resolve(raw string) (ObjectStore, error) {
 	if raw == "" {
@@ -154,6 +94,10 @@ func (s ObjectStore) resolve(raw string) (ObjectStore, error) {
 	if err != nil {
 		return s, err
 	}
+	return s.connect(c)
+}
+
+func (s ObjectStore) connect(c StorageConnection) (ObjectStore, error) {
 	if !validEndpoint(c.Endpoint) {
 		return s, ErrEndpoint
 	}
@@ -189,46 +133,52 @@ func (c *StorageConnection) normalizeEndpoint() {
 		c.Endpoint = strings.TrimSuffix(strings.TrimSpace(c.Endpoint), "/")
 	}
 }
-func (s ObjectStore) connection(next *StorageConnection, old string, used bool) (string, error) {
+func (c *StorageConnection) suppliedKeys() bool {
+	return c != nil && (c.AccessKey != "" || c.SecretKey != "")
+}
+
+func (s ObjectStore) connectionDetails(next *StorageConnection, old string, used bool) (StorageConnection, error) {
 	if next == nil && old != "" {
-		return old, nil
+		return s.decode(old)
 	}
 	if next == nil || next.Endpoint == "" {
-		return "", ErrS3Connection
+		return StorageConnection{}, ErrS3Connection
 	}
-	vault, prefix := s.vault, ""
-	if vault == nil {
-		vault, prefix = s.derivedVault, derivedPrefix
-	}
-	if vault == nil {
-		return "", ErrStorageKey
+	if next.suppliedKeys() && (next.AccessKey == "" || next.SecretKey == "") {
+		return StorageConnection{}, ErrPolicyCredentials
 	}
 	if !validEndpoint(next.Endpoint) {
-		return "", ErrEndpoint
+		return StorageConnection{}, ErrEndpoint
 	}
 	c := *next
 	if !bucketName.MatchString(c.Bucket) || strings.Contains(c.Bucket, "..") || !regionName.MatchString(c.Region) || (c.Style != "path" && c.Style != "virtual") || c.Agent != "" && (len(c.Agent) > 120 || !agentName.MatchString(c.Agent)) {
-		return "", ErrContentInput
+		return StorageConnection{}, ErrContentInput
 	}
 	previous, err := s.decode(old)
 	if err != nil {
-		return "", err
+		return StorageConnection{}, err
 	}
 	if used && old != "" && !c.sameLocation(previous) {
-		return "", ErrContentUsed
+		return StorageConnection{}, ErrContentUsed
 	}
 	if c.AccessKey == "" && c.SecretKey == "" && c.sameLocation(previous) {
 		c.AccessKey, c.SecretKey = previous.AccessKey, previous.SecretKey
 	}
 	if !validText(c.AccessKey, 256) || !validText(c.SecretKey, 512) {
-		return "", ErrContentInput
+		return StorageConnection{}, ErrContentInput
 	}
-	data, err := json.Marshal(c)
+	return c, nil
+}
+
+func (s ObjectStore) connection(next *StorageConnection, old string, used bool) (string, error) {
+	if next == nil && old != "" {
+		return old, nil
+	}
+	c, err := s.connectionDetails(next, old, used)
 	if err != nil {
 		return "", err
 	}
-	sealed := vault.Seal(nil, nil, data, []byte("zelior/storage/v1"))
-	return prefix + base64.StdEncoding.EncodeToString(sealed), nil
+	return s.policies.seal(storageContext, c)
 }
 
 type ProbeInput struct {
@@ -243,23 +193,29 @@ func (m Content) Probe(ctx context.Context, a auth.Account, in ProbeInput) error
 		if in.ID == 0 {
 			return nil
 		}
+		// Explicit credentials are independent of the saved encryption key.
+		// Keep the version and provider check even when no secret is reused.
+		if in.Connection.suppliedKeys() {
+			return affected(tx.Raw("SELECT id FROM site_storage_policy WHERE id=? AND version=? AND provider='minio'", in.ID, in.Version).Scan(new(int64)))
+		}
 		return affected(tx.Raw("SELECT connection FROM storage_policy_config WHERE id=? AND version=? AND provider='minio'", in.ID, in.Version).Scan(&stored))
 	})
 	if err != nil {
 		return err
 	}
 	in.Connection.normalizeEndpoint()
-	raw, err := m.Storage.connection(in.Connection, stored, false)
+	details, err := m.Storage.connectionDetails(in.Connection, stored, false)
 	if err != nil {
 		return err
 	}
-	store, err := m.Storage.resolve(raw)
+	store, err := m.Storage.connect(details)
 	if err != nil {
 		return err
 	}
-	if store.client == nil {
-		return ErrStorage
-	}
+	return store.checkBucket(ctx)
+}
+
+func (store ObjectStore) checkBucket(ctx context.Context) error {
 	check, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	ok, err := store.client.BucketExists(check, store.bucket)
@@ -310,12 +266,19 @@ func (p PolicyOptions) valid() bool {
 		p.validNaming()
 }
 
-func (m Content) savePolicy(tx *gorm.DB, id int64, in FolderInput) (int64, error) {
+func (m Content) savePolicy(tx *gorm.DB, id int64, in FolderInput, recovery *policyRecovery) (int64, error) {
 	in.Connection.normalizeEndpoint()
 	var row AttachmentFolder
 	if id != 0 {
 		if err := affected(tx.Raw("SELECT * FROM storage_policy_config WHERE id=? AND version=? FOR UPDATE", id, in.Version).Scan(&row)); err != nil {
 			return 0, err
+		}
+		if recovery != nil {
+			if err := recovery.recheck(tx, row); err != nil {
+				return 0, err
+			}
+			// Only this request's freshly verified credentials may replace the unreadable pair.
+			row.Connection = ""
 		}
 		if in.Provider != "" && in.Provider != row.Provider {
 			return 0, ErrContentInput

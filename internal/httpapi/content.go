@@ -43,8 +43,12 @@ func contentError(c *gin.Context, err error) bool {
 		writeError(c, 400, "STORAGE_ENDPOINT", "请填写有效的 HTTP 或 HTTPS 服务地址，不含路径、账号、查询参数或片段")
 	case errors.Is(err, system.ErrS3Connection):
 		writeError(c, 400, "STORAGE_CONNECTION_REQUIRED", "请为 S3 存储策略配置连接地址、存储桶和访问密钥")
+	case errors.Is(err, system.ErrPolicyCredentials):
+		writeError(c, 400, "STORAGE_CREDENTIALS", "请同时填写 Access Key ID 和 Access Key Secret")
+	case errors.Is(err, system.ErrPolicyRecovery):
+		writeError(c, 409, "STORAGE_RECOVERY", "无法确认原存储桶或已有附件，未覆盖旧连接。请核对原地址、桶名、访问风格和对象读取权限，或恢复原服务端加密密钥")
 	case errors.Is(err, system.ErrStorageKey):
-		writeError(c, 503, "STORAGE_KEY", "请检查服务端存储加密密钥")
+		writeError(c, 503, "STORAGE_KEY", "服务端无法加密或读取已保存的凭据。请检查原存储加密密钥")
 	case errors.Is(err, system.ErrDuplicateFile):
 		writeError(c, 409, "DUPLICATE_FILE", "此策略下已存在同名附件")
 	case errors.Is(err, system.ErrStorage):
@@ -102,6 +106,11 @@ func registerContent(router *gin.Engine, s Services, origin string) {
 			var input system.FolderInput
 			if !bindJSON(c, origin, &input) {
 				return
+			}
+			if op == system.AttachmentPolicyManage && c.Request.Method == http.MethodPut && input.Connection != nil {
+				// Recovery can spend the entire default 15s write window checking
+				// objects. Leave time for the transaction, audit and HTTP response.
+				_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(time.Minute))
 			}
 			id, err := m.Folder(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), op, id, input, c.Request.Method == "DELETE")
 			if !contentError(c, err) {

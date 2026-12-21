@@ -56,6 +56,7 @@ type Notifier = {
   ttl: number
   length: number
   has_secret: boolean
+  secret_unavailable?: boolean
 }
 type Draft = Notifier & {
   access_id?: string
@@ -403,7 +404,11 @@ export function NotificationRows({
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
-                {data[channel].enabled ? "已开启" : "已关闭"}
+                {data[channel].secret_unavailable
+                  ? "凭据需更新"
+                  : data[channel].enabled
+                    ? "已开启"
+                    : "已关闭"}
                 <ChevronRight className="size-4" />
               </span>
             </PageLink>
@@ -551,7 +556,11 @@ export function ChannelPage({
     setSaving(true)
     setError("")
     try {
-      await request(url, { method: "PUT", token: props.token, body: draft })
+      await request(url, {
+        method: "PUT",
+        token: props.token,
+        body: { ...draft, secret_unavailable: undefined },
+      })
       setDraft(undefined)
       setNotice("已保存")
       reload()
@@ -792,6 +801,13 @@ export function ChannelPage({
                     )}
                   </>
                 )}
+                {n.secret_unavailable && !n.clear_secret && (
+                  <p role="alert" className="text-sm text-destructive">
+                    原凭据无法读取，其他设置已保留。请重新填写
+                    {email ? "邮箱授权码或密码" : "短信服务的两项密钥"}
+                    并保存，或恢复原加密密钥。
+                  </p>
+                )}
                 {data.can_store_keys && !n.clear_secret && (
                   <div className="grid gap-4 @lg/channel:grid-cols-2">
                     {!email && (
@@ -801,7 +817,7 @@ export function ChannelPage({
                             ? "Secret ID"
                             : "AccessKey ID"
                         }
-                        stored={n.has_secret}
+                        stored={n.has_secret && !n.secret_unavailable}
                         value={n.access_id ?? ""}
                         set={(access_id) => update({ access_id })}
                       />
@@ -814,7 +830,7 @@ export function ChannelPage({
                             ? "Secret Key"
                             : "AccessKey Secret"
                       }
-                      stored={n.has_secret}
+                      stored={n.has_secret && !n.secret_unavailable}
                       value={n.secret ?? ""}
                       set={(secret) => update({ secret })}
                     />
@@ -822,7 +838,7 @@ export function ChannelPage({
                 )}
                 {!data.can_store_keys && (
                   <p className="text-sm text-muted-foreground">
-                    服务端未配置存储加密密钥，暂时无法保存凭据。
+                    服务端暂时无法加密凭据，请检查应用密钥配置。
                   </p>
                 )}
                 {n.has_secret && (
@@ -840,7 +856,9 @@ export function ChannelPage({
               <Button
                 type="button"
                 variant="outline"
-                disabled={!n.enabled || dirty || testing}
+                disabled={
+                  !n.enabled || n.secret_unavailable || dirty || testing
+                }
                 onClick={() => (email ? void testEmail() : setTesting(true))}
               >
                 {email ? (testing ? "发送中…" : "测试邮箱") : "测试短信"}
@@ -859,13 +877,15 @@ export function ChannelPage({
                 {testResult?.message ??
                   (dirty
                     ? "请先保存当前修改。"
-                    : !n.enabled
-                      ? "启用并保存后可发送测试消息。"
-                      : email
-                        ? n.server_default
-                          ? "向服务端配置的发信地址发送一封测试邮件。"
-                          : "向 " + n.from + " 发送一封测试邮件。"
-                        : "仅使用已保存的配置发送。")}
+                    : n.secret_unavailable
+                      ? "更新凭据后可发送测试消息。"
+                      : !n.enabled
+                        ? "启用并保存后可发送测试消息。"
+                        : email
+                          ? n.server_default
+                            ? "向服务端配置的发信地址发送一封测试邮件。"
+                            : "向 " + n.from + " 发送一封测试邮件。"
+                          : "仅使用已保存的配置发送。")}
               </span>
             </div>
           </fieldset>
