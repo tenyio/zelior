@@ -10681,6 +10681,9 @@ const docTemplate = `{
                 "designer": {
                     "type": "string"
                 },
+                "enabled": {
+                    "type": "boolean"
+                },
                 "extension": {
                     "$ref": "#/definitions/system.HomeExtension"
                 },

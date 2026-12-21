@@ -15,7 +15,8 @@ import { useUnsavedChanges } from "@/components/shared/unsaved-changes"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import HomePage from "@/features/home/home-page"
+import HomeRoute from "@/features/home/home-route"
+import "@/features/home/home.css"
 import type { ContentProps } from "@/features/content/use-content"
 import type { ParameterProps } from "@/features/parameters/parameters"
 import {
@@ -112,7 +113,7 @@ function Canvas({
         }}
         className="absolute top-1/2 left-1/2 overflow-hidden rounded-2xl shadow-lg ring-1 ring-slate-300"
       >
-        <HomePage
+        <HomeRoute
           preview={theme}
           account={role === 2 ? undefined : account}
           canEnter={role === 0}
@@ -156,6 +157,12 @@ function ThemeFields({
   }
   return (
     <Tabs.Root defaultValue={groups[0]} className="min-w-0 text-sm">
+      <div className="border-b px-4">
+        {toggle(
+          "enabled",
+          "开启后，访客也可查看首页。关闭后，访问 / 将跳转到工作台，已保存的主题仍可编辑和预览。"
+        )}
+      </div>
       <Tabs.List
         aria-label="主题设置"
         className="flex gap-3 overflow-x-auto border-b px-4 sm:gap-5"
@@ -498,7 +505,13 @@ export default function HomeThemeSettings({
                     dirty ? "text-amber-600" : "text-muted-foreground"
                   )}
                 >
-                  {dirty ? "未保存" : saved ? "已保存" : "使用中"}
+                  {dirty
+                    ? "未保存"
+                    : saved
+                      ? "已保存"
+                      : snapshot.theme.enabled
+                        ? "已开启"
+                        : "未开启"}
                 </span>
               </div>
               <div className="flex gap-1">
@@ -511,12 +524,14 @@ export default function HomeThemeSettings({
                   <RotateCcw />
                   恢复默认
                 </Button>
-                <Button asChild size="sm" variant="ghost">
-                  <a href="/" target="_blank" rel="noopener noreferrer">
-                    <ExternalLink />
-                    打开首页
-                  </a>
-                </Button>
+                {snapshot.theme.enabled && (
+                  <Button asChild size="sm" variant="ghost">
+                    <a href="/" target="_blank" rel="noopener noreferrer">
+                      <ExternalLink />
+                      打开首页
+                    </a>
+                  </Button>
+                )}
               </div>
             </div>
             <div inert={disabled} className="min-w-0">

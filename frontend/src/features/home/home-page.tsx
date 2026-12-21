@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react"
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import {
   ArrowRight,
   Bell,
@@ -28,13 +22,8 @@ import {
 import { MenuIcon } from "@/features/content/menu-icons"
 import { levels, type Entry } from "@/features/content/menu-tree"
 import type { Account } from "@/lib/api"
-import {
-  defaultHomeTheme,
-  readHomeTheme,
-  footerURL,
-  type HomeTheme,
-} from "@/lib/home-theme"
-import { request } from "@/lib/http"
+import { footerURL, type HomeTheme } from "@/lib/home-theme"
+import type { PublicSite } from "./home-route"
 import { GuestAvatar } from "./identity-art"
 import { avatarHue, homeColors } from "./home-colors"
 import "./home.css"
@@ -49,42 +38,7 @@ function menuLink(item: Entry) {
   }
 }
 
-function usePublicSite() {
-  const [theme, setTheme] = useState(defaultHomeTheme)
-  const [items, setItems] = useState<Entry[]>([])
-  const [failed, setFailed] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    const refresh = () => setAttempt((n) => n + 1)
-    window.addEventListener("focus", refresh)
-    return () => window.removeEventListener("focus", refresh)
-  }, [])
-  useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    void request<{ data: Entry[]; home_theme?: HomeTheme }>(
-      "/public/navigation",
-      { signal }
-    )
-      .then(({ data, home_theme }) => {
-        if (!signal.aborted) {
-          setItems(data)
-          setTheme(readHomeTheme(home_theme) ?? defaultHomeTheme)
-          setFailed(false)
-        }
-      })
-      .catch(() => {
-        if (!signal.aborted) setFailed(true)
-      })
-    return () => controller.abort()
-  }, [attempt])
-  return { theme, items, failed, retry: () => setAttempt((n) => n + 1) }
-}
-function SiteNavigation({
-  items,
-  failed,
-  retry,
-}: ReturnType<typeof usePublicSite>) {
+function SiteNavigation({ items, failed, retry }: PublicSite) {
   if (failed)
     return (
       <Button variant="ghost" size="sm" onClick={retry}>
@@ -335,13 +289,15 @@ export default function HomePage({
   account,
   canEnter = false,
   preview,
+  theme,
+  site,
 }: {
   account?: Account
   canEnter?: boolean
-  preview?: HomeTheme
+  preview: boolean
+  theme: HomeTheme
+  site: PublicSite
 }) {
-  const site = usePublicSite()
-  const theme = preview ?? site.theme
   const [sample, setSample] = useState<{ src: string; hue?: number }>()
   const colors = homeColors(
     theme,

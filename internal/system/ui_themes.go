@@ -50,6 +50,7 @@ func validHomeColor(value string) bool {
 // HomeTheme contains only public presentation choices. Destinations and
 // personal data are resolved for the signed-in viewer, never stored here.
 type HomeTheme struct {
+	Enabled         bool           `json:"enabled,omitempty"`
 	Palette         string         `json:"palette"`
 	Portrait        string         `json:"portrait"`
 	Navigation      *bool          `json:"navigation"`
@@ -83,14 +84,18 @@ func parseHomeTheme(value string) *HomeTheme {
 	// project these fields into the public response.
 	var theme struct {
 		HomeTheme
-		Hills *bool `json:"hills"`
-		Icons *bool `json:"icons"`
+		Enabled *bool `json:"enabled"`
+		Hills   *bool `json:"hills"`
+		Icons   *bool `json:"icons"`
 	}
+	// Missing in legacy themes means off. An explicit null is not a switch value.
+	theme.Enabled = new(bool)
 	decoder := json.NewDecoder(strings.NewReader(value))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&theme) != nil {
+	if decoder.Decode(&theme) != nil || theme.Enabled == nil {
 		return nil
 	}
+	theme.HomeTheme.Enabled = *theme.Enabled
 	if theme.Navigation == nil && theme.Hills != nil && theme.Icons != nil {
 		show := true
 		theme.Navigation = &show

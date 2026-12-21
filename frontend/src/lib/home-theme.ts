@@ -9,6 +9,7 @@ export const homePalettes = {
 
 export const portraits = { small: "小", medium: "中", large: "大" } as const
 export const homeOptions = {
+  enabled: "开启首页",
   navigation: "顶部导航",
   colorful: "多彩界面",
   motion: "动效",
@@ -31,6 +32,7 @@ export type HomeExtension = Partial<
   Record<keyof typeof extensionLabels, string>
 >
 const extraDefaults = {
+  enabled: false,
   stellar: "239deg 29% 54%",
   satellite: "203.45deg 40.09% 57.45%",
   colorful: false,

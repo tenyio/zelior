@@ -29,7 +29,7 @@ import { adminNavigation, workspaceNavigation } from "@/routes/admin-routes"
 const AdminLayout = lazy(() =>
   import("@/components/layout/admin-layout").then((m) => ({ default: m.AdminLayout }))
 )
-const HomePage = lazy(() => import("@/features/home/home-page"))
+const HomeRoute = lazy(() => import("@/features/home/home-route"))
 const legacyRoutes = [...adminNavigation, workspaceNavigation, ...personalPages, { href: "/settings/appearance" }, { href: "/settings/security" }]
 const Messages = lazy(() => import("@/features/settings/messages"))
 const UserSettings = lazy(() =>
@@ -347,7 +347,7 @@ export function App() {
       return (
         <ThemeProvider accountID={screen.account.id} settings={siteTheme}>
           <ModuleBoundary>
-            <HomePage account={screen.account} canEnter={canEnter} />
+            <HomeRoute account={screen.account} canEnter={canEnter} />
           </ModuleBoundary>
         </ThemeProvider>
       )
@@ -466,7 +466,7 @@ export function App() {
   return (
     <ThemeProvider settings={screen.kind === "loading" ? pendingTheme : siteTheme}>
       {home && ["login", "activate", "register", "recover"].includes(screen.kind) ? (
-        <ModuleBoundary><HomePage /></ModuleBoundary>
+        <ModuleBoundary><HomeRoute /></ModuleBoundary>
       ) : authPage}
     </ThemeProvider>
   )

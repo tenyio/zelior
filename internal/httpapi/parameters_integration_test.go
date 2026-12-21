@@ -253,10 +253,13 @@ func TestHomeTheme(t *testing.T) {
 	item := fmt.Sprintf("%s/%d", path, result.Data.ID)
 	check(value)
 	next := strings.TrimSuffix(strings.Replace(value, "mint", "cloud", 1), "}") + `,"stellar":"239deg 29% 54%","satellite":"203.45deg 40.09% 57.45%","colorful":true,"avatar_breathing":true,"footer":[{"text":"Guide","url":"/guide","icon":"/files/2026/12/guide.png"}],"shortcuts":[{"text":"Source","url":"https://example.org","icon":"brand-github"},{"text":"Docs","url":"/guide","icon":"/files/2026/12/guide.png"},{"text":"Auto","url":"/"}],"extension":{"css":"body{}","js":"void 0","header":"Hello","footer":"Docs"}}`
+	next = strings.Replace(next, `{"palette"`, `{"enabled":true,"palette"`, 1)
 	change := map[string]any{"version": 1, "value": next}
 	req("PATCH", item, change, operator, 403)
 	req("DELETE", item+"?version=1", nil, operator, 403)
 	for _, bad := range []string{
+		strings.Replace(next, `"enabled":true`, `"enabled":"true"`, 1),
+		strings.Replace(next, `"enabled":true`, `"enabled":null`, 1),
 		strings.Replace(value, "mint", "other", 1),
 		strings.Replace(value, "large", "huge", 1),
 		strings.Replace(next, `"avatar_breathing":true`, `"avatar_breathing":"yes"`, 1),
@@ -284,6 +287,9 @@ func TestHomeTheme(t *testing.T) {
 	legacy := strings.Replace(next, `"navigation":false,"designer":"Zelior"`, `"hills":false,"icons":true`, 1)
 	req("PATCH", item, map[string]any{"version": 2, "value": legacy}, admin, 200)
 	check(strings.Replace(next, `"navigation":false,"designer":"Zelior"`, `"navigation":true,"designer":""`, 1))
-	req("DELETE", item+"?version=3", nil, admin, 204)
+	disabled := strings.Replace(next, `"enabled":true`, `"enabled":false`, 1)
+	req("PATCH", item, map[string]any{"version": 3, "value": disabled}, admin, 200)
+	check(strings.Replace(next, `"enabled":true,`, "", 1))
+	req("DELETE", item+"?version=4", nil, admin, 204)
 	check("")
 }

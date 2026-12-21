@@ -124,6 +124,20 @@ test("public homepage stays independent of workspace and still accepts legacy li
   }
 })
 
+test("the public homepage is opt-in and switching it off preserves the theme", () => {
+  const {enabled, ...legacy} = defaultHomeTheme
+  assert.equal(enabled, false)
+  assert.deepEqual(readHomeTheme(legacy), defaultHomeTheme)
+  assert.equal(readHomeTheme({...legacy, enabled: "true"}), undefined)
+  assert.equal(readHomeTheme({...legacy, enabled: null}), undefined)
+  const configured = {...legacy, palette: "cloud", shortcuts: [{text:"Docs", url:"/docs"}]}
+  const active = readHomeTheme({...configured, enabled:true})
+  const inactive = readHomeTheme({...active, enabled:false})
+  assert.equal(active.enabled, true)
+  assert.equal(sameHomeTheme(active, inactive), false)
+  assert.deepEqual(inactive, {...configured, enabled:false})
+})
+
 test("personal navigation is independent of workspace access", () => {
   assert.deepEqual(personalPages.map(item => item.href), ["/settings","/settings/notifications","/settings/devices","/settings/messages"])
   assert.deepEqual(settingsSections.map(item => item.id), ["profile", "notifications", "devices"])
