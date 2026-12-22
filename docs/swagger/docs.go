@@ -7087,7 +7087,7 @@ const docTemplate = `{
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/definitions/system.Parameter"
+                                                "$ref": "#/definitions/system.BuiltinSetting"
                                             }
                                         }
                                     }
@@ -7156,7 +7156,7 @@ const docTemplate = `{
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/definitions/system.Parameter"
+                                                "$ref": "#/definitions/system.BuiltinSetting"
                                             }
                                         }
                                     }
@@ -10914,6 +10914,36 @@ const docTemplate = `{
                 }
             }
         },
+        "system.BuiltinSetting": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "value_type": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
         "system.CreatedUser": {
             "type": "object",
             "properties": {
@@ -11735,9 +11765,6 @@ const docTemplate = `{
                 },
                 "key": {
                     "type": "string"
-                },
-                "required": {
-                    "type": "boolean"
                 },
                 "updated_at": {
                     "type": "string"

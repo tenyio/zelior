@@ -9,6 +9,18 @@ import (
 	"zelior/internal/settings"
 )
 
+const (
+	SettingsRead   = "system:settings:read"
+	SettingsUpdate = "system:settings:update"
+)
+
+var (
+	ErrSettingVersion  = settings.ErrFieldVersion
+	ErrSettingNotFound = errors.New("setting not found")
+	ErrSettingFields   = errors.New("invalid settings fields")
+	ErrSettingValue    = errors.New("invalid setting value")
+)
+
 // SettingsService owns the shared presentation caches and the management
 // operations. Transactional policies always use settings.In(tx) directly.
 type SettingsService struct {
@@ -24,14 +36,14 @@ func NewSettingsService(ctx context.Context, db *gorm.DB, backend cache.Backend)
 func (p SettingsService) ThemeCacheStats() cache.Stats    { return p.themes.Stats() }
 func (p SettingsService) SettingsCacheStats() cache.Stats { return p.runtime.Stats() }
 
-func (p SettingsService) warmSettings(ctx context.Context) error {
+func (p SettingsService) Warm(ctx context.Context) error {
 	for _, section := range []string{settings.Basic, settings.Verification} {
 		if _, err := p.runtime.Get(ctx, section); err != nil {
 			return err
 		}
 	}
 	for _, scope := range []string{"home", "console"} {
-		if _, err := p.themes.Get(ctx, scope); err != nil && !errors.Is(err, ErrParameterNotFound) {
+		if _, err := p.themes.Get(ctx, scope); err != nil && !errors.Is(err, ErrSettingNotFound) {
 			return err
 		}
 	}

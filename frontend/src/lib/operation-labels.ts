@@ -39,6 +39,7 @@ export const operationLabels: Record<string, string> = {
   "system:menu:create": "新增菜单",
   "system:menu:update": "编辑菜单",
   "system:menu:delete": "删除菜单",
+  "system:settings:update": "修改系统设置",
   "system:parameter:create": "新增参数",
   "system:parameter:update": "编辑参数",
   "system:parameter:delete": "删除参数",

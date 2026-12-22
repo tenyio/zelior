@@ -27,7 +27,7 @@ jwt_secret = ""
 
 `[redis].db` 默认是 `0`，也可用 `ZELIOR_REDIS_DB` 覆盖。`configs/config.local.toml` 由 Git 忽略。
 
-系统参数和数据字典通过 `[cache].backend` 选择单一缓存后端，默认 `redis`，单实例可显式设为 `memory`。环境变量 `ZELIOR_CACHE_BACKEND` 可覆盖此配置。会话、限流和开放平台短期状态使用 Redis。
+可缓存的系统设置、自定义参数和数据字典通过 `[cache].backend` 选择单一缓存后端，默认 `redis`，单实例可显式设为 `memory`。环境变量 `ZELIOR_CACHE_BACKEND` 可覆盖此配置。会话、限流和开放平台短期状态使用 Redis。
 
 新模块接入前请阅读[业务缓存设计与接入](_docs/缓存设计.md)，性能对照和回滚步骤见[缓存对照测试](docs/cache-trials.md)。
 

@@ -49,7 +49,7 @@ type WorkspacePatch struct {
 var workspaceDefaults = []WorkspaceWidget{{ID: "users"}, {ID: "roles"}, {ID: "attachments"}, {ID: "logs"}, {ID: "shortcuts"}, {ID: "activity"}}
 var workspaceWidgets = []string{"users", "roles", "attachments", "logs", "shortcuts", "activity", "monitor"}
 var workspacePages = map[string]string{
-	"attachments": AttachmentList, "s3-associations": S3List, "theme": ParameterList, "site-menus": SiteMenuList, "icons": SiteMenuList,
+	"attachments": AttachmentList, "s3-associations": S3List, "theme": SettingsRead, "system-settings": SettingsRead, "site-menus": SiteMenuList, "icons": SiteMenuList,
 	"users": UserList, "roles": RoleList, "parameters": ParameterList, "dict-types": DictionaryList,
 	"operation-logs": OperationLogList, "login-logs": LoginLogList, "monitor": "system:monitor:read",
 	"jobs": JobList, "open-applications": "open:application:manage",
@@ -70,7 +70,7 @@ func authorizeWorkspace(tx *gorm.DB, actor auth.Account) (workspaceAccess, error
 	// (including session validity) in the same policy snapshot.
 	var page string
 	for id, code := range workspacePages {
-		if id == "theme" && !access.IsSuperAdmin {
+		if code == SettingsRead && !access.IsSuperAdmin {
 			continue
 		}
 		if slices.Contains(access.Permissions, code) {

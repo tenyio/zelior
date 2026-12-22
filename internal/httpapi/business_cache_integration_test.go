@@ -24,7 +24,7 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 	defer client.Close()
 	backend := cache.Backend{Redis: client, Prefix: f.prefix}
 	settings := system.NewSettingsService(ctx, f.db, backend)
-	params := system.NewParameters(ctx, settings, backend)
+	params := system.NewParameters(ctx, f.db, backend)
 	dicts := system.NewDictionaries(ctx, f.db, backend)
 	entry := func(key string, marker bool) string {
 		t.Helper()
@@ -50,6 +50,9 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 			t.Fatal(err)
 		}
 		kinds = append(kinds, batchItem{ID: strconv.FormatInt(kind.Data.ID, 10), Version: 1})
+	}
+	if err := f.settings.Warm(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if err := f.parameters.Warm(ctx); err != nil {
 		t.Fatal(err)

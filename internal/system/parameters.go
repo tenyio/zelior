@@ -27,32 +27,29 @@ const (
 
 var (
 	ErrParameterNotFound = errors.New("parameter not found")
+	ErrReservedParameter = errors.New("reserved system setting key")
 	ErrParameterKey      = errors.New("parameter key already exists")
-	ErrParameterVersion  = settings.ErrFieldVersion
-	ErrParameterRequired = errors.New("required parameter cannot be deleted")
+	ErrParameterVersion  = errors.New("parameter version conflict")
 	ErrParameterValue    = errors.New("parameter value does not match its type")
 	ErrParameterFields   = errors.New("invalid parameter fields")
 	parameterKeyPattern  = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$`)
 )
 
 type Parameters struct {
-	DB     *gorm.DB
-	cache  *cache.Cache[string, parameterValue]
-	config SettingsService
+	DB    *gorm.DB
+	cache *cache.Cache[string, parameterValue]
 }
 
-func NewParameters(ctx context.Context, config SettingsService, backend cache.Backend) Parameters {
-	db := config.db
-	return Parameters{DB: db, config: config, cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
+func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Parameters {
+	return Parameters{DB: db, cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
 		Namespace: "parameter", Key: func(key string) string { return key }, Immutable: true, NotFound: ErrParameterNotFound,
-		// Optional system settings may not exist on a fresh installation.
 		// Create, update and delete all invalidate this key after commit.
 		Jitter: businessCacheJitter, NegativeTTL: 3 * time.Second,
 		Load: func(ctx context.Context, key string) (parameterValue, error) {
 			return readParameterValue(db.WithContext(ctx), key)
 		},
 		Validate: func(key string, v parameterValue) bool {
-			return validateParameter(key, v.Type, v.Value) == nil
+			return validateCustomParameter(key, v.Type, v.Value) == nil
 		},
 	})}
 }
@@ -60,15 +57,15 @@ func NewParameters(ctx context.Context, config SettingsService, backend cache.Ba
 func (p Parameters) CacheStats() cache.Stats { return p.cache.Stats() }
 
 type Parameter struct {
-	ID          int64     `json:"id,string"`
-	Key         string    `json:"key"`
-	ValueType   string    `json:"value_type"`
-	Value       string    `json:"value"`
-	Description string    `json:"description"`
-	Required    bool      `json:"required"`
-	Version     int64     `json:"version"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          int64  `json:"id,string"`
+	Key         string `json:"key"`
+	ValueType   string `json:"value_type"`
+	Value       string `json:"value"`
+	Description string `json:"description"`
+
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type ParameterQuery struct {
@@ -89,16 +86,21 @@ type parameterValue struct {
 
 func readParameterValue(tx *gorm.DB, key string) (parameterValue, error) {
 	var row Parameter
-	// Custom cache misses use the unique key index without expanding the settings view.
-	table := "sys_parameter"
-	if settings.Section(key) != "" {
-		table = "parameter_catalog"
-	}
-	result := tx.Table(table).Select("value", "value_type").Where("key = ?", key).Limit(1).Find(&row)
+	result := tx.Table("sys_parameter").Select("value", "value_type").Where("key = ?", key).Limit(1).Find(&row)
 	if result.Error == nil && result.RowsAffected == 0 {
 		return parameterValue{}, ErrParameterNotFound
 	}
 	return parameterValue{Value: row.Value, Type: row.ValueType}, result.Error
+}
+
+func validateCustomParameter(key, kind, value string) error {
+	if settings.Reserved(key) {
+		return ErrReservedParameter
+	}
+	if !validParameterValue(kind, value) {
+		return ErrParameterValue
+	}
+	return nil
 }
 
 func IsParameterType(valueType string) bool {
@@ -135,7 +137,7 @@ func (p Parameters) List(ctx context.Context, account auth.Account, filters Para
 	rows := make([]Parameter, 0)
 	var total int64
 	err := readAuthorized(p.DB, ctx, account, ParameterList, func(tx *gorm.DB) error {
-		query := tx.Table("parameter_catalog")
+		query := tx.Table("sys_parameter")
 		if filters.Keyword != "" {
 			pattern := literalContains(filters.Keyword)
 			query = query.Where("(key ILIKE ? ESCAPE '!' OR description ILIKE ? ESCAPE '!')", pattern, pattern)
@@ -158,28 +160,18 @@ func (p Parameters) Get(ctx context.Context, account auth.Account, id int64) (Pa
 
 // Value reads the current business configuration for an internal caller.
 func (p Parameters) Value(ctx context.Context, key string) (value, valueType string, err error) {
-	if key == HomeThemeKey || key == UIThemeKey || len(key) > 100 || !parameterKeyPattern.MatchString(key) {
+	if settings.Reserved(key) || len(key) > 100 || !parameterKeyPattern.MatchString(key) {
 		return "", "", ErrParameterFields
-	}
-	if section := settings.Section(key); section != "" {
-		return p.config.builtinValue(ctx, section, key)
 	}
 	result, err := p.cache.Get(ctx, key)
 	return result.Value, result.Type, err
 }
 
 func (p Parameters) Warm(ctx context.Context) error {
-	if err := p.config.warmSettings(ctx); err != nil {
-		return err
-	}
 	return warmBusinessCache(ctx, p.DB.Table("sys_parameter").Select("id, key"), ErrParameterNotFound, func(ctx context.Context, key string) error {
 		_, _, err := p.Value(ctx, key)
 		return err
 	})
-}
-
-func adminOnlyParameter(key string) bool {
-	return key == UIThemeKey || key == HomeThemeKey || settings.AdminOnly(key)
 }
 
 func (p Parameters) Create(ctx context.Context, account auth.Account, requestID string, input Parameter) (Parameter, error) {
@@ -192,19 +184,11 @@ func (p Parameters) Create(ctx context.Context, account auth.Account, requestID 
 		if err := auth.Authorize(tx, account, ParameterCreate); err != nil {
 			return err
 		}
-		if adminOnlyParameter(input.Key) {
-			if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
-				return err
-			}
-		}
 		if len(input.Key) > 100 || !parameterKeyPattern.MatchString(input.Key) || !IsParameterType(input.ValueType) ||
 			!validParameterText(input.Description, 300) {
 			return ErrParameterFields
 		}
-		if settings.Section(input.Key) != "" {
-			return ErrParameterKey
-		}
-		if err := validateParameter(input.Key, input.ValueType, input.Value); err != nil {
+		if err := validateCustomParameter(input.Key, input.ValueType, input.Value); err != nil {
 			return err
 		}
 		insert := tx.Raw(`INSERT INTO sys_parameter (key, value_type, value, description)
@@ -234,7 +218,7 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		}
 		changes := map[string]any{}
 		if patch.Value != nil && *patch.Value != row.Value {
-			if err := validateParameter(row.Key, row.ValueType, *patch.Value); err != nil {
+			if err := validateCustomParameter(row.Key, row.ValueType, *patch.Value); err != nil {
 				return err
 			}
 			changes["value"] = *patch.Value
@@ -251,11 +235,7 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		}
 		changes["version"] = gorm.Expr("version + 1")
 		changes["updated_at"] = gorm.Expr("now()")
-		if settings.Section(row.Key) != "" {
-			if err := writeBuiltin(tx, row, patch); err != nil {
-				return err
-			}
-		} else if err := tx.Table("sys_parameter").Where("id = ?", id).Updates(changes).Error; err != nil {
+		if err := tx.Table("sys_parameter").Where("id = ?", id).Updates(changes).Error; err != nil {
 			return err
 		}
 		if err := findParameter(tx.Where("id = ?", id), &row); err != nil {
@@ -264,11 +244,7 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		return auditWrite(tx, requestID, account.ID, ParameterUpdate, "PARAMETER", id, start)
 	})
 	if err == nil && valueChanged {
-		if section := settings.Section(row.Key); section != "" {
-			p.config.invalidateSettings(ctx, section)
-		} else {
-			_ = p.cache.Invalidate(ctx, row.Key)
-		}
+		_ = p.cache.Invalidate(ctx, row.Key)
 	}
 	return row, err
 }
@@ -282,11 +258,8 @@ func (p Parameters) BatchDelete(ctx context.Context, account auth.Account, reque
 	var keys []string
 	err := batchWrite(ctx, p.DB, account, ParameterDelete, versions, func(tx *gorm.DB, id, version int64) error {
 		var row Parameter
-		if err := lockParameterRow(tx, account, id, version, &row); err != nil {
+		if err := lockParameterRow(tx, id, version, &row); err != nil {
 			return err
-		}
-		if row.Required {
-			return ErrParameterRequired
 		}
 		if err := tx.Exec("DELETE FROM sys_parameter WHERE id = ?", id).Error; err != nil {
 			return err
@@ -307,30 +280,16 @@ func lockParameter(tx *gorm.DB, account auth.Account, operation string, id, vers
 	if err := auth.Authorize(tx, account, operation); err != nil {
 		return err
 	}
-	return lockParameterRow(tx, account, id, version, row)
+	return lockParameterRow(tx, id, version, row)
 }
 
-func lockParameterRow(tx *gorm.DB, account auth.Account, id, version int64, row *Parameter) error {
-	// The compatibility view is a UNION. Lock its owning document or custom row before checking versions.
-	builtin, err := settings.In(tx).LockField(id)
+func lockParameterRow(tx *gorm.DB, id, version int64, row *Parameter) error {
+	err := tx.Table("sys_parameter").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", id).Take(row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrParameterNotFound
+	}
 	if err != nil {
 		return err
-	}
-	if !builtin {
-		err := tx.Table("sys_parameter").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", id).Take(row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrParameterNotFound
-		}
-		if err != nil {
-			return err
-		}
-	} else if err := findParameter(tx.Where("id=?", id), row); err != nil {
-		return err
-	}
-	if adminOnlyParameter(row.Key) {
-		if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
-			return err
-		}
 	}
 	if row.Version != version {
 		return ErrParameterVersion
@@ -339,7 +298,7 @@ func lockParameterRow(tx *gorm.DB, account auth.Account, id, version int64, row 
 }
 
 func findParameter(query *gorm.DB, row *Parameter) error {
-	err := query.Table("parameter_catalog").Take(row).Error
+	err := query.Table("sys_parameter").Take(row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrParameterNotFound
 	}

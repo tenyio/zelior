@@ -8,11 +8,13 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"zelior/internal/settings"
 )
 
 const (
-	UIThemeKey   = "ui.console_theme"
-	HomeThemeKey = "ui.home_theme"
+	UIThemeKey   = settings.UIThemeKey
+	HomeThemeKey = settings.HomeThemeKey
 )
 
 type FooterInfo struct {

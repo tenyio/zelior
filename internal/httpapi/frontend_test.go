@@ -33,6 +33,8 @@ func TestFrontendUsesSamePortAsAPI(t *testing.T) {
 	}{
 		{http.MethodGet, "/", 200, index},
 		{http.MethodGet, "/workspace", 200, index},
+		{http.MethodGet, "/system-settings?channel=email", 200, index},
+		{http.MethodGet, "/parameters", 200, index},
 		{http.MethodGet, "/dict-types?code=sex", 200, index},
 		{http.MethodHead, "/menus", 200, ""},
 		{http.MethodGet, "/assets/app-hash.js", 200, "console.log('zelior')"},

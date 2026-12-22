@@ -5,7 +5,7 @@ import (
 	"errors"
 )
 
-var ErrFieldVersion = errors.New("parameter version conflict")
+var ErrFieldVersion = errors.New("setting version conflict")
 
 // Only presentation and verification timings may use the shared cache.
 // Admission, role grants and short-lived challenges read the locked rows.
@@ -48,11 +48,18 @@ func (s Store) Runtime(key string) (Runtime, error) {
 }
 
 func (s Store) Builtins(keys []string, rows any) error {
-	q := s.tx.Table("parameter_catalog").Where("key IN (SELECT jsonb_object_keys(parameter_meta) FROM sys_config)")
+	// Project only the field metadata owned by settings. No custom records are joined.
+	q := s.tx.Table("sys_config AS c").Joins("CROSS JOIN LATERAL jsonb_each(c.parameter_meta) AS m").
+		Select(`(m.value->>'id')::bigint AS id, m.key, m.value->>'value_type' AS value_type,
+ CASE WHEN m.value->>'field'='reserved_names'
+ THEN array_to_string(ARRAY(SELECT jsonb_array_elements_text(c.value->'reserved_names')),',')
+ ELSE c.value->>(m.value->>'field') END AS value,
+ m.value->>'description' AS description, (m.value->>'version')::bigint AS version,
+ (m.value->>'created_at')::timestamptz AS created_at, (m.value->>'updated_at')::timestamptz AS updated_at`)
 	if keys != nil {
-		q = q.Where("key IN ?", keys)
+		q = q.Where("m.key IN ?", keys)
 	}
-	return q.Order("id").Find(rows).Error
+	return q.Order("id").Scan(rows).Error
 }
 
 func (s Store) LockFields(keys []string) error {
@@ -60,15 +67,8 @@ func (s Store) LockFields(keys []string) error {
             (SELECT FROM jsonb_object_keys(parameter_meta) k WHERE k IN ?) ORDER BY type,key FOR UPDATE`, keys).Error
 }
 
-func (s Store) LockField(id int64) (bool, error) {
-	result := s.tx.Exec(`SELECT id FROM sys_config WHERE EXISTS
-          (SELECT FROM jsonb_each(parameter_meta) m WHERE (m.value->>'id')::bigint=?) FOR UPDATE`, id)
-
-	return result.RowsAffected != 0, result.Error
-}
-
-// Keep per-field revisions for the parameter API and advance the shared document.
-func (s Store) SaveField(key string, id, version int64, description string, value any) error {
+// Keep independent revisions for outstanding SMS challenges.
+func (s Store) SaveField(key string, id, version int64, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -76,10 +76,10 @@ func (s Store) SaveField(key string, id, version int64, description string, valu
 	result := s.tx.Exec(`UPDATE sys_config SET
         value=jsonb_set(value,ARRAY[parameter_meta->?::text->>'field'],?::jsonb),
         parameter_meta=jsonb_set(parameter_meta,ARRAY[?::text],(parameter_meta->?::text) ||
-            jsonb_build_object('description',?::text,'version',?::bigint,'updated_at',now())),
+            jsonb_build_object('version',?::bigint,'updated_at',now())),
         version=version+1,updated_at=now()
         WHERE (parameter_meta->?::text->>'id')::bigint=? AND (parameter_meta->?::text->>'version')::bigint=?`,
-		key, string(data), key, key, description, version+1, key, id, key, version)
+		key, string(data), key, key, version+1, key, id, key, version)
 
 	if result.Error != nil {
 		return result.Error

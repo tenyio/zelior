@@ -1,9 +1,5 @@
-import { lazy, useEffect, useId, useState, type FormEvent } from "react"
-import { Settings } from "lucide-react"
-import { requestPageLeave, usePageSearch } from "@/lib/page-location"
-import { homeThemeKey } from "@/lib/home-theme"
-import { themeKey } from "@/lib/themes"
-import { systemSettingsHref } from "@/lib/console-menu"
+import { useEffect, useId, useState, type FormEvent } from "react"
+import { requestPageLeave } from "@/lib/page-location"
 import { useDefaultPageSize } from "@/hooks/use-default-page-size"
 
 import { AdminList, ListSearch } from "@/components/shared/admin-list"
@@ -18,14 +14,12 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { api, ApiError, mutationFailure, type DictionaryOption, type Parameter, type ParameterType } from "@/lib/api"
 import { useAdminPage } from "@/hooks/use-admin-page"
-import { pageSizeOptions } from "@/lib/list-query"
 
-export type ParameterProps = {
+type ParameterProps = {
   token: string
   onExpired: (token: string) => void
   can: (permission: string) => boolean
   onAccessChange: () => void
-  isSuperAdmin: boolean
 }
 
 const typeLabels: Record<ParameterType, string> = {
@@ -38,13 +32,6 @@ const typeOptions = Object.entries(typeLabels).map(([value, label]) => ({
   value,
   label,
 }))
-const adminOnlyKeys = new Set([
-  homeThemeKey,
-  themeKey,
-  "sys.user.login.sms.enabled", "sys.user.recover.sms.enabled", "sys.user.register.open", "sys.user.register.reserved", "sys.user.register.sms.enabled", "sys.user.register.enabled", "sys.user.register.role",
-  "sys.email.code.ttl", "sys.email.code.interval",
-])
-
 const emptyFilters = { keyword: "", value_type: "" }
 const selectClass = "h-8 rounded-lg border border-input bg-background px-2.5"
 const defaultYesNoOptions = [{ value: "true", label: "是" }, { value: "false", label: "否" }]
@@ -57,20 +44,11 @@ function parameterValueLabel(row: Parameter, yesNoOptions: DictionaryOption[]) {
 type Action =
   { kind: "create" } | { kind: "view" | "edit" | "delete"; row: Parameter }
 
-const SystemSettings = lazy(() => import("./system-settings"))
-
 export function Parameters(props: ParameterProps) {
-  const tab = new URLSearchParams(usePageSearch()).get("tab")
-  if (
-    props.isSuperAdmin &&
-    (tab === "settings" || tab === "themes" || tab === "theme-library")
-  ) {
-    return <SystemSettings {...props} tab={tab} />
-  }
   const permissions = ["read", "create", "update", "delete"].filter(action =>
     props.can("system:parameter:" + action)
   )
-  return <ParameterList key={permissions.join(",") + props.isSuperAdmin} {...props} />
+  return <ParameterList key={permissions.join(",")} {...props} />
 }
 
 function ParameterList({
@@ -78,7 +56,6 @@ function ParameterList({
   onExpired,
   can,
   onAccessChange,
-  isSuperAdmin,
 }: ParameterProps) {
   const [filters, setFilters] = useState(emptyFilters)
   const [page, setPage] = useState(1)
@@ -126,7 +103,6 @@ function ParameterList({
   async function mutate(
     operation: () => Promise<unknown>,
     success: string,
-    accessKey?: string
   ) {
     if (busy || failure?.stale) return
     setBusy(true)
@@ -137,9 +113,6 @@ function ParameterList({
       close()
       setNotice(success)
       refresh()
-      if (accessKey?.startsWith("ui.")) {
-        onAccessChange()
-      }
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 401) onExpired(token)
       else setFailure(mutationFailure(reason))
@@ -173,9 +146,8 @@ function ParameterList({
   return (
     <AdminList
       title="参数管理"
-      headerActions={isSuperAdmin ? [{label:"系统设置",icon:<Settings aria-hidden="true" />,href:systemSettingsHref}] : undefined}
       entity="参数"
-      empty="没有符合条件的参数。"
+      empty="暂无符合条件的自定义参数。"
       rowKey={(row) => row.id}
       result={current?.result}
       loading={!current}
@@ -188,8 +160,6 @@ function ParameterList({
         resource: "parameters",
         record: (row) => row,
         delete: can("system:parameter:delete"),
-        selectable: (row) =>
-          !row.required && (isSuperAdmin || !adminOnlyKeys.has(row.key)),
         onAccessChange,
       }}
       onRefresh={refresh}
@@ -258,11 +228,11 @@ function ParameterList({
         onView: can("system:parameter:read")
           ? () => setAction({ kind: "view", row })
           : undefined,
-        onEdit: can("system:parameter:update") && (isSuperAdmin || !adminOnlyKeys.has(row.key))
+        onEdit: can("system:parameter:update")
           ? () => setAction({ kind: "edit", row })
           : undefined,
         onDelete:
-          !row.required && (isSuperAdmin || !adminOnlyKeys.has(row.key)) && can("system:parameter:delete")
+          can("system:parameter:delete")
             ? () => setAction({ kind: "delete", row })
             : undefined,
       })}
@@ -288,7 +258,6 @@ function ParameterList({
                 ),
               },
               { label: "说明", value: row.description || "—" },
-              { label: "系统必需", value: yesNoOptions.find(({ value }) => value === String(row.required))?.label },
               {
                 label: "更新时间",
                 value: new Date(row.updated_at).toLocaleString(),
@@ -339,8 +308,7 @@ function ParameterList({
                           value,
                           description,
                         }),
-                  editing ? "已保存参数。" : "已新增参数。",
-                  editing?.key ?? key
+                  editing ? "已保存参数。" : "已新增参数。"
                 )
               }}
             />
@@ -378,23 +346,12 @@ function ParameterForm({
   )
   const [valueError, setValueError] = useState("")
   const valueId = useId()
-  const valueHintId = useId()
   const valueErrorId = useId()
-  const appName = editing?.key === "ui.app_name"
-  const pageSize = editing?.key === "ui.default_page_size"
-  const currentPageSize = Number(editing?.value)
-  const hint = appName
-    ? "登录后显示在后台侧栏，限 1 至 40 个字符。"
-    : pageSize
-      ? "用于打开管理列表时的初始每页条数。"
-      : undefined
   const valueProps = {
     id: valueId,
     name: "value",
     "aria-invalid": valueError ? true : undefined,
-    "aria-describedby":
-      [hint && valueHintId, valueError && valueErrorId].filter(Boolean).join(" ") ||
-      undefined,
+    "aria-describedby": valueError ? valueErrorId : undefined,
     onChange: () => setValueError(""),
   }
 
@@ -402,17 +359,6 @@ function ParameterForm({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const value = String(data.get("value") ?? "")
-    if (
-      appName &&
-      (Array.from(value).length > 40 ||
-        /^\p{White_Space}|\p{White_Space}$/u.test(value) ||
-        /\p{Cc}/u.test(value))
-    ) {
-      setValueError(
-        "后台名称须为 1 至 40 个字符，首尾不能有空白，也不能包含控制字符。"
-      )
-      return
-    }
     if (type === "JSON") {
       try {
         JSON.parse(value)
@@ -468,32 +414,7 @@ function ParameterForm({
       </label>
       <div className="grid gap-1.5 text-sm">
         <label htmlFor={valueId}>参数值</label>
-        {pageSize ? (
-          <select
-            {...valueProps}
-            className={selectClass}
-            defaultValue={
-              pageSizeOptions.includes(currentPageSize) ? currentPageSize : ""
-            }
-            required
-          >
-            <option value="" disabled>
-              请选择每页条数
-            </option>
-            {pageSizeOptions.map((size) => (
-              <option key={size} value={size}>
-                {size} 条
-              </option>
-            ))}
-          </select>
-        ) : appName ? (
-          <Input
-            {...valueProps}
-            defaultValue={editing?.value}
-            maxLength={80}
-            required
-          />
-        ) : type === "BOOLEAN" ? (
+        {type === "BOOLEAN" ? (
           <select
             {...valueProps}
             className={selectClass}
@@ -516,11 +437,6 @@ function ParameterForm({
             required={type === "JSON"}
             className="max-h-44 font-mono"
           />
-        )}
-        {hint && (
-          <span id={valueHintId} className="text-xs text-muted-foreground">
-            {hint}
-          </span>
         )}
         {valueError && (
           <span id={valueErrorId} role="alert" className="text-xs text-destructive">

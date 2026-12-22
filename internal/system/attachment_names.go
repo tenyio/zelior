@@ -244,7 +244,7 @@ func PublicAttachmentPath(raw string) string {
 			return ""
 		}
 		switch leaf {
-		case "index.html", "home-extension.html", "vite.svg", "favicon.ico", "robots.txt", "workspace", "attachments", "s3-associations", "site-menus", "theme", "icons", "users", "roles", "parameters", "dict-types", "operation-logs", "login-logs", "monitor", "jobs", "open-applications", "setup", "login", "register":
+		case "index.html", "home-extension.html", "vite.svg", "favicon.ico", "robots.txt", "workspace", "attachments", "s3-associations", "site-menus", "theme", "icons", "users", "roles", "system-settings", "parameters", "dict-types", "operation-logs", "login-logs", "monitor", "jobs", "open-applications", "setup", "login", "register":
 			return ""
 		}
 	} else {

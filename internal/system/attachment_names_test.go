@@ -68,7 +68,7 @@ func TestPublicAttachmentAddress(t *testing.T) {
 			t.Error(bad)
 		}
 	}
-	for _, raw := range []string{"/api/v1/config", "/assets/app.js", "/settings/security", "/index.html", "/workspace", "/s3-associations", "/../x", "//example.org/file", "/docs/.."} {
+	for _, raw := range []string{"/api/v1/config", "/assets/app.js", "/settings/security", "/index.html", "/workspace", "/system-settings", "/parameters", "/s3-associations", "/../x", "//example.org/file", "/docs/.."} {
 		if PublicAttachmentPath(raw) != "" {
 			t.Error(raw)
 		}

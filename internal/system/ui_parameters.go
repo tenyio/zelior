@@ -26,39 +26,47 @@ type UISettings struct {
 	DefaultPageSize int            `json:"default_page_size"`
 }
 
-func (p SettingsService) UISettings(ctx context.Context) UISettings {
+func (p SettingsService) Basic(ctx context.Context) (UISettings, error) {
 	out := UISettings{AppName: "Zelior", DefaultPageSize: 10}
-	if p.runtime != nil {
-		if basic, err := p.runtime.Get(ctx, settings.Basic); err == nil {
-			out.AppName = basic.AppName
-			out.DefaultPageSize = basic.PageSize
-		}
+	if p.runtime == nil {
+		return out, nil
 	}
+	basic, err := p.runtime.Get(ctx, settings.Basic)
+	if err != nil {
+		return out, err
+	}
+	out.AppName = basic.AppName
+	out.DefaultPageSize = basic.PageSize
+	return out, nil
+}
+
+func (p SettingsService) UISettings(ctx context.Context) UISettings {
+	out, _ := p.Basic(ctx)
 	out.Theme = p.themeSettings(ctx)
 	return out
 }
 
-func validateParameter(key, kind, value string) error {
+func validateBuiltinSetting(key, kind, value string) error {
 	if !validParameterValue(kind, value) {
-		return ErrParameterValue
+		return ErrSettingValue
 	}
 	switch key {
 	case ReservedNames:
 		if kind != "STRING" {
-			return ErrParameterValue
+			return ErrSettingValue
 		}
 	case RegistrationOpen, RegisterEnabled, SMSLoginEnabled, SMSRegisterEnabled, SMSRecoverEnabled:
 		if kind != "BOOLEAN" || (value != "true" && value != "false") {
-			return ErrParameterValue
+			return ErrSettingValue
 		}
 	case RegisterRole:
 		if kind != "STRING" || value == "" || value == "SUPER_ADMIN" || strings.TrimSpace(value) != value || len(value) > 64 {
-			return ErrParameterValue
+			return ErrSettingValue
 		}
 	case CodeTTL, CodeInterval:
 		n, err := strconv.Atoi(value)
 		if kind != "INTEGER" || err != nil || key == CodeTTL && (n < 60 || n > 900) || key == CodeInterval && (n < 30 || n > 300) {
-			return ErrParameterValue
+			return ErrSettingValue
 		}
 	case HomeThemeKey, UIThemeKey:
 		return ErrThemeConfig

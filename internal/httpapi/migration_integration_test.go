@@ -206,7 +206,13 @@ func TestMigrationUpgrade(t *testing.T) {
 		t.Fatalf("cannot verify historical %s: %v", configBase, err)
 	}
 	history[63] = fstest.MapFS{configBase: &fstest.MapFile{Data: data}}
-	for version := int64(33); version <= 63; version++ {
+	const settingsBase = "00064_baseinit.sql"
+	data, err = exec.Command("git", "show", "762a2206eda57384a4b943cd1adc34a1c7d113b8:migrations/"+settingsBase).Output()
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != "a463ad79411cb97babd9668bfb84f3bbc242ee4130d70432cd111c37b2a87c59" {
+		t.Fatal("cannot verify 00064", err)
+	}
+	history[64] = fstest.MapFS{settingsBase: &fstest.MapFile{Data: data}}
+	for version := int64(33); version <= 64; version++ {
 		if version == 60 { // Never released.
 			continue
 		}
@@ -343,6 +349,13 @@ func TestMigrationUpgrade(t *testing.T) {
 					}
 				}
 			}
+			if version == 64 {
+				_, err = db.ExecContext(ctx, `INSERT INTO sys_parameter(key,value_type,value,version) VALUES('client.setting','STRING','preserved',7);
+ UPDATE sys_config SET value=jsonb_set(value,'{ttl}','420'),version=8,parameter_meta=jsonb_set(parameter_meta,'{sys.email.code.ttl,version}','6') WHERE type='auth' AND key='email_verification';`)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			if version == 63 {
 				_, err = db.ExecContext(ctx, `UPDATE site_notifier SET settings='{"enabled":true,"host":"smtp.test"}',credentials='encrypted-fixture',version=8 WHERE channel='email';
 				INSERT INTO site_storage_policy(name,provider,prefix,connection) VALUES('migrated-policy','minio','migrated','encrypted-policy');
@@ -432,18 +445,27 @@ func TestMigrationUpgrade(t *testing.T) {
 				AND EXISTS(SELECT FROM upload_config WHERE admin_policy=1 AND personal_group=1 AND personal_policy=1 AND avatar_policy=1 AND version=4)
 				AND EXISTS(SELECT FROM sys_config WHERE type='theme' AND key='profile' AND version=12 AND value='{"bio":false}')
 				AND EXISTS(SELECT FROM sys_config WHERE type='user' AND key='registration' AND value->'reserved_names'='["admin","Foo","测试"]' AND version=6)
-				AND NOT EXISTS (SELECT FROM sys_parameter WHERE required)
+				AND to_regclass('parameter_catalog') IS NULL
 				AND to_regclass('site_upload_defaults') IS NULL AND to_regclass('site_notifier') IS NULL`).Scan(&ok)
 				if err != nil || !ok {
 					t.Fatal("00063 settings migration", err)
 				}
 			}
+			if version == 64 {
+				var ok bool
+				err = db.QueryRowContext(ctx, `SELECT to_regclass('parameter_catalog') IS NULL AND NOT EXISTS(SELECT FROM pg_attribute WHERE attrelid='sys_parameter'::regclass AND attname='required' AND NOT attisdropped)
+ AND EXISTS (SELECT FROM sys_parameter WHERE key='client.setting' AND version=7 AND value='preserved')
+ AND EXISTS (SELECT FROM sys_config WHERE type='auth' AND key='email_verification' AND version=8 AND value->>'ttl'='420' AND parameter_meta->'sys.email.code.ttl'->>'version'='6')`).Scan(&ok)
+				if err != nil || !ok {
+					t.Fatal("00064 custom parameter / settings migration", err)
+				}
+			}
 			var open bool
-			if err = db.QueryRowContext(ctx, "SELECT value::boolean FROM parameter_catalog WHERE key='sys.user.register.open' AND required").Scan(&open); err != nil || open != (version == 53) {
+			if err = db.QueryRowContext(ctx, "SELECT (value->>'enabled')::boolean FROM sys_config WHERE type='user' AND key='registration'").Scan(&open); err != nil || open != (version == 53) {
 				t.Fatal("registration state", open, err)
 			}
 			var code string
-			err = db.QueryRowContext(ctx, `SELECT activation_code_hash FROM sys_user WHERE username='pending' AND NOT email_verified AND verified_phone=CASE WHEN $1 THEN '+8613800000000' ELSE '' END AND (SELECT value FROM parameter_catalog WHERE key='sys.user.login.sms.enabled' AND required)=CASE WHEN $1 THEN 'true' ELSE 'false' END AND (SELECT count(*) FROM parameter_catalog WHERE key IN ('sys.user.recover.sms.enabled','sys.user.register.sms.enabled') AND value='false' AND required)=2
+			err = db.QueryRowContext(ctx, `SELECT activation_code_hash FROM sys_user WHERE username='pending' AND NOT email_verified AND verified_phone=CASE WHEN $1 THEN '+8613800000000' ELSE '' END AND (SELECT value->>'enabled' FROM sys_config WHERE type='auth' AND key='sms_login')=CASE WHEN $1 THEN 'true' ELSE 'false' END AND (SELECT value->>'enabled' FROM sys_config WHERE type='auth' AND key='sms_recovery')='false' AND (SELECT value->>'sms_enabled' FROM sys_config WHERE type='user' AND key='registration')='false'
  AND (SELECT count(*) FROM sys_config WHERE type='notification')=2 AND (SELECT count(*) FROM upload_config)=1 AND to_regclass('site_menu') IS NOT NULL AND to_regclass('site_attachment') IS NOT NULL AND to_regclass('sys_notification_preference') IS NOT NULL AND to_regclass('sys_login_device') IS NOT NULL AND to_regclass('sys_message') IS NOT NULL AND to_regclass('sys_workspace_layout') IS NOT NULL AND to_regclass('open_auth_code') IS NULL AND to_regclass('sys_business_cache_pending') IS NULL
  AND to_regclass('open_grant_code_digest_idx') IS NOT NULL
  AND to_regclass('sys_operation_log_request_idx') IS NOT NULL
@@ -466,7 +488,7 @@ func TestMigrationUpgrade(t *testing.T) {
 			if version == 43 {
 				expected = "custom"
 			}
-			if err := db.QueryRowContext(ctx, "SELECT description FROM parameter_catalog WHERE key='sys.user.register.role'").Scan(&description); err != nil || description != expected {
+			if err := db.QueryRowContext(ctx, "SELECT parameter_meta->'sys.user.register.role'->>'description' FROM sys_config WHERE type='user' AND key='registration'").Scan(&description); err != nil || description != expected {
 				t.Fatalf("role parameter description %q: %v", description, err)
 			}
 			var restricted bool
@@ -521,8 +543,8 @@ func TestMigrationUpgrade(t *testing.T) {
  AND EXISTS (SELECT 1 FROM sys_user WHERE username='upgrade' AND NOT email_verified AND password_hash='unused' AND session_version=1)
  AND NOT EXISTS (SELECT 1 FROM sys_parameter WHERE key='sys.init.password')
  AND EXISTS (SELECT 1 FROM sys_user WHERE username='pending' AND activation_code_hash='revoked' AND activation_expires_at IS NULL AND password_hash='' AND session_version=2)
- AND EXISTS (SELECT 1 FROM parameter_catalog WHERE key='sys.user.register.enabled' AND value='false')
- AND EXISTS (SELECT 1 FROM parameter_catalog WHERE key='ui.app_name' AND value='Upgrade')
+ AND EXISTS (SELECT 1 FROM sys_config WHERE type='user' AND key='registration' AND value->>'email_enabled'='false')
+ AND EXISTS (SELECT 1 FROM sys_config WHERE type='console' AND key='basic' AND value->>'app_name'='Upgrade')
  AND EXISTS (SELECT 1 FROM open_client WHERE client_id='upgrade')`).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatalf("upgrade postconditions failed: %v", err)

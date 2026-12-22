@@ -15,7 +15,7 @@
 | `ZELIOR_REDIS_ADDR` | Redis 地址，例如 `redis:6379` |
 | `ZELIOR_REDIS_DB` | Redis 逻辑库编号，默认 `0`，须在目标 Redis 实例配置的范围内 |
 | `ZELIOR_REDIS_PASSWORD` | Redis 密码，按实例配置填写 |
-| `ZELIOR_CACHE_BACKEND` | 系统参数和字典的缓存后端，默认 `redis`，单实例可选 `memory` |
+| `ZELIOR_CACHE_BACKEND` | 可缓存的系统设置、自定义参数和字典的缓存后端，默认 `redis`，单实例可选 `memory` |
 | `ZELIOR_PUBLIC_ORIGIN` | 浏览器实际访问的完整源，例如 `https://admin.example.com` |
 | `ZELIOR_HTTP_BIND`、`ZELIOR_HTTP_PORT` | 宿主机映射地址和端口，默认 `0.0.0.0:8090` |
 | `ZELIOR_TRUSTED_PROXIES` | 可选。Go 服务实际看到的可信反代地址或网段，多个值用逗号分隔 |
@@ -30,7 +30,7 @@
 
 会话、限流和开放平台短期状态使用配置的 Redis 逻辑库。切换逻辑库后，用户需要重新登录。
 
-系统参数和数据字典在服务启动后从 PostgreSQL 预热到所选缓存后端，正常值在 27 至 30 秒内随机过期。`memory` 模式每个实例独立持有缓存，`redis` 模式通过同一 Redis 逻辑库共享缓存，对应的键以 `zelior:cache:` 开头。切换后端后需重启服务。
+可缓存的系统设置、自定义参数和数据字典在服务启动后从 PostgreSQL 预热到所选缓存后端，正常值在 27 至 30 秒内随机过期。`memory` 模式每个实例独立持有缓存，`redis` 模式通过同一 Redis 逻辑库共享缓存，对应的键以 `zelior:cache:` 开头。切换后端后需重启服务。
 
 ## GitHub 发布
 
@@ -71,7 +71,7 @@ docker compose --env-file deploy/.env -f deploy/compose.yaml up --wait --wait-ti
 docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
 ```
 
-基线 `00064_baseinit.sql` 支持空库、00033 至 00059 及 00061 至 00063 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
+基线 `00065_baseinit.sql` 支持空库、00033 至 00059 及 00061 至 00064 的升级。首次部署时，先在受限访问范围内完成超级管理员初始化，再开放域名。重启容器时，Go 会检查待执行的迁移并保留现有业务数据。
 
 升级前核对[迁移历史与备份要求](../migrations/README.md)。Compose 使用只读根文件系统、移除所有 Linux capabilities 并禁止提权。`/app/logs` 必须单独挂载可写目录，部署前检查 UID 65532 的写权限。已有 `.env` 指定的镜像优先于默认标签。
 
@@ -79,11 +79,11 @@ Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷�
 
 生产镜像默认使用 `ZELIOR_ACTIVE=prod`，标准 Go 构建排除了 Swagger。前端页面回退也保留 `/swagger/` 的 `404` 行为。本地接口联调使用带 `devdocs` 标签的宿主机开发进程，并设置 `active = "local"` 或 `active = "dev"`。
 
-### 00064 配置与凭据升级及回退
+### 00065 系统设置与自定义参数升级及回退
 
 1. 停止所有旧版实例的写入，备份 PostgreSQL（例如 `pg_dump -Fc`）、附件和配置密钥。保留旧镜像与备份，在隔离空库中试恢复并核对设置。新旧版本的配置和凭据存储不同，不能混跑。所有实例沿用原 `ZELIOR_JWT_SECRET`。使用过独立存储密钥的部署请先按[凭据升级说明](../docs/email.md)处理旧密文，再移除旧环境变量 `ZELIOR_STORAGE_KEY` 和 TOML 的 `attachments.storage_key`。遗留的 TOML 字段会导致配置校验失败。
-2. 启动新版执行迁移。核对 `sys_config` 中的 `site/home_enabled`、`theme` 和 `console` 各组，以及访客首页、登录页和主题编辑器。未保存过的主题沿用内置默认值。检查 `attachment/upload`、`notification`、`user/registration`、`auth` 和 `console/basic` 的设置，验证上传、注册、通知渠道的密钥状态以及设置保存后的缓存更新。旧参数接口通过视图读取内置项。
-3. 如需回退，停新版，另存升级后的数据。将升级前备份用 `pg_restore --exit-on-error` 恢复到另一个空库，配套原附件、密钥和干净的独立 Redis，再用旧镜像指向恢复库。检查登录、角色、主题和附件后切换流量。恢复点之后的写入需另行核对和补录。禁止直接将旧镜像接到 00064 库或修改 Goose 版本号。
+2. 启动新版执行迁移。核对 `sys_config` 中的 `site/home_enabled`、`theme` 和 `console` 各组，以及访客首页、登录页和主题编辑器。未保存过的主题沿用内置默认值。检查 `attachment/upload`、`notification`、`user/registration`、`auth` 和 `console/basic` 的设置，验证上传、注册、通知渠道的密钥状态以及设置保存后的缓存更新。确认 `/parameters` 只显示自定义参数，普通参数管理员无法访问 `/system-settings`。依赖旧参数接口读取内置项的客户端需改用超级管理员设置接口。
+3. 如需回退，停新版，另存升级后的数据。将升级前备份用 `pg_restore --exit-on-error` 恢复到另一个空库，配套原附件、密钥和干净的独立 Redis，再用旧镜像指向恢复库。检查登录、角色、主题和附件后切换流量。恢复点之后的写入需另行核对和补录。禁止直接将旧镜像接到 00065 库或修改 Goose 版本号。
 
 ### 仅限 00062 同基线的 0.0.2 与 0.0.3 Beta 版首页兼容性
 

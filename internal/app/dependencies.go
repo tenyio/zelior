@@ -66,7 +66,7 @@ func newServices(ctx context.Context, log *slog.Logger, cfg config.Config, db *g
 		Roles: system.Roles{DB: db},
 
 		Settings:      settings,
-		Parameters:    system.NewParameters(ctx, settings, backend),
+		Parameters:    system.NewParameters(ctx, db, backend),
 		Dictionaries:  system.NewDictionaries(ctx, db, backend),
 		OperationLogs: system.OperationLogs{DB: db},
 		LoginLogs:     system.LoginLogs{DB: db},

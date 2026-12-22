@@ -94,11 +94,11 @@ func readThemeConfig(tx *gorm.DB, scope string) (ThemeConfig, error) {
 func newThemeCache(ctx context.Context, db *gorm.DB, backend cache.Backend) *cache.Cache[string, string] {
 	return cache.MustNew(ctx, backend, cache.Config[string, string]{
 		Namespace: "theme-config", Key: func(scope string) string { return scope }, Immutable: true,
-		Jitter: businessCacheJitter, NegativeTTL: 3 * time.Second, NotFound: ErrParameterNotFound,
+		Jitter: businessCacheJitter, NegativeTTL: 3 * time.Second, NotFound: ErrSettingNotFound,
 		Load: func(ctx context.Context, scope string) (string, error) {
 			config, err := readThemeConfig(db.WithContext(ctx), scope)
 			if err == nil && config.Value == nil {
-				return "", ErrParameterNotFound
+				return "", ErrSettingNotFound
 			}
 			return string(config.Value), err
 		},
@@ -108,7 +108,7 @@ func newThemeCache(ctx context.Context, db *gorm.DB, backend cache.Backend) *cac
 
 func (p SettingsService) ThemeConfig(ctx context.Context, account auth.Account, scope string) (ThemeConfig, error) {
 	var config ThemeConfig
-	err := readAuthorized(p.db, ctx, account, ParameterList, func(tx *gorm.DB) error {
+	err := readAuthorized(p.db, ctx, account, SettingsRead, func(tx *gorm.DB) error {
 		if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (p SettingsService) writeTheme(ctx context.Context, account auth.Account, r
 		if err := lockPolicyShared(tx); err != nil {
 			return err
 		}
-		if err := auth.Authorize(tx, account, ParameterUpdate); err != nil {
+		if err := auth.Authorize(tx, account, SettingsUpdate); err != nil {
 			return err
 		}
 		if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
@@ -154,7 +154,7 @@ func (p SettingsService) writeTheme(ctx context.Context, account auth.Account, r
 			return err
 		}
 		if current.Version != version {
-			return ErrParameterVersion
+			return ErrSettingVersion
 		}
 		if enabled != nil && current.Value == nil {
 			return ErrThemeConfig
@@ -173,7 +173,7 @@ func (p SettingsService) writeTheme(ctx context.Context, account auth.Account, r
 			return err
 		}
 		for _, id := range ids {
-			if err := auditWrite(tx, requestID, account.ID, ParameterUpdate, "CONFIG", id, start); err != nil {
+			if err := auditWrite(tx, requestID, account.ID, SettingsUpdate, "CONFIG", id, start); err != nil {
 				return err
 			}
 		}

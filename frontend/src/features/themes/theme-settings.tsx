@@ -172,7 +172,7 @@ export default function ThemeSettingsPage({
             </h2>
             <div className="ml-auto flex items-center gap-2">
               <Button variant="outline" size="sm" asChild disabled={busy}>
-                <PageLink href="/parameters?tab=theme-library">
+                <PageLink href="/system-settings?tab=theme-library">
                   管理主题
                 </PageLink>
               </Button>

@@ -1,6 +1,17 @@
 import type { NavigationLink, NavigationNode } from "./menu-navigation"
 
-export const systemSettingsHref = "/parameters?tab=settings"
+export const systemSettingsHref = "/system-settings"
+
+// Canonicalize saved links before matching routes or checking permissions.
+export function legacySettingsLink(page: URL) {
+  if (page.pathname.replace(/\/$/, "") !== "/parameters") return
+  const tab = page.searchParams.get("tab")
+  if (tab !== "settings" && tab !== "themes" && tab !== "theme-library") return
+  const target = new URL(page)
+  target.pathname = systemSettingsHref
+  if (tab === "settings") target.searchParams.delete("tab")
+  return target
+}
 
 // Only code can register console routes. Account data merely filters them.
 export function consoleNavigation<
@@ -22,17 +33,7 @@ export function consoleNavigation<
   for (const page of pages) {
     const children = groups.get(page.group) ?? []
     const { id, href, icon, label, searchLabel } = page
-    children.push(
-      href === "/parameters" && superAdmin
-        ? {
-            id,
-            icon,
-            label: "设置",
-            href: systemSettingsHref,
-            searchLabel: "系统设置",
-          }
-        : { id, href, icon, label, searchLabel }
-    )
+    children.push({ id, href, icon, label, searchLabel })
     groups.set(page.group, children)
   }
   const nodes: NavigationNode[] = Array.from(groups, ([label, children]) => ({

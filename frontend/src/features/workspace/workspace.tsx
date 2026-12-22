@@ -99,7 +99,8 @@ const shortcutDescriptions: Record<string, string> = {
   [logHref]: "管理操作与执行结果",
   "/login-logs": "登录来源与失败原因",
   "/monitor": "运行状态与资源使用",
-  "/parameters": "业务配置与参数值",
+  "/system-settings": "站点、注册与通知设置",
+  "/parameters": "自定义业务参数",
   "/dict-types": "字典类型与选项",
 }
 

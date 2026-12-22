@@ -48,14 +48,17 @@ func BenchmarkBusinessCache(b *testing.B) {
 						backend = cache.Backend{Redis: f.client, Prefix: f.prefix + ":" + rand.Text()}
 					}
 					settings := system.NewSettingsService(ctx, f.db, backend)
-					p, d := system.NewParameters(ctx, settings, backend), system.NewDictionaries(ctx, f.db, backend)
+					d := system.NewDictionaries(ctx, f.db, backend)
 					read := func() (any, error) {
 						if mode == "postgres" {
 							return benchmarkDirect(ctx, f.db, key)
 						}
 						if strings.HasPrefix(key, "ui.") {
-							v, _, err := p.Value(ctx, key)
-							return v, err
+							v, err := settings.Basic(ctx)
+							if key == system.UIAppNameKey {
+								return v.AppName, err
+							}
+							return strconv.Itoa(v.DefaultPageSize), err
 						}
 						return d.Options(ctx, key)
 					}

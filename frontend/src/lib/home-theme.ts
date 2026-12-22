@@ -1,5 +1,3 @@
-export const homeThemeKey = "ui.home_theme"
-
 export const homePalettes = {
   mist: "晴雾蓝",
   mint: "薄荷绿",

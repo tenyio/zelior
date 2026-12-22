@@ -124,7 +124,7 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 		"dict": services.Dictionaries.CacheStats, "parameter": services.Parameters.CacheStats,
 		"theme-config": services.Settings.ThemeCacheStats, "settings": services.Settings.SettingsCacheStats,
 	})
-	stopWarmup := startCacheWarmup(ctx, log, services.Parameters, services.Dictionaries, checkMigrations, cacheJobs)
+	stopWarmup := startCacheWarmup(ctx, log, services.Settings, services.Parameters, services.Dictionaries, checkMigrations, cacheJobs)
 	defer stopWarmup()
 	stopScheduledJobs := startScheduledJobs(ctx, log, jobs, checkMigrations)
 	defer stopScheduledJobs()

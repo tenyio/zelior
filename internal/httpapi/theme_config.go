@@ -34,7 +34,7 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 	router.GET(path, protect(s.Auth, func(c *gin.Context, a auth.Account, _ string) {
 		c.Header("Cache-Control", "no-store")
 		data, err := s.Settings.ThemeConfig(c.Request.Context(), a, c.Param("scope"))
-		if !parameterError(c, err) {
+		if !settingsError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
 	}))
@@ -55,13 +55,13 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 	// @Failure 429 {object} apiErrorResponse "请求频繁"
 	// @Failure 503 {object} apiErrorResponse "服务不可用"
 	// @Router /api/v1/settings/themes/{scope} [put]
-	router.PUT(path, protectWrite(s.Auth, system.ParameterUpdate, "CONFIG", func(c *gin.Context, a auth.Account, _ string) {
+	router.PUT(path, protectWrite(s.Auth, system.SettingsUpdate, "CONFIG", func(c *gin.Context, a auth.Account, _ string) {
 		var input themeConfigRequest
 		if !bindJSONLimit(c, origin, &input, 128*1024) {
 			return
 		}
 		data, err := s.Settings.SaveThemeConfig(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), c.Param("scope"), *input.Version, input.Value)
-		if !parameterError(c, err) {
+		if !settingsError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
 	}))
@@ -81,13 +81,13 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 	// @Failure 429 {object} apiErrorResponse "请求频繁"
 	// @Failure 503 {object} apiErrorResponse "服务不可用"
 	// @Router /api/v1/settings/themes/home [patch]
-	router.PATCH("/api/v1/settings/themes/home", protectWrite(s.Auth, system.ParameterUpdate, "CONFIG", func(c *gin.Context, a auth.Account, _ string) {
+	router.PATCH("/api/v1/settings/themes/home", protectWrite(s.Auth, system.SettingsUpdate, "CONFIG", func(c *gin.Context, a auth.Account, _ string) {
 		var input homeSwitchRequest
 		if !bindJSON(c, origin, &input) {
 			return
 		}
 		data, err := s.Settings.SetHomeEnabled(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), input.Version, *input.Enabled)
-		if !parameterError(c, err) {
+		if !settingsError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
 	}))

@@ -22,7 +22,7 @@ S3 和通知各自使用从 `ZELIOR_JWT_SECRET`（本地配置为 `auth.jwt_secr
 
 ## 本地调试
 
-先执行 `go run ./cmd/zelior migrate` 升级到 00064。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
+先执行 `go run ./cmd/zelior migrate` 升级到 00065。以下 PowerShell 命令只用于本机调试。已有同名 Mailpit 容器时，直接启动或复用它。
 
 ```powershell
 docker run -d --name zelior-dev-mailpit --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
@@ -48,7 +48,7 @@ go run -tags devdocs ./cmd/zelior
 
 ## 业务规则
 
-| 参数 | 默认值 | 约束 |
+| 系统设置键 | 默认值 | 约束 |
 | --- | --- | --- |
 | sys.user.recover.sms.enabled | false | 仅控制短信找回密码，不依赖短信登录、手机号注册或邮件渠道 |
 | sys.user.login.sms.enabled | false | 仅控制短信登录，需启用短信渠道且账号已验证手机号 |
@@ -60,7 +60,7 @@ go run -tags devdocs ./cmd/zelior
 | sys.email.code.ttl | 300 | 有效期 60 到 900 秒 |
 | sys.email.code.interval | 60 | 同一邮箱所有用途共用 30 到 300 秒重发间隔 |
 
-只有超级管理员能修改这些参数。邮箱验证码为 6 位，每个邮箱或短信验证码最多尝试 5 次。同一小时计数窗口内，按收件邮箱或手机号、来源 IP 和实例共享 Redis 前缀分别限制为 10、60、1000 次。邮件或短信投递失败会撤销本次验证码和冷却，保留限流计数。验证码一经验证即消费，后续写入冲突须重新申请。
+只有超级管理员能在「系统设置」修改这些配置。邮箱验证码为 6 位，每个邮箱或短信验证码最多尝试 5 次。同一小时计数窗口内，按收件邮箱或手机号、来源 IP 和实例共享 Redis 前缀分别限制为 10、60、1000 次。邮件或短信投递失败会撤销本次验证码和冷却，保留限流计数。验证码一经验证即消费，后续写入冲突须重新申请。
 
 - 登录页选择「忘记密码」。两个渠道都可用时可切换邮箱和短信，仅有短信时直接显示手机号表单。填写已验证的手机号、短信验证码和新密码。成功后旧会话失效，请使用新密码重新登录。
 - 通过 `GET /api/v1/auth/email-options` 获取可用状态和注册后缀。注册后缀选项使用字典缓存，提交时再检查数据库。注册和找回分别向 `POST /api/v1/auth/email-code` 提交 email 与 purpose（register 或 recover），然后向 `/api/v1/auth/register` 或 `/api/v1/auth/recover` 提交 email、code、password。注册还需 username。成功均返回 204。

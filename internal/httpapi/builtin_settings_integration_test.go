@@ -16,11 +16,11 @@ func TestBuiltinSettings(t *testing.T) {
 	req := f.requester(t)
 	const path = "/api/v1/settings/parameters"
 	req("GET", path, nil, user, 403)
-	var result struct{ Data []system.Parameter }
+	var result struct{ Data []system.BuiltinSetting }
 	if err := json.Unmarshal(req("GET", path, nil, admin, 200).Body.Bytes(), &result); err != nil || len(result.Data) != 11 {
 		t.Fatal(len(result.Data), err)
 	}
-	rows := map[string]system.Parameter{}
+	rows := map[string]system.BuiltinSetting{}
 	for _, r := range result.Data {
 		rows[r.Key] = r
 	}
@@ -34,7 +34,7 @@ func TestBuiltinSettings(t *testing.T) {
 	}
 	backend := cache.Backend{Redis: f.client, Prefix: f.prefix}
 	settings := system.NewSettingsService(t.Context(), f.db, backend)
-	peer := system.NewParameters(t.Context(), settings, backend)
+
 	check := func(name string, size int) {
 		t.Helper()
 		ui := settings.UISettings(t.Context())
@@ -55,14 +55,15 @@ func TestBuiltinSettings(t *testing.T) {
 	check("New Console", 30)
 	save(admin, 409, name, size)
 	legacy := fmt.Sprintf("/api/v1/parameters/%d", rows[name.Key].ID)
-	req("PATCH", legacy, map[string]any{"value": "Old", "version": name.Version}, admin, 409)
-	req("PATCH", legacy, map[string]any{"value": "New", "version": name.Version + 1}, admin, 200)
+	req("PATCH", legacy, map[string]any{"value": "Old", "version": name.Version}, admin, 404)
+	req("PATCH", legacy, map[string]any{"value": "New", "version": name.Version + 1}, admin, 404)
+	save(admin, 200, system.SettingChange{Key: name.Key, Value: new("New"), Version: name.Version + 1})
 	check("New", 30)
-	if _, err := peer.Int(t.Context(), system.CodeTTL); err != nil {
+	if _, err := settings.Verification(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	save(admin, 200, change(system.CodeTTL, "420"), change(system.CodeInterval, "75"))
-	if v, err := peer.Int(t.Context(), system.CodeTTL); err != nil || v != 420 {
+	if v, err := settings.Verification(t.Context()); err != nil || v.TTL != 420 {
 		t.Fatal(v, err)
 	}
 	save(admin, 200, change(system.ReservedNames, ""), change(system.SMSLoginEnabled, "true"), change(system.RegistrationOpen, "false"))

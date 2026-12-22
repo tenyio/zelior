@@ -10,7 +10,6 @@ import {
   Palette,
   Search,
   Settings,
-  SlidersHorizontal,
   UserPlus,
   type LucideIcon,
 } from "lucide-react"
@@ -21,7 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import ThemeSettingsPage from "@/features/themes/theme-settings"
-import { api, ApiError, mutationFailure, type Parameter } from "@/lib/api"
+import { api, ApiError, mutationFailure, type BuiltinSetting } from "@/lib/api"
 import { pageSizeOptions } from "@/lib/list-query"
 import { cn } from "@/lib/utils"
 import {
@@ -33,7 +32,7 @@ import {
   type SettingEntry as Entry,
 } from "./setting-fields"
 import { UnsavedChanges } from "@/components/shared/unsaved-changes"
-import type { ParameterProps } from "./parameters"
+import type { SettingsProps } from "./types"
 
 const icons: Record<string, LucideIcon> = {
   basic: LayoutPanelTop,
@@ -44,15 +43,17 @@ const icons: Record<string, LucideIcon> = {
   themes: Palette,
 }
 
-type Props = ParameterProps & { tab: "settings" | "themes" | "theme-library" }
+type Props = SettingsProps & { tab: "settings" | "themes" }
 
-export default function SystemSettings(props: Props) {
-  const channel = new URLSearchParams(usePageSearch()).get("channel")
-  if (props.tab === "settings" && (channel === "email" || channel === "sms"))
+export default function SystemSettings(props: SettingsProps) {
+  const search = new URLSearchParams(usePageSearch())
+  const channel = search.get("channel")
+  const tab = search.get("tab")
+  if (tab === "theme-library") return <ThemeSettingsPage {...props} library />
+  if (channel === "email" || channel === "sms")
     return <ChannelPage {...props} key={channel} channel={channel} />
-  if (props.tab === "theme-library")
-    return <ThemeSettingsPage {...props} library />
-  return <SettingsIndex key={props.tab} {...props} />
+  const section = tab === "themes" ? "themes" : "settings"
+  return <SettingsIndex key={section} {...props} tab={section} />
 }
 
 async function readParameters(token: string, signal: AbortSignal) {
@@ -71,7 +72,7 @@ function SettingsIndex(props: Props) {
   )
   const focusTheme = useRef(tab === "themes")
   const [revision, setRevision] = useState(0)
-  const [rows, setRows] = useState<Map<string, Parameter>>()
+  const [rows, setRows] = useState<Map<string, BuiltinSetting>>()
   const [error, setError] = useState("")
   const [entry, setEntry] = useState<Entry>()
   const [notice, setNotice] = useState("")
@@ -110,7 +111,7 @@ function SettingsIndex(props: Props) {
     })
   }
   async function saveGroup(id: string) {
-    if (saving || !can("system:parameter:update") || failure?.stale) return
+    if (saving || !can("system:settings:update") || failure?.stale) return
     setSaving(id)
     setFailure(undefined)
     setNotice("")
@@ -236,16 +237,9 @@ function SettingsIndex(props: Props) {
         title={
           <>
             <Settings />
-            设置
+            系统设置
           </>
         }
-        actions={[
-          {
-            label: "参数管理",
-            icon: <SlidersHorizontal />,
-            href: "/parameters",
-          },
-        ]}
       />
       <div className="grid min-h-0 min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 @3xl/settings:grid-cols-[11rem_minmax(0,1fr)] @3xl/settings:grid-rows-1 @3xl/settings:gap-7">
         <nav
@@ -391,7 +385,7 @@ function SettingsIndex(props: Props) {
                     <div className="divide-y">
                       {fields.map((field) => {
                         const row = rows?.get(field.key)
-                        const editable = !!row && can("system:parameter:update")
+                        const editable = !!row && can("system:settings:update")
                         if (field.key === gate && row)
                           return (
                             <label

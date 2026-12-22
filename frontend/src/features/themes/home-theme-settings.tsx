@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import HomeRoute from "@/features/home/home-route"
 import "@/features/home/home.css"
 import type { ContentProps } from "@/features/content/use-content"
-import type { ParameterProps } from "@/features/parameters/parameters"
+import type { SettingsProps } from "@/features/system-settings/types"
 import { api, ApiError, mutationFailure, type Account } from "@/lib/api"
 import {
   defaultHomeTheme,
@@ -285,7 +285,7 @@ export default function HomeThemeSettings({
   onExpired,
   can,
   account,
-}: ParameterProps & { account: Account }) {
+}: SettingsProps & { account: Account }) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [draft, setDraft] = useState(defaultHomeTheme)
   const [failure, setFailure] = useState<{ message: string; stale: boolean }>()
@@ -321,7 +321,7 @@ export default function HomeThemeSettings({
             ? "主题配置请求超过 128 KiB，请精简后保存。"
             : ""
   const disabled =
-    !snapshot || saving || !!failure?.stale || !can("system:parameter:update")
+    !snapshot || saving || !!failure?.stale || !can("system:settings:update")
   useEffect(() => {
     const controller = new AbortController()
     readTheme(token, controller.signal)

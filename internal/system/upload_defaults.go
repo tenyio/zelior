@@ -16,8 +16,6 @@ import (
 )
 
 const (
-	SettingsRead   = "system:settings:read"
-	SettingsUpdate = "system:settings:update"
 	PersonalUpload = "account:attachment:upload"
 )
 

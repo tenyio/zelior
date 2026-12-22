@@ -20,7 +20,7 @@ DECLARE
     ];
 BEGIN
     SELECT COALESCE(max(version_id), 0) INTO prior_version FROM goose_db_version WHERE is_applied;
-    IF prior_version NOT IN (0, 61, 62, 63) AND prior_version NOT BETWEEN 33 AND 59 THEN
+    IF prior_version NOT IN (0, 61, 62, 63, 64) AND prior_version NOT BETWEEN 33 AND 59 THEN
         RAISE EXCEPTION 'unsupported Zelior schema version %', prior_version;
     END IF;
 
@@ -4167,7 +4167,7 @@ $split$;
 -- +goose StatementBegin
 DO $config$
 BEGIN
-    IF EXISTS (SELECT FROM goose_db_version WHERE version_id=63 AND is_applied) THEN RETURN; END IF;
+    IF EXISTS (SELECT FROM goose_db_version WHERE version_id>=63 AND is_applied) THEN RETURN; END IF;
     LOCK TABLE sys_parameter IN SHARE ROW EXCLUSIVE MODE;
     IF EXISTS (SELECT FROM sys_parameter WHERE key IN ('ui.home_theme','ui.console_theme')
         AND (value_type <> 'JSON' OR jsonb_typeof(value::jsonb) <> 'object'
@@ -4190,59 +4190,61 @@ $config$;
 
 -- 00064. Keep encrypted bytes intact. Only the owning service knows how to
 -- open them, using the original channel / storage encryption context.
-CREATE TABLE sys_secret (
-    name text PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 160),
-    ciphertext text NOT NULL CHECK (ciphertext <> ''),
-    version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
-);
-ALTER TABLE sys_config ADD COLUMN secret_ref text REFERENCES sys_secret(name),
-    ADD COLUMN parameter_meta jsonb CHECK (jsonb_typeof(parameter_meta)='object');
-ALTER TABLE site_storage_policy ADD COLUMN secret_ref text REFERENCES sys_secret(name);
-
-INSERT INTO sys_secret(name,ciphertext,version)
-SELECT 'storage.policy.' || id,connection,version FROM site_storage_policy WHERE connection<>'';
-UPDATE site_storage_policy SET secret_ref='storage.policy.' || id WHERE connection<>'';
-ALTER TABLE site_storage_policy DROP COLUMN connection;
-
--- A correlated lookup keeps the policy rows lockable, including legacy
--- policies that have no connection. Cleanup jobs retain their own snapshot.
-CREATE VIEW storage_policy_config AS
-SELECT p.*, coalesce((SELECT ciphertext FROM sys_secret WHERE name=p.secret_ref),'') AS connection
-FROM site_storage_policy p;
-
-INSERT INTO sys_secret(name,ciphertext,version)
-SELECT 'notification.' || channel,credentials,version FROM site_notifier WHERE credentials<>'';
-INSERT INTO sys_config(type,key,value,version,secret_ref)
-SELECT 'notification',channel,settings - ARRAY['version','has_secret','secret','access_id','clear_secret'],
-       version,CASE WHEN credentials<>'' THEN 'notification.' || channel END
-FROM site_notifier;
-DROP TABLE site_notifier;
-
-INSERT INTO sys_config(type,key,value,version)
-SELECT 'attachment','upload',jsonb_build_object(
-    'console',jsonb_build_object('policy_id',admin_policy,'group_id',admin_group),
-    'personal',jsonb_build_object('policy_id',personal_policy,'group_id',personal_group),
-    'avatar',jsonb_build_object('policy_id',avatar_policy)),version
-FROM site_upload_defaults;
-DROP TABLE site_upload_defaults;
-
-CREATE VIEW upload_config AS
-SELECT (value#>>'{console,policy_id}')::bigint AS admin_policy,
-       (value#>>'{console,group_id}')::bigint AS admin_group,
-       (value#>>'{personal,policy_id}')::bigint AS personal_policy,
-       (value#>>'{personal,group_id}')::bigint AS personal_group,
-       (value#>>'{avatar,policy_id}')::bigint AS avatar_policy,version
-FROM sys_config WHERE type='attachment' AND key='upload';
-
--- Retain the old API IDs, field versions and descriptions as metadata.
--- Only the grouped documents below contain business values.
 -- +goose StatementBegin
 DO $settings$
 DECLARE
     migrated integer;
 BEGIN
+    IF EXISTS (SELECT FROM goose_db_version WHERE version_id=64 AND is_applied) THEN RETURN; END IF;
+
+    CREATE TABLE sys_secret (
+        name text PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 160),
+        ciphertext text NOT NULL CHECK (ciphertext <> ''),
+        version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    ALTER TABLE sys_config ADD COLUMN secret_ref text REFERENCES sys_secret(name),
+        ADD COLUMN parameter_meta jsonb CHECK (jsonb_typeof(parameter_meta)='object');
+    ALTER TABLE site_storage_policy ADD COLUMN secret_ref text REFERENCES sys_secret(name);
+
+    INSERT INTO sys_secret(name,ciphertext,version)
+    SELECT 'storage.policy.' || id,connection,version FROM site_storage_policy WHERE connection<>'';
+    UPDATE site_storage_policy SET secret_ref='storage.policy.' || id WHERE connection<>'';
+    ALTER TABLE site_storage_policy DROP COLUMN connection;
+
+    -- A correlated lookup keeps the policy rows lockable, including legacy
+    -- policies that have no connection. Cleanup jobs retain their own snapshot.
+    CREATE VIEW storage_policy_config AS
+    SELECT p.*, coalesce((SELECT ciphertext FROM sys_secret WHERE name=p.secret_ref),'') AS connection
+    FROM site_storage_policy p;
+
+    INSERT INTO sys_secret(name,ciphertext,version)
+    SELECT 'notification.' || channel,credentials,version FROM site_notifier WHERE credentials<>'';
+    INSERT INTO sys_config(type,key,value,version,secret_ref)
+    SELECT 'notification',channel,settings - ARRAY['version','has_secret','secret','access_id','clear_secret'],
+           version,CASE WHEN credentials<>'' THEN 'notification.' || channel END
+    FROM site_notifier;
+    DROP TABLE site_notifier;
+
+    INSERT INTO sys_config(type,key,value,version)
+    SELECT 'attachment','upload',jsonb_build_object(
+        'console',jsonb_build_object('policy_id',admin_policy,'group_id',admin_group),
+        'personal',jsonb_build_object('policy_id',personal_policy,'group_id',personal_group),
+        'avatar',jsonb_build_object('policy_id',avatar_policy)),version
+    FROM site_upload_defaults;
+    DROP TABLE site_upload_defaults;
+
+    CREATE VIEW upload_config AS
+    SELECT (value#>>'{console,policy_id}')::bigint AS admin_policy,
+           (value#>>'{console,group_id}')::bigint AS admin_group,
+           (value#>>'{personal,policy_id}')::bigint AS personal_policy,
+           (value#>>'{personal,group_id}')::bigint AS personal_group,
+           (value#>>'{avatar,policy_id}')::bigint AS avatar_policy,version
+    FROM sys_config WHERE type='attachment' AND key='upload';
+
+    -- Retain the old API IDs, field versions and descriptions as metadata.
+    -- Only the grouped documents below contain business values.
     LOCK TABLE sys_parameter IN SHARE ROW EXCLUSIVE MODE;
     WITH mapping(param,kind,section,field,expected) AS (VALUES
         ('ui.app_name','console','basic','app_name','STRING'),
@@ -4279,18 +4281,26 @@ END;
 $settings$;
 -- +goose StatementEnd
 
--- Read-only projection for the parameter API. Custom parameter IDs continue
--- to use the same identity sequence, which already covers all legacy IDs.
-CREATE VIEW parameter_catalog AS
-SELECT id,key,value_type,value,description,required,version,created_at,updated_at FROM sys_parameter
-UNION ALL
-SELECT (m.value->>'id')::bigint,m.key,m.value->>'value_type',
-       CASE WHEN m.value->>'field'='reserved_names'
-            THEN array_to_string(ARRAY(SELECT jsonb_array_elements_text(c.value->'reserved_names')),',')
-            ELSE c.value->>(m.value->>'field') END,
-       m.value->>'description',true,(m.value->>'version')::bigint,
-       (m.value->>'created_at')::timestamptz,(m.value->>'updated_at')::timestamptz
-FROM sys_config c CROSS JOIN LATERAL jsonb_each(c.parameter_meta) m;
+-- 00065. The parameter API only manages custom records. Keep the identities
+-- and field revisions of built-in settings in sys_config for existing editors.
+DROP VIEW IF EXISTS parameter_catalog;
+-- +goose StatementBegin
+DO $custom$
+BEGIN
+    LOCK TABLE sys_parameter IN ACCESS EXCLUSIVE MODE;
+    IF EXISTS (SELECT FROM sys_parameter WHERE required) THEN
+        RAISE EXCEPTION 'unexpected required parameter; review custom records before upgrading';
+    END IF;
+    ALTER TABLE sys_parameter DROP COLUMN required,
+        ADD CONSTRAINT sys_parameter_reserved_key CHECK (key NOT IN (
+            'ui.app_name','ui.default_page_size','ui.home_theme','ui.console_theme',
+            'sys.user.register.open','sys.user.register.enabled','sys.user.register.sms.enabled',
+            'sys.user.register.role','sys.user.register.reserved','sys.user.login.sms.enabled',
+            'sys.user.recover.sms.enabled','sys.email.code.ttl','sys.email.code.interval'
+        ));
+END;
+$custom$;
+-- +goose StatementEnd
 
 -- +goose Down
 -- +goose StatementBegin

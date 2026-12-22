@@ -68,8 +68,8 @@ var registry = []Permission{
 	{Code: "system:job:update", Module: "定时任务", Title: "编辑任务"},
 	{Code: "system:job:run", Module: "定时任务", Title: "执行一次"},
 	{Code: "system:job:log:list", Module: "定时任务", Title: "查看执行日志"},
-	{Code: "system:settings:read", Module: "系统设置", Title: "查看附件与通知配置", SuperAdminOnly: true},
-	{Code: "system:settings:update", Module: "系统设置", Title: "修改附件与通知配置", SuperAdminOnly: true},
+	{Code: "system:settings:read", Module: "系统设置", Title: "查看系统设置和主题", SuperAdminOnly: true},
+	{Code: "system:settings:update", Module: "系统设置", Title: "修改系统设置和主题", SuperAdminOnly: true},
 	{Code: "open:application:manage", Module: "应用管理", Title: "管理开放平台应用", Page: true, SuperAdminOnly: true},
 }
 

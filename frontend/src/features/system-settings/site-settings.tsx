@@ -17,9 +17,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choose, Field, Note } from "@/features/content/controls"
 import { request, ApiError, mutationFailure } from "@/lib/http"
-import type { ParameterProps } from "./parameters"
+import type { SettingsProps } from "./types"
+import { systemSettingsHref } from "@/lib/console-menu"
 
-type Props = Pick<ParameterProps, "token" | "onExpired">
+type Props = Pick<SettingsProps, "token" | "onExpired">
 type Choice = {
   id: string
   name: string
@@ -70,7 +71,7 @@ type Notifications = {
   can_store_keys: boolean
   fallback: boolean
 }
-const base = "/parameters?tab=settings"
+const base = systemSettingsHref
 const notifications = "/settings/notifications"
 const attachments = "/settings/attachments"
 const labels = { sms: "短信通知", email: "邮件通知" }
@@ -395,7 +396,7 @@ export function NotificationRows({
             <PageLink
               key={channel}
               className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-muted/60 sm:px-5"
-              href={base + "&channel=" + channel}
+              href={base + "?channel=" + channel}
             >
               <span>
                 {labels[channel]}
@@ -518,7 +519,7 @@ export function ChannelPage({
     setNotice("")
     setError("")
   }
-  const back = base + "&section=notifications"
+  const back = base + "?section=notifications"
   async function testEmail() {
     if (!original?.enabled || dirty || saving || testing) return
     setTesting(true)

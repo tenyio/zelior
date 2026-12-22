@@ -21,8 +21,7 @@ export type ThemeSettings = {
 export type AuthTheme = Pick<ThemePolicy, "appearance" | "allow_appearance"> &
   Record<Mode, { base: string; color?: string }>
 
-export const themeKey = "ui.console_theme"
-export const themeHref = "/parameters?tab=themes"
+export const themeHref = "/system-settings?tab=themes"
 export const modes = ["light", "dark"] as const
 export const modeLabels = { light: "浅色", dark: "深色" }
 export const presets: Palette[] = [

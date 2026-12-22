@@ -1,6 +1,6 @@
-import type { Parameter } from "@/lib/api"
+import type { BuiltinSetting } from "@/lib/api"
 
-export function settingUpdate(row: Parameter, value: string) {
+export function settingUpdate(row: BuiltinSetting, value: string) {
   return { key: row.key, value, version: row.version }
 }
 
@@ -12,7 +12,7 @@ export type SettingField = {
 }
 
 export type SettingEntry = {
-  row: Parameter
+  row: BuiltinSetting
   field: SettingField
   value: string
 }

@@ -135,7 +135,7 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	service := &auth.Service{DB: db, Redis: client, Key: []byte(rand.Text() + rand.Text()), Prefix: prefix, Idle: 30 * time.Minute, Lifetime: 8 * time.Hour}
 	backend := cache.Backend{Redis: client, Prefix: prefix}
 	f.settings = system.NewSettingsService(t.Context(), db, backend)
-	parameterStore := system.NewParameters(t.Context(), f.settings, backend)
+	parameterStore := system.NewParameters(t.Context(), db, backend)
 	dictionaryStore := system.NewDictionaries(t.Context(), db, backend)
 	cacheJobs := &monitor.CacheJobs{}
 	jobsStore := system.Jobs{DB: db, LoginRetentionDays: 90, OperationRetentionDays: 180}

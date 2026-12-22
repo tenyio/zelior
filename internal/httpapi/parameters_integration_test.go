@@ -37,15 +37,12 @@ func TestParameters(t *testing.T) {
 		{system.UIAppNameKey, "\n", "研发管理平台"},
 		{system.UIDefaultPageSizeKey, "15", "30"},
 	} {
-		var row system.Parameter
-		if err := db.Table("parameter_catalog").Where("key = ?", setting.key).Take(&row).Error; err != nil || !row.Required {
-			t.Fatalf("required seed %s missing: %v", setting.key, err)
+		save := func(actor, value string, status int) {
+			request("PUT", "/api/v1/settings/parameters", map[string]any{"changes": []map[string]any{{"key": setting.key, "version": 1, "value": value}}}, actor, status)
 		}
-		path := fmt.Sprintf("%s/%d", parameterAPI, row.ID)
-		request(http.MethodPatch, path, map[string]any{"version": 1, "value": setting.value}, operator, http.StatusForbidden)
-		request(http.MethodPatch, path, map[string]any{"version": 1, "value": setting.invalid}, token, http.StatusBadRequest)
-		request(http.MethodDelete, path+"?version=1", nil, token, http.StatusConflict)
-		request(http.MethodPatch, path, map[string]any{"version": 1, "value": setting.value}, token, http.StatusOK)
+		save(operator, setting.value, 403)
+		save(token, setting.invalid, 400)
+		save(token, setting.value, 200)
 	}
 	checkUISettings(system.UISettings{AppName: "研发管理平台", DefaultPageSize: 30})
 	request(http.MethodGet, parameterAPI, nil, "", http.StatusUnauthorized)
@@ -98,16 +95,6 @@ func TestParameters(t *testing.T) {
 		t.Fatalf("runtime did not read the current parameter, value=%q type=%q: %v", value, kind, err)
 	}
 	request(http.MethodDelete, parameterPath+"?version=1", nil, token, http.StatusConflict)
-	if err := db.Exec("UPDATE sys_parameter SET required = true WHERE id = ?", parameter.Data.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	requiredParameter := request(http.MethodDelete, parameterPath+"?version=2", nil, token, http.StatusConflict)
-	if !strings.Contains(requiredParameter.Body.String(), "PARAMETER_REQUIRED") {
-		t.Fatalf("expected required parameter protection: %s", requiredParameter.Body)
-	}
-	if err := db.Exec("UPDATE sys_parameter SET required = false WHERE id = ?", parameter.Data.ID).Error; err != nil {
-		t.Fatal(err)
-	}
 	request(http.MethodDelete, parameterPath+"?version=2", nil, token, http.StatusNoContent)
 	request(http.MethodGet, parameterPath, nil, token, http.StatusNotFound)
 	if _, _, err := parameterStore.Value(t.Context(), "app.page_size"); !errors.Is(err, system.ErrParameterNotFound) {
@@ -241,7 +228,7 @@ func TestHomeTheme(t *testing.T) {
 	req("GET", path, nil, admin, 200)
 	req("PATCH", path, map[string]any{"version": 1, "enabled": true}, admin, 400)
 	input := map[string]string{"key": system.HomeThemeKey, "value_type": "JSON", "value": value}
-	req("POST", "/api/v1/parameters", input, operator, 403)
+	req("POST", "/api/v1/parameters", input, operator, 400)
 	req("POST", "/api/v1/parameters", input, admin, 400)
 	req("PUT", path, map[string]any{"version": 1, "value": json.RawMessage(value)}, admin, 200)
 	check(value)

@@ -1,3 +1,4 @@
+import { publicAttachment } from "./public-attachment.ts"
 import { colorRGB,defaultHomeTheme,shortcutFavicon,footerURL,isHomeTheme,normalizeColor,parseColor,readHomeTheme,sameHomeTheme,homeThemeUpdate } from "../src/lib/home-theme.ts"
 import { siteLocation } from "../src/lib/site-location.ts"
 import { insert, subtree, levels } from "../src/features/content/menu-tree.ts"
@@ -13,8 +14,8 @@ import { codeCooldown, requestCode, smsRecipient } from "../src/features/auth/co
 import { api, ApiError, mutationFailure } from "../src/lib/api.ts"
 import { onAccessDenied, request } from "../src/lib/http.ts"
 import { operationLogDetailHref } from "../src/features/audit/operation-log-location.ts"
-import { consoleNavigation, systemSettingsHref } from "../src/lib/console-menu.ts"
-import { filterSettings, displaySetting, pendingSettings, settingUpdate } from "../src/features/parameters/setting-fields.ts"
+import { consoleNavigation, systemSettingsHref, legacySettingsLink } from "../src/lib/console-menu.ts"
+import { filterSettings, displaySetting, pendingSettings, settingUpdate } from "../src/features/system-settings/setting-fields.ts"
 
 import { shareURL, markup } from "../src/features/content/files.ts"
 import { availableWidgets, decodeWorkspace, defaultLayout, legacyPatch, workspacePatch, moveWidget, widgetSpan } from "../src/features/workspace/workspace-layout.ts"
@@ -225,17 +226,20 @@ test("tree selection retains only visible rows from the same page and version", 
 test("static navigation filters registered routes, empty groups and super admin pages", () => {
  const routes=[
   {id:"users",href:"/users",group:"身份与权限",label:"用户",permission:"system:user:list"},
+  {id:"system-settings",href:systemSettingsHref,group:"系统",label:"系统设置",permission:"system:settings:read",superAdminOnly:true},
   {id:"params",href:"/parameters",group:"系统",label:"参数管理",permission:"system:parameter:list"},
   {id:"apps",href:"/open-applications",group:"开放平台",label:"应用",permission:"open:application:manage"},
  ]
  assert.deepEqual(consoleNavigation(routes,["open:application:manage","system:menu:list"],false).nodes,[])
  const granted=consoleNavigation(routes,["system:parameter:list"],false)
- assert.deepEqual(granted.pages,[routes[1]])
+ assert.deepEqual(granted.pages,[routes[2]])
  assert.equal(granted.nodes[0].children[0].href,"/parameters")
  const admin=consoleNavigation(routes,[],true)
  assert.equal(admin.nodes[1].children[0].href,systemSettingsHref)
- assert.equal(admin.pages.length,3)
- const themes=[{id:"theme",group:"外观",permission:"system:parameter:list",superAdminOnly:true,href:"/theme",label:"主题"}]
+ assert.equal(admin.pages.length,4)
+ assert.equal(admin.nodes[1].children[1].href,"/parameters")
+ assert.equal(consoleNavigation(routes,["system:settings:read"],false).pages.length,0)
+ const themes=[{id:"theme",group:"外观",permission:"system:settings:read",superAdminOnly:true,href:"/theme",label:"主题"}]
  assert.equal(consoleNavigation(themes,["system:parameter:list"],false).pages.length,0)
  assert.equal(consoleNavigation(themes,[],true).pages.length,1)
 })
@@ -575,4 +579,25 @@ test("home colors round trip RGB input and footer links stay navigable", () => {
   for(const url of ["","javascript:void(0)","//site.test","https://user@site.test"])assert.equal(shortcutFavicon(url,"https://local.test"),undefined)
   assert.equal(footerURL("/guide"),true)
   assert.equal(footerURL("javascript:void(0)"),false)
+})
+
+test("旧设置链接转入独立路由并保留渠道、主题和定位信息", () => {
+ const link = path => legacySettingsLink(new URL(path,"http://localhost"))
+ assert.equal(link("/parameters?tab=settings").pathname, "/system-settings")
+ assert.equal(link("/parameters?tab=settings&channel=sms").search, "?channel=sms")
+ assert.equal(link("/parameters?tab=themes").search, "?tab=themes")
+ assert.equal(link("/parameters?tab=theme-library").search, "?tab=theme-library")
+ assert.equal(link("/parameters?tab=settings&section=notifications").search, "?section=notifications")
+ assert.equal(link("/parameters?keyword=tab"),undefined)
+ assert.equal(link("/settings"),undefined)
+})
+
+test("direct settings and parameter links bypass the public attachment proxy", () => {
+  const proxy = new RegExp(publicAttachment)
+  for (const path of [systemSettingsHref, "/parameters"]) {
+    for (const suffix of ["", "/", "?channel=email", "/?tab=themes"]) {
+      assert.equal(proxy.test(path + suffix), false)
+    }
+  }
+  assert.equal(proxy.test("/files/2026/12/system-settings.png"), true)
 })

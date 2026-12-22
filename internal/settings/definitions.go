@@ -1,6 +1,6 @@
 package settings
 
-// The former scalar parameter names remain stable for the compatibility API.
+// Field names stay stable across settings API versions.
 const (
 	RegistrationOpen     = "sys.user.register.open"
 	ReservedNames        = "sys.user.register.reserved"
@@ -13,6 +13,8 @@ const (
 	SMSRegisterEnabled   = "sys.user.register.sms.enabled"
 	UIAppNameKey         = "ui.app_name"
 	UIDefaultPageSizeKey = "ui.default_page_size"
+	HomeThemeKey         = "ui.home_theme"
+	UIThemeKey           = "ui.console_theme"
 )
 
 const (
@@ -32,7 +34,7 @@ func Section(key string) string {
 	return ""
 }
 
-func AdminOnly(key string) bool {
-	section := Section(key)
-	return section != "" && section != Basic
+// Reserved keys have a single owner, even when no theme has been saved.
+func Reserved(key string) bool {
+	return Section(key) != "" || key == HomeThemeKey || key == UIThemeKey
 }

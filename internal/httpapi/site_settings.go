@@ -18,6 +18,20 @@ type phoneRequest struct {
 
 func settingsError(c *gin.Context, err error) bool {
 	switch {
+	case errors.Is(err, system.ErrSettingFields):
+		writeError(c, 400, "VALIDATION_FAILED", "请选择同一分组内的设置，且不要重复提交")
+	case errors.Is(err, system.ErrSettingValue):
+		writeError(c, 400, "INVALID_PARAMETER_VALUE", "请检查设置值的格式和允许范围")
+	case errors.Is(err, system.ErrUIAppName):
+		writeError(c, 400, "INVALID_PARAMETER_VALUE", "后台名称须为 1 至 40 个字符，首尾不能有空白")
+	case errors.Is(err, system.ErrUIPageSize):
+		writeError(c, 400, "INVALID_PARAMETER_VALUE", "每页条数须为 10、20、30、40 或 50")
+	case errors.Is(err, system.ErrThemeConfig):
+		writeError(c, 400, "INVALID_THEME_CONFIG", "请在主题设置中检查主题配置及字段格式")
+	case errors.Is(err, system.ErrSettingNotFound):
+		writeError(c, 404, "NOT_FOUND", "设置不存在")
+	case errors.Is(err, system.ErrSettingVersion):
+		writeError(c, 409, "VERSION_CONFLICT", "设置已更新，请重新加载后再试")
 	case errors.Is(err, system.ErrNotifierAudit):
 		c.Set(operationAuditFailedKey, true)
 		writeError(c, 503, "NOTIFICATION_AUDIT_FAILED", "测试消息已提交，但审计记录保存失败，请勿重复发送。")

@@ -181,15 +181,13 @@ function AdminFrame({
   const settings = navigationGroups
     .flatMap((group) => group.items)
     .find((item) => item.href === systemSettingsHref)
-  const activeHref =
-    settings && routeHref === "/parameters" ? settings.href : routeHref
+  const activeHref = routeHref
   if (settings) {
     navigationGroups.push({
       id: "system-settings",
       label: "系统设置",
       items: [
         { id: "themes", label: "控制台主题", href: themeHref },
-        { id: "parameters", label: "参数管理", href: "/parameters" },
       ],
     })
   }

@@ -11,13 +11,13 @@ import (
 	"zelior/migrations"
 )
 
-func startCacheWarmup(ctx context.Context, log *slog.Logger, parameters system.Parameters, dictionaries system.Dictionaries, checkMigrations func(context.Context) error, status *monitor.CacheJobs) func() {
+func startCacheWarmup(ctx context.Context, log *slog.Logger, settings system.SettingsService, parameters system.Parameters, dictionaries system.Dictionaries, checkMigrations func(context.Context) error, status *monitor.CacheJobs) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		startedAt := time.Now()
-		result := warmCache(ctx, log, parameters, dictionaries, checkMigrations)
+		result := warmCache(ctx, log, settings, parameters, dictionaries, checkMigrations)
 		if ctx.Err() == nil {
 			status.Warmup.Record(startedAt, result)
 		}
@@ -28,7 +28,7 @@ func startCacheWarmup(ctx context.Context, log *slog.Logger, parameters system.P
 	}
 }
 
-func warmCache(ctx context.Context, log *slog.Logger, parameters system.Parameters, dictionaries system.Dictionaries, checkMigrations func(context.Context) error) monitor.JobStatus {
+func warmCache(ctx context.Context, log *slog.Logger, settings system.SettingsService, parameters system.Parameters, dictionaries system.Dictionaries, checkMigrations func(context.Context) error) monitor.JobStatus {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := checkMigrations(ctx); err != nil {
@@ -41,15 +41,19 @@ func warmCache(ctx context.Context, log *slog.Logger, parameters system.Paramete
 	}
 	warmDictionary := make(chan error, 1)
 	go func() { warmDictionary <- dictionaries.Warm(ctx) }()
+	settingsErr := settings.Warm(ctx)
 	parameterErr := parameters.Warm(ctx)
 	dictionaryErr := <-warmDictionary
+	if settingsErr != nil {
+		log.Warn("business cache warmup incomplete", "namespace", "settings")
+	}
 	if parameterErr != nil {
 		log.Warn("business cache warmup incomplete", "namespace", "parameter")
 	}
 	if dictionaryErr != nil {
 		log.Warn("business cache warmup incomplete", "namespace", "dict")
 	}
-	if parameterErr != nil || dictionaryErr != nil {
+	if settingsErr != nil || parameterErr != nil || dictionaryErr != nil {
 		return monitor.JobFailed
 	}
 	return monitor.JobSucceeded

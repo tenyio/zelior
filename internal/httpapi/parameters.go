@@ -25,7 +25,6 @@ type parameterUpdateRequest struct {
 	Version     int64           `json:"version" binding:"required,min=1"`
 	Key         json.RawMessage `json:"key" swaggerignore:"true"`
 	ValueType   json.RawMessage `json:"value_type" swaggerignore:"true"`
-	Required    json.RawMessage `json:"required" swaggerignore:"true"`
 	Value       json.RawMessage `json:"value" swaggertype:"string"`
 	Description json.RawMessage `json:"description" swaggertype:"string"`
 }
@@ -141,8 +140,8 @@ func RegisterParameters(router *gin.Engine, service *auth.Service, parameters sy
 		if !bindJSONLimit(c, origin, &input, parameterBodyLimit) {
 			return
 		}
-		if len(input.Key) != 0 || len(input.ValueType) != 0 || len(input.Required) != 0 {
-			writeError(c, http.StatusBadRequest, "PARAMETER_FIELDS_IMMUTABLE", "参数键、类型及必需标记创建后固定")
+		if len(input.Key) != 0 || len(input.ValueType) != 0 {
+			writeError(c, http.StatusBadRequest, "PARAMETER_FIELDS_IMMUTABLE", "参数键和类型创建后固定")
 			return
 		}
 		patch := system.ParameterPatch{Version: input.Version}
@@ -209,22 +208,16 @@ func parameterError(c *gin.Context, err error) bool {
 		writeError(c, http.StatusForbidden, "FORBIDDEN", "没有执行该操作的权限")
 	case errors.Is(err, system.ErrParameterFields):
 		writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "参数字段不符合要求")
-	case errors.Is(err, system.ErrThemeConfig):
-		writeError(c, http.StatusBadRequest, "INVALID_THEME_CONFIG", "请在主题设置中检查主题配置及字段格式")
 	case errors.Is(err, system.ErrParameterValue):
 		writeError(c, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "参数值格式与类型不匹配，或超过 4096 字符")
-	case errors.Is(err, system.ErrUIAppName):
-		writeError(c, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "后台名称须为 1 至 40 个字符，首尾不能有空白")
-	case errors.Is(err, system.ErrUIPageSize):
-		writeError(c, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "每页条数须为 10、20、30、40 或 50")
 	case errors.Is(err, system.ErrParameterNotFound):
 		writeError(c, http.StatusNotFound, "NOT_FOUND", "参数不存在")
 	case errors.Is(err, system.ErrParameterKey):
 		writeError(c, http.StatusConflict, "DUPLICATE_PARAMETER_KEY", "参数键已存在")
 	case errors.Is(err, system.ErrParameterVersion):
 		writeError(c, http.StatusConflict, "VERSION_CONFLICT", "参数已被更新，请刷新列表后重试")
-	case errors.Is(err, system.ErrParameterRequired):
-		writeError(c, http.StatusConflict, "PARAMETER_REQUIRED", "系统必需参数无法删除")
+	case errors.Is(err, system.ErrReservedParameter):
+		writeError(c, http.StatusBadRequest, "RESERVED_PARAMETER_KEY", "该键由系统设置保留，请使用其他参数键")
 	default:
 		unavailable(c)
 	}

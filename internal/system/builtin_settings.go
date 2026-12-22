@@ -21,13 +21,24 @@ func newSettingsCache(ctx context.Context, db *gorm.DB, backend cache.Backend) *
 		Validate: func(key string, v settings.Runtime) bool {
 			switch key {
 			case settings.Basic:
-				return validateParameter(UIAppNameKey, "STRING", v.AppName) == nil && validateParameter(UIDefaultPageSizeKey, "INTEGER", strconv.Itoa(v.PageSize)) == nil
+				return validateBuiltinSetting(UIAppNameKey, "STRING", v.AppName) == nil && validateBuiltinSetting(UIDefaultPageSizeKey, "INTEGER", strconv.Itoa(v.PageSize)) == nil
 			case settings.Verification:
-				return validateParameter(CodeTTL, "INTEGER", strconv.FormatInt(v.TTL, 10)) == nil && validateParameter(CodeInterval, "INTEGER", strconv.FormatInt(v.Interval, 10)) == nil
+				return validateBuiltinSetting(CodeTTL, "INTEGER", strconv.FormatInt(v.TTL, 10)) == nil && validateBuiltinSetting(CodeInterval, "INTEGER", strconv.FormatInt(v.Interval, 10)) == nil
 			}
 			return false
 		},
 	})
+}
+
+type BuiltinSetting struct {
+	ID          int64     `json:"id,string"`
+	Key         string    `json:"key"`
+	ValueType   string    `json:"value_type"`
+	Value       string    `json:"value"`
+	Description string    `json:"description"`
+	Version     int64     `json:"version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type SettingChange struct {
@@ -36,9 +47,9 @@ type SettingChange struct {
 	Version int64   `json:"version" binding:"required,min=1"`
 }
 
-func (p SettingsService) Builtins(ctx context.Context, a auth.Account) ([]Parameter, error) {
-	var rows []Parameter
-	err := readAuthorized(p.db, ctx, a, ParameterList, func(tx *gorm.DB) error {
+func (p SettingsService) Builtins(ctx context.Context, a auth.Account) ([]BuiltinSetting, error) {
+	var rows []BuiltinSetting
+	err := readAuthorized(p.db, ctx, a, SettingsRead, func(tx *gorm.DB) error {
 		if err := protectAdministrator(tx, a.ID, a.ID, false); err != nil {
 			return err
 		}
@@ -47,15 +58,9 @@ func (p SettingsService) Builtins(ctx context.Context, a auth.Account) ([]Parame
 	return rows, err
 }
 
-// Both the legacy single-parameter API and section saves use the same
-// document update. Keep independent field revisions for outstanding SMS codes.
-func writeBuiltin(tx *gorm.DB, row Parameter, patch ParameterPatch) error {
+func writeBuiltin(tx *gorm.DB, row BuiltinSetting, value string) error {
 	var typed any
-	value := row.Value
-	if patch.Value != nil {
-		value = *patch.Value
-	}
-	if err := validateParameter(row.Key, row.ValueType, value); err != nil {
+	if err := validateBuiltinSetting(row.Key, row.ValueType, value); err != nil {
 		return err
 	}
 	switch {
@@ -68,22 +73,19 @@ func writeBuiltin(tx *gorm.DB, row Parameter, patch ParameterPatch) error {
 	default:
 		typed = value
 	}
-	if patch.Description != nil {
-		row.Description = *patch.Description
-	}
-	return settings.In(tx).SaveField(row.Key, row.ID, row.Version, row.Description, typed)
+	return settings.In(tx).SaveField(row.Key, row.ID, row.Version, typed)
 }
 
-func (p SettingsService) SaveBuiltins(ctx context.Context, a auth.Account, req string, changes []SettingChange) ([]Parameter, error) {
+func (p SettingsService) SaveBuiltins(ctx context.Context, a auth.Account, req string, changes []SettingChange) ([]BuiltinSetting, error) {
 	start := time.Now()
-	var rows []Parameter
+	var rows []BuiltinSetting
 	var section string
 	changed := false
 	err := p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockPolicyShared(tx); err != nil {
 			return err
 		}
-		if err := auth.Authorize(tx, a, ParameterUpdate); err != nil {
+		if err := auth.Authorize(tx, a, SettingsUpdate); err != nil {
 			return err
 		}
 		if err := protectAdministrator(tx, a.ID, a.ID, false); err != nil {
@@ -94,14 +96,14 @@ func (p SettingsService) SaveBuiltins(ctx context.Context, a auth.Account, req s
 		for _, change := range changes {
 			group := settings.Section(change.Key)
 			if _, duplicate := pending[change.Key]; duplicate || group == "" || change.Value == nil || section != "" && group != section {
-				return ErrParameterFields
+				return ErrSettingFields
 			}
 			section = group
 			pending[change.Key] = change
 			keys = append(keys, change.Key)
 		}
 		if len(keys) == 0 {
-			return ErrParameterFields
+			return ErrSettingFields
 		}
 		// Match SMSOptions lock order: auth/sms_login, auth/sms_recovery, user/registration.
 		if err := settings.In(tx).LockFields(keys); err != nil {
@@ -114,21 +116,21 @@ func (p SettingsService) SaveBuiltins(ctx context.Context, a auth.Account, req s
 			return err
 		}
 		if len(rows) != len(changes) {
-			return ErrParameterNotFound
+			return ErrSettingNotFound
 		}
 		for _, row := range rows {
 			change := pending[row.Key]
 			if row.Version != change.Version {
-				return ErrParameterVersion
+				return ErrSettingVersion
 			}
 			if row.Value == *change.Value {
 				continue
 			}
-			if err := writeBuiltin(tx, row, ParameterPatch{Value: change.Value}); err != nil {
+			if err := writeBuiltin(tx, row, *change.Value); err != nil {
 				return err
 			}
 			changed = true
-			if err := auditWrite(tx, req, a.ID, ParameterUpdate, "PARAMETER", row.ID, start); err != nil {
+			if err := auditWrite(tx, req, a.ID, SettingsUpdate, "CONFIG", row.ID, start); err != nil {
 				return err
 			}
 		}
@@ -141,30 +143,4 @@ func (p SettingsService) SaveBuiltins(ctx context.Context, a auth.Account, req s
 		p.invalidateSettings(ctx, section)
 	}
 	return rows, err
-}
-
-// builtinValue projects typed settings for legacy scalar readers. Registration
-// and authentication switches must never use the custom parameter cache.
-func (p SettingsService) builtinValue(ctx context.Context, section, key string) (string, string, error) {
-	switch section {
-	case settings.Basic, settings.Verification:
-		v, err := p.runtime.Get(ctx, section)
-		if err != nil {
-			return "", "", err
-		}
-		switch key {
-		case UIAppNameKey:
-			return v.AppName, "STRING", nil
-		case UIDefaultPageSizeKey:
-			return strconv.Itoa(v.PageSize), "INTEGER", nil
-		case CodeTTL:
-			return strconv.FormatInt(v.TTL, 10), "INTEGER", nil
-		case CodeInterval:
-			return strconv.FormatInt(v.Interval, 10), "INTEGER", nil
-		}
-	case "registration":
-		result, err := readParameterValue(p.db.WithContext(ctx), key)
-		return result.Value, result.Type, err
-	}
-	return "", "", ErrParameterFields
 }

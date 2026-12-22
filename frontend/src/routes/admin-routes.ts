@@ -14,9 +14,11 @@ import {
   Monitor,
   Shield,
   SlidersHorizontal,
+  Settings,
   UsersRound,
 } from "lucide-react"
 
+import { systemSettingsHref } from "@/lib/console-menu"
 import { operationLogsHref } from "@/features/audit/operation-log-location"
 
 const LoginLogs = lazy(() =>
@@ -74,7 +76,7 @@ export const adminNavigation = [
     searchLabel: "首页主题",
     href: "/theme",
     icon: Palette,
-    permission: "system:parameter:list",
+    permission: "system:settings:read",
     superAdminOnly: true,
     Page: lazy(() => import("@/features/themes/home-theme-settings")),
   },
@@ -116,6 +118,16 @@ export const adminNavigation = [
     icon: Shield,
     permission: "system:role:list",
     Page: Roles,
+  },
+  {
+    id: "system-settings",
+    group: "系统",
+    label: "系统设置",
+    href: systemSettingsHref,
+    icon: Settings,
+    permission: "system:settings:read",
+    superAdminOnly: true,
+    Page: lazy(() => import("@/features/system-settings/system-settings")),
   },
   {
     id: "parameters",

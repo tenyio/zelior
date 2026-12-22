@@ -19,11 +19,11 @@ const (
 
 func (f *integrationFixture) smsSwitch(t *testing.T, token, key string, on bool, status int) {
 	t.Helper()
-	var row system.Parameter
-	if err := f.db.Table("parameter_catalog").Where("key=?", key).Take(&row).Error; err != nil {
+	var version int64
+	if err := f.db.Raw("SELECT (parameter_meta->?::text->>'version')::bigint FROM sys_config WHERE jsonb_exists(parameter_meta,?)", key, key).Row().Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	f.requester(t)("PATCH", fmt.Sprintf("/api/v1/parameters/%d", row.ID), map[string]any{"version": row.Version, "value": fmt.Sprint(on)}, token, status)
+	f.requester(t)("PUT", "/api/v1/settings/parameters", map[string]any{"changes": []map[string]any{{"key": key, "version": version, "value": fmt.Sprint(on)}}}, token, status)
 }
 func (f *integrationFixture) configureSMS(t *testing.T, admin string, version, length int, enabled bool) {
 	t.Helper()

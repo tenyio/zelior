@@ -130,7 +130,7 @@ func TestBatchOperations(t *testing.T) {
 	remove("dict-types", admin, rows(dictSQL), 204)
 	exec("INSERT INTO sys_parameter(key,value_type,value) VALUES('bulk.key','STRING','one')")
 	const paramSQL = "SELECT id,version FROM sys_parameter WHERE key='bulk.key'"
-	remove("parameters", admin, append(rows(paramSQL), rows("SELECT id,version FROM parameter_catalog WHERE required LIMIT 1")...), 409)
+	remove("parameters", admin, append(rows(paramSQL), rows("SELECT (m.value->>'id')::bigint AS id,(m.value->>'version')::bigint AS version FROM sys_config c CROSS JOIN LATERAL jsonb_each(c.parameter_meta) m LIMIT 1")...), 404)
 	remove("parameters", admin, rows(paramSQL), 204)
 	status("jobs", admin, "DISABLED", rows("SELECT id,version FROM sys_job"), 204)
 	check(0, "SELECT count(*) FROM sys_job WHERE enabled OR next_run_at IS NOT NULL")

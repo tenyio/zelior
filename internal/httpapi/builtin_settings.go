@@ -16,7 +16,7 @@ func registerBuiltinSettings(router *gin.Engine, s Services, origin string) {
 	// @Tags 系统设置
 	// @Security BearerAuth
 	// @Produce json
-	// @Success 200 {object} swaggerData{data=[]system.Parameter} "系统设置"
+	// @Success 200 {object} swaggerData{data=[]system.BuiltinSetting} "系统设置"
 	// @Failure 401 {object} apiErrorResponse "会话失效"
 	// @Failure 403 {object} apiErrorResponse "权限不足"
 	// @Failure 503 {object} apiErrorResponse "服务不可用"
@@ -24,7 +24,7 @@ func registerBuiltinSettings(router *gin.Engine, s Services, origin string) {
 	router.GET(path, protect(s.Auth, func(c *gin.Context, a auth.Account, _ string) {
 		c.Header("Cache-Control", "no-store")
 		data, err := s.Settings.Builtins(c.Request.Context(), a)
-		if !parameterError(c, err) {
+		if !settingsError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
 	}))
@@ -34,7 +34,7 @@ func registerBuiltinSettings(router *gin.Engine, s Services, origin string) {
 	// @Accept json
 	// @Produce json
 	// @Param body body settingsRequest true "变更的字段、值和版本"
-	// @Success 200 {object} swaggerData{data=[]system.Parameter} "已提交的字段"
+	// @Success 200 {object} swaggerData{data=[]system.BuiltinSetting} "已提交的字段"
 	// @Failure 400 {object} apiErrorResponse "设置无效"
 	// @Failure 401 {object} apiErrorResponse "会话失效"
 	// @Failure 403 {object} apiErrorResponse "权限不足"
@@ -45,13 +45,13 @@ func registerBuiltinSettings(router *gin.Engine, s Services, origin string) {
 	// @Failure 429 {object} apiErrorResponse "请求频繁"
 	// @Failure 503 {object} apiErrorResponse "服务不可用"
 	// @Router /api/v1/settings/parameters [put]
-	router.PUT(path, protectWrite(s.Auth, system.ParameterUpdate, "PARAMETER", func(c *gin.Context, a auth.Account, _ string) {
+	router.PUT(path, protectWrite(s.Auth, system.SettingsUpdate, "CONFIG", func(c *gin.Context, a auth.Account, _ string) {
 		var input settingsRequest
-		if !bindJSONLimit(c, origin, &input, parameterBodyLimit) {
+		if !bindJSONLimit(c, origin, &input, 64*1024) {
 			return
 		}
 		data, err := s.Settings.SaveBuiltins(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), input.Changes)
-		if !parameterError(c, err) {
+		if !settingsError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
 	}))

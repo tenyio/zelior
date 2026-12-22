@@ -127,10 +127,17 @@ export type Parameter = {
   value_type: ParameterType
   value: string
   description: string
-  required: boolean
   version: number
   created_at: string
   updated_at: string
+}
+
+export type BuiltinSetting = {
+  key: string
+  value: string
+  value_type: ParameterType
+  description: string
+  version: number
 }
 
 export type PermissionAccess = {
@@ -426,10 +433,10 @@ export const api = {
     ).data
   },
   settingsParameters(token: string, signal: AbortSignal) {
-    return request<{ data: Parameter[] }>("/settings/parameters", { token, signal })
+    return request<{ data: BuiltinSetting[] }>("/settings/parameters", { token, signal })
   },
   saveSettingsParameters(token: string, changes: Pick<Parameter, "key" | "version" | "value">[]) {
-    return request<{ data: Parameter[] }>("/settings/parameters", {
+    return request<{ data: BuiltinSetting[] }>("/settings/parameters", {
       method: "PUT",
       token,
       body: { changes },

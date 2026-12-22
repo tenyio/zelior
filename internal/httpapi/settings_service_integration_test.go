@@ -11,20 +11,23 @@ import (
 	"zelior/internal/system"
 )
 
-func TestSettingsServiceCompatibility(t *testing.T) {
+func TestSettingsAndCustomParameterIsolation(t *testing.T) {
 	f, admin := newAdminFixture(t)
 	user := f.loginOperator(t)
-	f.grantCreator(t, system.ParameterList, system.ParameterUpdate)
+	f.grantCreator(t, system.ParameterList, system.ParameterRead, system.ParameterUpdate, system.ParameterCreate, system.ParameterDelete)
 	req := f.requester(t)
 	ctx := t.Context()
 	backend := cache.Backend{Redis: f.client, Prefix: f.prefix}
 	peer := system.NewSettingsService(ctx, f.db, backend)
 	const path = "/api/v1/settings/parameters"
-	var response struct{ Data []system.Parameter }
+	for _, endpoint := range []string{"parameters", "themes/home", "themes/console", "attachments", "notifications"} {
+		req("GET", "/api/v1/settings/"+endpoint, nil, user, 403)
+	}
+	var response struct{ Data []system.BuiltinSetting }
 	if err := json.Unmarshal(req("GET", path, nil, admin, 200).Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	fields := map[string]system.Parameter{}
+	fields := map[string]system.BuiltinSetting{}
 	for _, field := range response.Data {
 		fields[field.Key] = field
 	}
@@ -39,9 +42,23 @@ func TestSettingsServiceCompatibility(t *testing.T) {
 	}
 	check(300)
 	patch := map[string]any{"version": ttl.Version, "value": "480"}
-	req("PATCH", legacy, patch, user, 403)
+	for _, actor := range []string{user, admin} {
+		req("GET", legacy, nil, actor, 404)
+		req("PATCH", legacy, patch, actor, 404)
+		req("DELETE", legacy+"?version=1", nil, actor, 404)
+		req("POST", "/api/v1/parameters", map[string]any{"key": ttl.Key, "value_type": "INTEGER", "value": "480"}, actor, 400)
+		var page struct {
+			Total int
+			Data  []system.Parameter
+		}
+		if err := json.Unmarshal(req("GET", "/api/v1/parameters", nil, actor, 200).Body.Bytes(), &page); err != nil || page.Total != 0 || len(page.Data) != 0 {
+			t.Fatal("settings exposed as parameters", err)
+		}
+	}
+	update := map[string]any{"changes": []map[string]any{{"key": ttl.Key, "version": ttl.Version, "value": "480"}}}
+	req("PUT", path, update, user, 403)
 	check(300)
-	req("PATCH", legacy, patch, admin, 200)
+	req("PUT", path, update, admin, 200)
 	check(480)
 	loads := peer.SettingsCacheStats().Loads
 	// Check both a no-op save and a partial update rolled back on conflict.
@@ -64,6 +81,12 @@ func TestSettingsServiceCompatibility(t *testing.T) {
 	}
 	req("PUT", path, map[string]any{"changes": []system.SettingChange{change(ttl.Key, "600", ttl.Version+1)}}, admin, 200)
 	check(600)
+	var count int64
+	if err := f.db.Table("sys_operation_log").
+		Where("operation_code = ? AND target_type = 'CONFIG' AND target_id = ? AND result = 'SUCCESS'", system.SettingsUpdate, ttl.ID).
+		Count(&count).Error; err != nil || count != 2 {
+		t.Fatalf("expected two committed settings audits, got %d, %v", count, err)
+	}
 }
 
 // A reader waiting on a writer must see the credentials and version from the
