@@ -151,7 +151,7 @@ export function UserSettings({
       <div
         key={section.id}
         data-profile-content=""
-        className="min-h-0 [scrollbar-width:thin] overflow-y-auto overscroll-contain px-3 pb-4 @lg/profile:px-4"
+        className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-4 @lg/profile:px-4"
       >
         <h2 className="sr-only">{section.label}</h2>
         {notice && (

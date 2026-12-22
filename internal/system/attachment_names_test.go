@@ -57,6 +57,14 @@ func TestStoragePolicyNaming(t *testing.T) {
 	}
 }
 
+func TestExistingPageNamedIcon(t *testing.T) {
+	for _, path := range []string{"/console", "/uc", "/console/users", "/uc/messages"} {
+		if !validFooterIcon(path) || PublicAttachmentPath(path) != "" {
+			t.Error(path)
+		}
+	}
+}
+
 func TestPublicAttachmentAddress(t *testing.T) {
 	for _, base := range []string{"http://localhost:9000/zelior", "https://cdn.example.com/prefix/bucket", "https://static.example.org"} {
 		if !validPublicBase(base) {
@@ -68,7 +76,7 @@ func TestPublicAttachmentAddress(t *testing.T) {
 			t.Error(bad)
 		}
 	}
-	for _, raw := range []string{"/api/v1/config", "/assets/app.js", "/settings/security", "/index.html", "/workspace", "/system-settings", "/parameters", "/s3-associations", "/../x", "//example.org/file", "/docs/.."} {
+	for _, raw := range []string{"/api/v1/config", "/assets/app.js", "/settings/security", "/console", "/console/users", "/console/system-settings", "/uc", "/uc/messages", "/index.html", "/console/parameters", "/console/s3-associations", "/../x", "//example.org/file", "/docs/.."} {
 		if PublicAttachmentPath(raw) != "" {
 			t.Error(raw)
 		}

@@ -161,7 +161,7 @@ export function RolePermissions({ id, token, onExpired, onSaved }: Props) {
         </p>
       )}
       {initial && (
-        <div className="min-h-0 [scrollbar-width:thin] overflow-y-auto overscroll-contain p-3 text-sm sm:p-4">
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-3 text-sm sm:p-4">
           {initial.outside_scope && (
             <p role="status" className="mb-3">
               此角色超出你的管理范围，仅可查看。

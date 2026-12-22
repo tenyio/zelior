@@ -7,7 +7,6 @@ export const homePalettes = {
 
 export const portraits = { small: "小", medium: "中", large: "大" } as const
 export const homeOptions = {
-  enabled: "开启首页",
   navigation: "顶部导航",
   colorful: "多彩界面",
   motion: "动效",
@@ -185,6 +184,7 @@ export function isHomeTheme(value: unknown): value is HomeTheme {
     Object.hasOwn(homePalettes, candidate.palette) &&
     typeof candidate.portrait === "string" &&
     Object.hasOwn(portraits, candidate.portrait) &&
+    typeof candidate.enabled === "boolean" &&
     Object.keys(homeOptions).every((k) => typeof candidate[k] === "boolean") &&
     Object.keys(candidate).length === Object.keys(defaultHomeTheme).length
   )
@@ -205,12 +205,30 @@ export function readHomeTheme(value: unknown): HomeTheme | undefined {
   return isHomeTheme(theme) ? theme : undefined
 }
 
+export function homeSnapshot({
+  version,
+  value,
+}: {
+  version: number
+  value: object | null
+}) {
+  const theme = value === null ? defaultHomeTheme : readHomeTheme(value)
+  if (!theme) throw new Error("Invalid home theme")
+  return { configured: value !== null, version, theme }
+}
+
+export function resetHomeAppearance(theme: HomeTheme) {
+  return { ...defaultHomeTheme, enabled: theme.enabled }
+}
+
 // A switch-only save never resubmits the presentation or expands legacy defaults.
 export function homeThemeUpdate(
   theme: HomeTheme,
   version: number,
   stored?: HomeTheme
-): { version: number; enabled: boolean } | { version: number; value: HomeTheme } {
+):
+  | { version: number; enabled: boolean }
+  | { version: number; value: HomeTheme } {
   if (stored && sameHomeTheme({ ...stored, enabled: theme.enabled }, theme)) {
     return { version, enabled: theme.enabled }
   }

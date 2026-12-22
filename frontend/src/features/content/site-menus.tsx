@@ -28,7 +28,8 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { adminNavigation, workspaceNavigation } from "@/routes/admin-routes"
+import { workspaceNavigation } from "@/routes/admin-routes"
+import { personalPages } from "@/features/settings/settings-navigation"
 import { cn } from "@/lib/utils"
 import { request } from "@/lib/http"
 import { useContent, type ContentProps } from "./use-content"
@@ -61,7 +62,11 @@ function dropAt(event: PointerEvent): Drop | undefined {
     zone: pos < 0.3 ? "before" : pos > 0.7 ? "after" : "inside",
   }
 }
-export default function SiteMenus(props: ContentProps) {
+export default function SiteMenus(
+  props: ContentProps & {
+    consolePages: readonly { href: string; label: string }[]
+  }
+) {
   const { token, can } = props
   const { data, loading, loadError, reload, error, setError, run, busy } =
     useContent<SiteMenu[]>("/site-menus", props)
@@ -83,9 +88,12 @@ export default function SiteMenus(props: ContentProps) {
   const disabled = busy || loading
   const pages = [
     { href: "/", label: "首页" },
-    { href: "/settings", label: "个人中心" },
+    ...personalPages.map(({ href, label, id }) => ({
+      href,
+      label: id === "profile" ? "个人中心" : label,
+    })),
     workspaceNavigation,
-    ...adminNavigation.filter((p) => can(p.permission)),
+    ...props.consolePages,
   ]
   function open(value?: Editor) {
     setSnapshot(value ? menu : undefined)

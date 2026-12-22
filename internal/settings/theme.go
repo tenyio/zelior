@@ -14,6 +14,17 @@ type ThemePart struct {
 	Version          int64
 }
 
+// Public site details and console branding are independent single-row editors.
+func siteEditorKey(scope string) string {
+	switch scope {
+	case "site":
+		return "basic"
+	case "brand":
+		return "brand"
+	}
+	return ""
+}
+
 func (s Store) Theme(scope string) ([]ThemePart, error) {
 	// Legacy parameters may contain explicit null optional fields. Treat
 	// those as absent without rewriting migrated rows or their versions.
@@ -21,6 +32,8 @@ func (s Store) Theme(scope string) ([]ThemePart, error) {
 	switch scope {
 	case "home":
 		query = query.Where("(type='site' AND key='home_enabled') OR (type='theme' AND key IN ('appearance','profile','shortcuts','footer','extension'))")
+	case "brand", "site":
+		query = query.Where("type='site' AND key=?", siteEditorKey(scope))
 	case "console":
 		query = query.Where("type='console' AND key IN ('console','personal','custom')")
 	default:
@@ -42,7 +55,11 @@ func (s Store) LockTheme(scope string) error {
 func (s Store) SaveTheme(scope string, version int64, value json.RawMessage, enabled *bool) ([]int64, error) {
 	var err error
 	var ids []int64
-	if enabled != nil {
+	if key := siteEditorKey(scope); key != "" {
+		err = s.tx.Raw(`INSERT INTO sys_config(type,key,value,version) VALUES ('site',?,?::jsonb,?)
+   ON CONFLICT(type,key) DO UPDATE SET value=excluded.value,version=excluded.version,updated_at=now()
+   WHERE sys_config.value IS DISTINCT FROM excluded.value RETURNING id`, key, string(value), version+1).Scan(&ids).Error
+	} else if enabled != nil {
 		err = s.tx.Raw(`UPDATE sys_config SET value=to_jsonb(?::boolean), version=?, updated_at=now()
 				WHERE type='site' AND key='home_enabled' AND value IS DISTINCT FROM to_jsonb(?::boolean)
 				RETURNING id`, *enabled, version+1, *enabled).Scan(&ids).Error

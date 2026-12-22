@@ -6,12 +6,41 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"zelior/internal/auth"
+	"zelior/internal/core/cache"
 	"zelior/internal/system"
 )
 
+const statsBackendKey = "workspace.stats.backend"
+
+func invalidateWorkspace(c *gin.Context, operation string, success bool) {
+	if b, ok := c.Get(statsBackendKey); ok {
+		system.InvalidateWorkspaceStats(c.Request.Context(), b.(cache.Backend), operation, success)
+	}
+}
+
 func registerWorkspace(router *gin.Engine, service *auth.Service, users system.Users, origin string) {
 	const path = "/api/v1/me/workspace"
-	// @Summary 获取本人的工作台布局
+	// @Summary 读取有权查看的仪表盘统计
+	// @Tags 认证与会话
+	// @Security BearerAuth
+	// @Produce json
+	// @Param widgets query string false "逗号分隔的 users、roles、attachments、logs，默认全部"
+	// @Success 200 {object} swaggerData{data=system.WorkspaceStats} "仅返回有权查看的总数"
+	// @Failure 400 {object} apiErrorResponse "统计项无效"
+	// @Failure 401 {object} apiErrorResponse "会话过期"
+	// @Failure 403 {object} apiErrorResponse "无控制台权限"
+	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
+	// @Router /api/v1/me/workspace/stats [get]
+	router.GET(path+"/stats", protect(service, func(c *gin.Context, actor auth.Account, _ string) {
+		c.Header("Cache-Control", "no-store")
+		data, err := users.WorkspaceStats(c.Request.Context(), actor, c.Query("widgets"))
+		if errors.Is(err, system.ErrWorkspaceStats) {
+			writeError(c, 400, "VALIDATION_FAILED", "仪表盘统计项无效")
+		} else if !userError(c, err) {
+			c.JSON(http.StatusOK, gin.H{"data": data})
+		}
+	}))
+	// @Summary 获取本人的仪表盘布局
 	// @Tags 认证与会话
 	// @Security BearerAuth
 	// @Produce json
@@ -26,7 +55,7 @@ func registerWorkspace(router *gin.Engine, service *auth.Service, users system.U
 			c.JSON(http.StatusOK, gin.H{"data": data})
 		}
 	}))
-	// @Summary 保存本人工作台变更的桌面端或手机端布局
+	// @Summary 保存本人仪表盘变更的桌面端、平板端或手机端布局
 	// @Tags 认证与会话
 	// @Security BearerAuth
 	// @Accept json
@@ -49,7 +78,7 @@ func registerWorkspace(router *gin.Engine, service *auth.Service, users system.U
 		data, err := users.UpdateWorkspace(c.Request.Context(), actor, c.Writer.Header().Get("X-Request-ID"), input)
 		switch {
 		case errors.Is(err, system.ErrWorkspaceLayout):
-			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "工作台部件或布局配置无效")
+			writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "仪表盘部件或布局配置无效")
 		case errors.Is(err, system.ErrWorkspaceVersion):
 			writeError(c, http.StatusConflict, "VERSION_CONFLICT", "此布局已在另一处更新，请重新加载最新布局后再编辑。")
 		case !userError(c, err):

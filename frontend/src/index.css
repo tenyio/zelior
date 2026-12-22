@@ -125,6 +125,14 @@
   html {
     @apply font-sans;
     }
+  @media (forced-colors: none) {
+    * {
+      scrollbar-width: thin;
+    }
+    :root, [data-workspace-theme] {
+      scrollbar-color: color-mix(in srgb, var(--primary) 70%, transparent) transparent;
+    }
+  }
 }
 
 @layer components {
@@ -152,7 +160,6 @@
 
 @layer utilities {
   #admin-content:has([data-role-details]) {
-    max-width: none;
     padding: 0;
   }
 }

@@ -1,5 +1,7 @@
+import { defaultBrand, consoleLogos, validLogo, defaultSite, siteLogos, siteTitle } from "../src/lib/brand.ts"
+import { accountPage } from "../src/lib/account-page.ts"
 import { publicAttachment } from "./public-attachment.ts"
-import { colorRGB,defaultHomeTheme,shortcutFavicon,footerURL,isHomeTheme,normalizeColor,parseColor,readHomeTheme,sameHomeTheme,homeThemeUpdate } from "../src/lib/home-theme.ts"
+import { colorRGB,defaultHomeTheme,shortcutFavicon,footerURL,isHomeTheme,normalizeColor,parseColor,readHomeTheme,sameHomeTheme,homeThemeUpdate,homeSnapshot,resetHomeAppearance } from "../src/lib/home-theme.ts"
 import { siteLocation } from "../src/lib/site-location.ts"
 import { insert, subtree, levels } from "../src/features/content/menu-tree.ts"
 import { retainSelection } from "../src/lib/list-selection.ts"
@@ -13,12 +15,13 @@ import { authMethods } from "../src/features/auth/auth-methods.ts"
 import { codeCooldown, requestCode, smsRecipient } from "../src/features/auth/code-cooldown.ts"
 import { api, ApiError, mutationFailure } from "../src/lib/api.ts"
 import { onAccessDenied, request } from "../src/lib/http.ts"
-import { operationLogDetailHref } from "../src/features/audit/operation-log-location.ts"
-import { consoleNavigation, systemSettingsHref, legacySettingsLink } from "../src/lib/console-menu.ts"
+import { logPages, operationLogDetailHref } from "../src/features/audit/operation-log-location.ts"
+import { containsPage, navigationSearchGroups } from "../src/lib/menu-navigation.ts"
+import { consoleNavigation, systemSettingsHref } from "../src/lib/console-menu.ts"
 import { filterSettings, displaySetting, pendingSettings, settingUpdate } from "../src/features/system-settings/setting-fields.ts"
 
 import { shareURL, markup } from "../src/features/content/files.ts"
-import { availableWidgets, decodeWorkspace, defaultLayout, legacyPatch, workspacePatch, moveWidget, widgetSpan } from "../src/features/workspace/workspace-layout.ts"
+import { availableWidgets, decodeWorkspace, defaultLayout, legacyPatch, workspacePatch, moveWidget, widgetSpan, workspaceGridRows } from "../src/features/workspace/workspace-layout.ts"
 
 test("attachment links use the stable path and extension after renaming", () => {
   const file = { policy_id:"1", name:"<renamed>.txt", media_type:"image/png", public_path:"/files/2026/12/2026-12-21-abc.png" }
@@ -26,6 +29,16 @@ test("attachment links use the stable path and extension after renaming", () => 
   const url = "https://cdn.example"+file.public_path
   assert.equal(shareURL(file,policies,320),url+"?width=320")
   assert.deepEqual(markup(file,policies),{URL:url+"?a=1&b=2",HTML:'<img src="'+url+'?a=1&amp;b=2" alt="&lt;renamed&gt;.txt" />',Markdown:"![\\<renamed\\>.txt]("+url+"?a=1&b=2)"})
+})
+
+test("legacy attachments sharing a page address have an explicit download URL", t => {
+  globalThis.location = new URL("https://site.example")
+  t.after(() => { delete globalThis.location })
+  const file = {policy_id:"1",media_type:"image/png",public_path:"/console/users"}
+  assert.equal(shareURL(file,[]),location.origin+"/console/users?attachment=1")
+  assert.equal(shareURL(file,[{id:"1",options:{thumbnail:"?w={width}"}}],60),location.origin+"/console/users?attachment=1&w=60")
+  assert.equal(shareURL({...file,public_path:"/uc/messages"},[]),location.origin+"/uc/messages?attachment=1")
+  assert.equal(shareURL({...file,public_path:"/console/users.png"},[]),location.origin+"/console/users.png")
 })
 
 test("attachment URLs retain the bucket prefix and the server's escaped upload name", () => {
@@ -55,10 +68,10 @@ test("legacy workspace preferences migrate to both layouts, including monitor vi
 
 test("workspace renders saved widgets only for granted pages", () => {
   const { desktop } = decodeWorkspace('{"desktop":[{"id":"users"},{"id":"monitor"},{"id":"roles"},{"id":"shortcuts"}]}')
-  const allowed = availableWidgets(["/roles"])
+  const allowed = availableWidgets(["/console/roles"])
   assert.deepEqual(desktop.filter(row => allowed.includes(row.id)), [{id:"roles"},{id:"shortcuts"}])
-  assert.deepEqual(availableWidgets(["/operation-logs"]), ["logs","shortcuts","activity"])
-  assert.deepEqual(availableWidgets(["/monitor","/users"]), ["users","shortcuts","activity","monitor"])
+  assert.deepEqual(availableWidgets(["/console/operation-logs"]), ["logs","shortcuts","activity"])
+  assert.deepEqual(availableWidgets(["/console/monitor","/console/users"]), ["users","shortcuts","activity","monitor"])
 })
 
 test("workspace validates storage and reorders one layout without mutating the other", () => {
@@ -73,10 +86,22 @@ test("workspace validates storage and reorders one layout without mutating the o
   assert.deepEqual(decodeWorkspace(JSON.stringify({...data,desktop:rows})).mobile, [])
   const defaults=defaultLayout()
   assert.deepEqual(defaults.map(w=>w.id),["users","roles","attachments","logs","shortcuts","activity"])
-  assert.deepEqual(availableWidgets(["/attachments"]),["attachments","shortcuts","activity"])
+  assert.deepEqual(availableWidgets(["/console/attachments"]),["attachments","shortcuts","activity"])
   assert.deepEqual(defaults.map(row=>widgetSpan(row,defaults,"desktop")),[1.5,1.5,1.5,1.5,3,3])
   assert.deepEqual(defaults.map(row=>widgetSpan(row,defaults,"tablet")),[3,3,3,3,3,3])
   assert.deepEqual(defaults.map(row=>widgetSpan(row,defaults,"mobile")),[3,3,3,3,6,6])
+})
+
+test("workspace fills the automatic bottom row without stretching custom layouts", () => {
+  const rows = defaultLayout()
+  assert.equal(workspaceGridRows(rows, "desktop"), "auto 1fr")
+  assert.equal(workspaceGridRows(rows, "tablet"), "auto auto 1fr")
+  assert.equal(workspaceGridRows(rows.slice(-2), "desktop"), "1fr")
+  assert.equal(workspaceGridRows(rows.slice(-3), "tablet"), "auto 1fr")
+  assert.equal(workspaceGridRows(rows, "mobile"), undefined)
+  assert.equal(workspaceGridRows([...rows, {id:"monitor"}], "desktop"), undefined)
+  assert.equal(workspaceGridRows([{id:"users",height:120}, ...rows.slice(-2)], "desktop"), undefined)
+  assert.equal(workspaceGridRows([{id:"shortcuts",span:4}, {id:"activity"}], "tablet"), undefined)
 })
 
 test("workspace sync patches only changed devices and never overwrites saved layouts during import", async t => {
@@ -113,15 +138,12 @@ test("cancelled homepage reads never reach the server", async t => {
   assert.equal(fetch.mock.callCount(),1)
 })
 
-test("public homepage stays independent of workspace and still accepts legacy links", () => {
-  const routes = [{href:"/workspace"}, ...personalPages]
+test("console and personal pages use independent paths without old route aliases", () => {
   for (const signedIn of [true,false]) {
-    assert.equal(siteLocation("/",undefined,signedIn,routes).home,true)
-    assert.equal(siteLocation("/","home",signedIn,routes).home,true)
-    assert.equal(siteLocation("/workspace",undefined,signedIn,routes).home,false)
-    assert.equal(siteLocation("/","/workspace",signedIn,routes).requestedHref,"/workspace")
-    assert.equal(siteLocation("/","settings",signedIn,routes).requestedHref,"/settings")
-    assert.equal(siteLocation("/login",undefined,signedIn,routes).home,signedIn)
+    assert.equal(siteLocation("/",signedIn).home,true)
+    assert.equal(siteLocation("/console",signedIn).home,false)
+    assert.equal(siteLocation("/uc/",signedIn).requestedHref,"/uc")
+    assert.equal(siteLocation("/login",signedIn).home,signedIn)
   }
 })
 
@@ -152,6 +174,17 @@ test("switch-only saves preserve sparse groups and large extensions", () => {
   assert.deepEqual(edited.value.extension, {})
 })
 
+test("homepage setting initializes a new site and resetting appearance preserves the switch", () => {
+  assert.deepEqual(filterSettings("开启首页").map(s => s.id), ["homepage"])
+  const initial = homeSnapshot({version:1,value:null})
+  assert.equal(initial.configured,false)
+  const active = {...defaultHomeTheme,enabled:true}
+  assert.deepEqual(homeThemeUpdate({...initial.theme,enabled:true},initial.version),{version:1,value:active})
+  assert.deepEqual(resetHomeAppearance({...active,designer:"test"}),active)
+  assert.equal(homeSnapshot({version:2,value:active}).theme.enabled,true)
+  assert.throws(()=>homeSnapshot({version:2,value:{enabled:true}}))
+})
+
 test("a full 128 KiB home theme can still be disabled when the version grows", () => {
   const theme = {...defaultHomeTheme,enabled:true,extension:{css:""}}
   const bytes = value => Buffer.byteLength(JSON.stringify(value))
@@ -163,7 +196,7 @@ test("a full 128 KiB home theme can still be disabled when the version grows", (
 })
 
 test("personal navigation is independent of workspace access", () => {
-  assert.deepEqual(personalPages.map(item => item.href), ["/settings","/settings/notifications","/settings/devices","/settings/messages"])
+  assert.deepEqual(personalPages.map(item => item.href), ["/uc","/uc/notifications","/uc/devices","/uc/messages"])
   assert.deepEqual(settingsSections.map(item => item.id), ["profile", "notifications", "devices"])
 })
 
@@ -225,23 +258,24 @@ test("tree selection retains only visible rows from the same page and version", 
 
 test("static navigation filters registered routes, empty groups and super admin pages", () => {
  const routes=[
-  {id:"users",href:"/users",group:"身份与权限",label:"用户",permission:"system:user:list"},
+  {id:"users",href:"/console/users",group:"身份与权限",label:"用户",permission:"system:user:list"},
   {id:"system-settings",href:systemSettingsHref,group:"系统",label:"系统设置",permission:"system:settings:read",superAdminOnly:true},
-  {id:"params",href:"/parameters",group:"系统",label:"参数管理",permission:"system:parameter:list"},
-  {id:"apps",href:"/open-applications",group:"开放平台",label:"应用",permission:"open:application:manage"},
+  {id:"params",href:"/console/parameters",group:"系统",label:"参数管理",permission:"system:parameter:list"},
+  {id:"apps",href:"/console/open-applications",group:"开放平台",label:"应用",permission:"open:application:manage"},
  ]
  assert.deepEqual(consoleNavigation(routes,["open:application:manage","system:menu:list"],false).nodes,[])
  const granted=consoleNavigation(routes,["system:parameter:list"],false)
  assert.deepEqual(granted.pages,[routes[2]])
- assert.equal(granted.nodes[0].children[0].href,"/parameters")
+ assert.equal(granted.nodes[0].children[0].href,"/console/parameters")
  const admin=consoleNavigation(routes,[],true)
  assert.equal(admin.nodes[1].children[0].href,systemSettingsHref)
  assert.equal(admin.pages.length,4)
- assert.equal(admin.nodes[1].children[1].href,"/parameters")
+ assert.equal(admin.nodes[1].children[1].href,"/console/parameters")
  assert.equal(consoleNavigation(routes,["system:settings:read"],false).pages.length,0)
- const themes=[{id:"theme",group:"外观",permission:"system:settings:read",superAdminOnly:true,href:"/theme",label:"主题"}]
- assert.equal(consoleNavigation(themes,["system:parameter:list"],false).pages.length,0)
- assert.equal(consoleNavigation(themes,[],true).pages.length,1)
+ const themes=[{id:"theme",group:"外观",permission:"system:settings:read",superAdminOnly:true,href:"/console/theme",label:"主题"}]
+ assert.equal(consoleNavigation(themes,["system:settings:read"],false,true).pages.length,0)
+ assert.deepEqual(consoleNavigation(themes,[],true),{nodes:[],pages:[]})
+ assert.equal(consoleNavigation(themes,[],true,true).pages.length,1)
 })
 test("home theme accepts only preset values and boolean display options",()=>{
  assert.equal(isHomeTheme(defaultHomeTheme),true)
@@ -320,7 +354,7 @@ test("a section save includes all its drafts in one request", async t => {
 
 test("log detail links preserve a single encoded ID", () => {
   const url = new URL(operationLogDetailHref("42&next=#"), "https://example.test")
-  assert.equal(url.pathname, "/operation-logs")
+  assert.equal(url.pathname, "/console/operation-logs")
   assert.deepEqual([...url.searchParams], [["detail", "42&next=#"]])
 })
 
@@ -331,7 +365,7 @@ test("open platform requests preserve methods, versions, cursors and response en
   const client = { id: "8", version: 3 }
   const page = { data: [app], total: 1 }
   const results = [page, { data: app }, { data: app }, { data: client }, { data: client },
-    { data: { client_secret: "rotated" } }, { data: [] }, null, null]
+    { data: { client_secret: "rotated" } }, { data: [] }, null, null, null]
   t.mock.method(globalThis, "fetch", async (path, options) => {
     assert.equal(options.headers.get("Authorization"), "Bearer token")
     if (options.method === "GET") assert.equal(options.signal, signal)
@@ -348,6 +382,7 @@ test("open platform requests preserve methods, versions, cursors and response en
   assert.deepEqual(await api.rotateOpenSecret("token", "7", client), { client_secret: "rotated" })
   assert.deepEqual(await api.openGrants("token", "8", "a+b&c", signal), [])
   assert.equal(await api.revokeOpenGrant("token", "8", "9"), undefined)
+  assert.equal(await api.deleteOpenClient("token", "7", client), undefined)
   assert.equal(await api.deleteOpenApplication("token", app), undefined)
   const base = "/api/v1/open-applications"
   assert.deepEqual(calls, [
@@ -359,6 +394,7 @@ test("open platform requests preserve methods, versions, cursors and response en
     ["POST", base + "/7/clients/8/rotate", { version: 3 }],
     ["GET", base + "/clients/8/grants?after=a%2Bb%26c", undefined],
     ["DELETE", base + "/clients/8/grants/9", undefined],
+    ["DELETE", base + "/7/clients/8?version=3", undefined],
     ["DELETE", base + "/7?version=2", undefined],
   ])
 })
@@ -581,23 +617,141 @@ test("home colors round trip RGB input and footer links stay navigable", () => {
   assert.equal(footerURL("javascript:void(0)"),false)
 })
 
-test("旧设置链接转入独立路由并保留渠道、主题和定位信息", () => {
- const link = path => legacySettingsLink(new URL(path,"http://localhost"))
- assert.equal(link("/parameters?tab=settings").pathname, "/system-settings")
- assert.equal(link("/parameters?tab=settings&channel=sms").search, "?channel=sms")
- assert.equal(link("/parameters?tab=themes").search, "?tab=themes")
- assert.equal(link("/parameters?tab=theme-library").search, "?tab=theme-library")
- assert.equal(link("/parameters?tab=settings&section=notifications").search, "?section=notifications")
- assert.equal(link("/parameters?keyword=tab"),undefined)
- assert.equal(link("/settings"),undefined)
-})
-
-test("direct settings and parameter links bypass the public attachment proxy", () => {
+test("console and personal deep links bypass the public attachment proxy", () => {
   const proxy = new RegExp(publicAttachment)
-  for (const path of [systemSettingsHref, "/parameters"]) {
+  const paths = [
+    "/console", systemSettingsHref,
+    ...["attachments","s3-associations","site-menus","theme","icons","users","roles","parameters","dict-types","monitor","jobs","open-applications"].map(id => "/console/" + id),
+    ...logPages.map(page => page.href),
+    ...personalPages.map(page => page.href),
+  ]
+  for (const path of paths) {
+    assert.equal(accountPage.test(path),true,path)
     for (const suffix of ["", "/", "?channel=email", "/?tab=themes"]) {
-      assert.equal(proxy.test(path + suffix), false)
+      assert.equal(proxy.test(path + suffix), false, path + suffix)
     }
   }
   assert.equal(proxy.test("/files/2026/12/system-settings.png"), true)
+  assert.equal(proxy.test("/console/files/logo.png"),true)
+  assert.equal(proxy.test("/uc/photos/logo.png"),true)
+  assert.equal(systemSettingsHref,"/console/system-settings")
+})
+
+test("workspace uses one totals request and preserves a zero count", async t => {
+  const controller = new AbortController()
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/v1/me/workspace/stats?widgets=attachments%2Cusers")
+    assert.equal(init.headers.get("Authorization"), "Bearer token")
+    assert.equal(init.signal, controller.signal)
+    return Response.json({ data: { attachments: 0, users: 12 } })
+  })
+  assert.deepEqual(await api.workspaceStats("token", "attachments,users", controller.signal), { attachments: 0, users: 12 })
+})
+
+test("navigation nests authorized pages and combines logs without losing deep links", () => {
+  const routes = [
+    {id:"system-settings",href:"/console/system-settings",permission:"settings",group:"系统",folder:"系统设置",folderRoot:true,label:"系统设置",superAdminOnly:true},
+    {id:"parameters",href:"/console/parameters",permission:"parameters",group:"系统",folder:"系统设置",label:"参数管理"},
+    {id:"dict-types",href:"/console/dict-types",permission:"dict",group:"系统",folder:"系统设置",label:"字典管理"},
+    {id:"operation-logs",href:"/console/operation-logs",permission:"op",group:"审计与运维",tabGroup:"日志管理",label:"操作日志"},
+    {id:"login-logs",href:"/console/login-logs",permission:"login",group:"审计与运维",tabGroup:"日志管理",label:"登录日志"},
+  ]
+  const {nodes,pages} = consoleNavigation(routes,["dict","parameters","op","login"],false,false,"/console/login-logs")
+  assert.equal(nodes[0].children[0].landing,undefined)
+  assert.deepEqual(nodes[0].children[0].children.map(x => x.id),["parameters","dict-types"])
+  const admin = consoleNavigation(routes,[],true)
+  const settings = admin.nodes[0].children[0]
+  assert.equal(settings.landing.href,"/console/system-settings")
+  assert.deepEqual(settings.children.map(x => x.id),["parameters","dict-types"])
+  assert.equal(containsPage(settings,"/console/system-settings"),true)
+  assert.equal(containsPage(settings,"/console/parameters"),true)
+  assert.equal(containsPage(nodes[0],"/console/system-settings"),false)
+  assert.deepEqual(navigationSearchGroups(admin.nodes).flatMap(g => g.items.map(x => x.id)),routes.map(x => x.id))
+  assert.equal(nodes[1].children.length,1)
+  assert.equal(nodes[1].children[0].href,"/console/login-logs")
+  assert.equal(nodes[1].children[0].tabs.length,2)
+  assert.equal(pages.length,4)
+  const member = consoleNavigation(routes,["dict","login"],false)
+  assert.equal(member.nodes[0].children[0].href,"/console/dict-types")
+  assert.deepEqual(member.nodes[1].children[0].tabs.map(x => x.id),["login-logs"])
+})
+
+test("focus keeps a single watch, ignores late snapshots and pauses while hidden", async t => {
+  const controller = new AbortController()
+  const signals = [], revisions = [], applied = []
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  let hidden = false, reads = 0, resolveWatch, resolveRefresh
+  t.mock.method(api, "watchPermissionAccess", async (_, revision, signal) => {
+    signals.push(signal)
+    revisions.push(revision)
+    return new Promise(resolve => { resolveWatch = resolve })
+  })
+  t.mock.method(api, "permissionAccess", async () => {
+    reads++
+    if (reads === 1) return new Promise(resolve => { resolveRefresh = resolve })
+    return {revision:"new"}
+  })
+  const sync = watchAccess("token","old",controller.signal,data => applied.push(data.revision),assert.fail,assert.fail,() => hidden)
+  sync.focus()
+  sync.focus()
+  assert.equal(reads,1)
+  assert.equal(signals[0].aborted,false)
+  assert.deepEqual(revisions,["old"])
+  hidden = true
+  resolveWatch({revision:"new"})
+  await tick()
+  resolveRefresh({revision:"old"})
+  await tick()
+  assert.equal(applied.includes("old"),false)
+  assert.equal(applied[0],"new")
+  assert.equal(revisions.length,1)
+  hidden = false
+  sync.focus()
+  await tick()
+  assert.deepEqual(revisions,["old","new"])
+  controller.abort()
+  resolveWatch({revision:"obsolete"})
+  await tick()
+  assert.equal(applied.includes("obsolete"),false)
+})
+
+test("folder names link directly without duplicating parents or hiding child-only grants", () => {
+  for (const [root,child,folder] of [["users","roles","用户"],["attachments","s3-associations","附件"]]) {
+    const routes = [root,child].map(id => ({ id, label:id===root?folder:child, group:"group", folder, folderRoot:id===root, href:"/console/"+id, permission:id }))
+    const item = permissions => consoleNavigation(routes,permissions,false).nodes[0].children[0]
+    const both = item([root,child])
+    assert.equal(both.landing.href,"/console/"+root)
+    assert.deepEqual(both.children.map(x=>x.href),["/console/"+child])
+    assert.equal(item([root]).href,"/console/"+root)
+    assert.equal(item([child]).href,"/console/"+child)
+  }
+})
+
+test("site settings put brand between basic and theme routing",()=>{
+ assert.deepEqual(filterSettings("站点").map(s=>s.title),["基本设置","品牌信息","主题路由"])
+ assert.deepEqual(filterSettings("Logo").map(s=>s.id),["site","brand"])
+ assert.deepEqual(filterSettings("首页设置").map(s=>s.id),["homepage"])
+})
+test("brand variants fall back to matching sizes and themes",()=>{
+ const brand={...defaultBrand,console_logo:"/day",console_dark:"/night",compact_logo:"/small",compact_dark:"/small-dark"}
+ assert.deepEqual(consoleLogos(brand,false,false),["/day"])
+ assert.deepEqual(consoleLogos(brand,true,false),["/night","/day"])
+ assert.deepEqual(consoleLogos(brand,true,true),["/small-dark","/small","/night","/day"])
+ assert.deepEqual(consoleLogos({...brand,compact_dark:"",compact_logo:""},true,true),["/night","/day"])
+ assert.deepEqual(consoleLogos(undefined,false,true),[])
+ for(const url of ["","/files/a.png","https://example.com/a.png","http://localhost:9000/logo"])assert.equal(validLogo(url),true)
+ for(const url of ["#link","//example.com","javascript:alert(1)","https://user@example.org/a","data:image/png,abc","/\\foo"])assert.equal(validLogo(url),false)
+})
+
+test("site identity has separate logo fallbacks, document title, and settings search", () => {
+ const site = {...defaultSite,title:"站点",subtitle:"说明",logo:"/day.png",dark_logo:"/night.png"}
+ assert.deepEqual(siteLogos(site,false),["/day.png"])
+ assert.deepEqual(siteLogos(site,true),["/night.png","/day.png"])
+ assert.deepEqual(siteLogos({...site,dark_logo:""},true),["/day.png"])
+ assert.equal(siteTitle(site),"站点 - 说明")
+ assert.equal(siteTitle(site,"仪表盘"),"仪表盘 - 站点")
+ assert.equal(siteTitle(undefined,"仪表盘"),"Zelior 开放平台")
+ for (const name of ["站点标题","站点副标题","favicon","深色主题 Logo"]) {
+   assert.deepEqual(filterSettings(name).map(s=>s.id),["site"])
+ }
 })

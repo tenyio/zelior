@@ -1,6 +1,7 @@
 import { useState } from "react"
 
 import { AdminList, ListSearch } from "@/components/shared/admin-list"
+import { LogNavigation } from "./log-navigation"
 import { AuditResult } from "./audit-result"
 import { RecordDetails } from "@/components/shared/record-dialog"
 import { useAuditList } from "./use-audit-list"
@@ -49,7 +50,8 @@ export function LoginLogs({
 
   return (
     <AdminList
-      title="登录日志"
+      title="日志管理"
+      navigation={<LogNavigation active="login-logs" can={can} />}
       entity="登录日志"
       {...list}
       empty="没有符合条件的登录日志。"

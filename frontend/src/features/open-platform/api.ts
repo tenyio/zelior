@@ -52,6 +52,9 @@ export const openApi = {
       token, body, method: id ? "PUT" : "POST",
     })).data
   },
+  deleteOpenClient(token: string, app: string, client: Pick<OpenClient, "id" | "version">) {
+    return request<void>(`/open-applications/${app}/clients/${client.id}?version=${client.version}`, { token, method: "DELETE" })
+  },
   async rotateOpenSecret(token: string, app: string, client: OpenClient) {
     return (await request<{ data: OpenClient & { client_secret: string } }>(
       `/open-applications/${app}/clients/${client.id}/rotate`,

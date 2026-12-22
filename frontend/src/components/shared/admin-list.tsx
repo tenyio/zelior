@@ -334,6 +334,7 @@ export function AdminList<T>({
   selectionCopy,
   createIcon,
   headerActions,
+  navigation,
   search,
   editor,
   notice,
@@ -357,6 +358,7 @@ export function AdminList<T>({
   selectionCopy?: { label: string; value: (row: T) => string }
   createIcon?: ReactNode
   headerActions?: HeaderAction[]
+  navigation?: ReactNode
   search?: ReactNode
   editor?: ReactNode
   notice?: string
@@ -542,6 +544,7 @@ export function AdminList<T>({
           </HeaderButton>
         )}
       </PageHeader>
+      {navigation}
       <div className="surface flex min-h-0 min-w-0 flex-col gap-4 py-4 [&>p]:mx-4">
         <div className="flex shrink-0 items-start justify-between gap-2 px-4">
           {search}
@@ -608,11 +611,11 @@ export function AdminList<T>({
             <div
               ref={scroller}
               className={cn(
-                "min-h-0 [scrollbar-width:thin] [scrollbar-gutter:stable] overflow-auto overscroll-contain border-y [&>[data-slot=table-container]]:overflow-visible",
+                "min-h-0 [scrollbar-gutter:stable] overflow-auto overscroll-contain border-y [&>[data-slot=table-container]]:overflow-visible",
                 entityList ? "entity-list" : "data-list"
               )}
             >
-              <Table aria-label={title}>
+              <Table aria-label={navigation ? entity : title}>
                 <TableHeader>
                   <TableRow>
                     {selectable && (

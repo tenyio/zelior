@@ -103,7 +103,7 @@ export function WorkspaceToolbar({
         title={
           <>
             <Gauge className="@max-xs/page:hidden" />
-            编辑工作台
+            编辑仪表盘
           </>
         }
         description={mobile ? "手机端" : undefined}

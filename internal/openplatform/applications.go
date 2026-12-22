@@ -26,6 +26,10 @@ import (
 const ManagePermission = "open:application:manage"
 const SaveApplicationOperation = "open:application:save"
 const DeleteApplicationOperation = "open:application:delete"
+const SaveClientOperation = "open:client:save"
+const RotateClientOperation = "open:client:rotate"
+const RevokeGrantOperation = "open:grant:revoke"
+const DeleteClientOperation = "open:client:delete"
 
 var supportedScopes = []string{"openid", "profile"}
 
@@ -287,9 +291,33 @@ func (r Registry) SaveClient(ctx context.Context, audit Audit, appID, id int64, 
 		if err := bumpApplicationVersion(tx, appID); err != nil {
 			return err
 		}
-		return record(tx, audit, "open:client:save", "OPEN_CLIENT", row.ID)
+		return record(tx, audit, SaveClientOperation, "OPEN_CLIENT", row.ID)
 	})
 	return ClientResult{Client: row, ClientSecret: secret}, err
+}
+
+func (r Registry) DeleteClient(ctx context.Context, audit Audit, appID, id, version int64) error {
+	return r.change(ctx, audit, func(tx *gorm.DB) error {
+		var app Application
+		if err := findApplication(tx, appID, &app); err != nil {
+			return err
+		}
+		var client Client
+		if err := findClient(tx, appID, id, &client); err != nil {
+			return err
+		}
+		if client.Version != version {
+			return ErrConflict
+		}
+		// Foreign keys remove only this client's consents, grants and tokens.
+		if err := tx.Delete(&client).Error; err != nil {
+			return err
+		}
+		if err := bumpApplicationVersion(tx, appID); err != nil {
+			return err
+		}
+		return record(tx, audit, DeleteClientOperation, "OPEN_CLIENT", id)
+	})
 }
 
 func (r Registry) Rotate(ctx context.Context, audit Audit, appID, id, version int64) (ClientResult, error) {
@@ -317,7 +345,7 @@ func (r Registry) Rotate(ctx context.Context, audit Audit, appID, id, version in
 		if err := bumpApplicationVersion(tx, appID); err != nil {
 			return err
 		}
-		return record(tx, audit, "open:client:rotate", "OPEN_CLIENT", row.ID)
+		return record(tx, audit, RotateClientOperation, "OPEN_CLIENT", row.ID)
 	})
 	return ClientResult{Client: row, ClientSecret: secret}, err
 }
@@ -344,7 +372,7 @@ func (r Registry) RevokeGrant(ctx context.Context, audit Audit, clientID, grantI
 		if result.RowsAffected != 1 {
 			return ErrNotFound
 		}
-		return record(tx, audit, "open:grant:revoke", "OPEN_GRANT", grantID)
+		return record(tx, audit, RevokeGrantOperation, "OPEN_GRANT", grantID)
 	})
 }
 

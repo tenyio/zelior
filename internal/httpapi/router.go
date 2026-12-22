@@ -50,6 +50,14 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 		return nil, err
 	}
 	router.Use(limitAPI(services.APILimiter))
+	if services.Users.Stats.Redis != nil {
+		router.Use(func(c *gin.Context) {
+			if c.Request.Method != "GET" {
+				c.Set(statsBackendKey, services.Users.Stats)
+			}
+			c.Next()
+		})
+	}
 
 	origin := options.PublicOrigin
 	services.Users.Storage = services.Storage
@@ -75,8 +83,12 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 	RegisterMonitor(router, services.Auth, services.Monitor)
 	registerOpenApplications(router, services.Auth, services.OpenRegistry, origin)
 	if services.OpenProvider != nil {
+		provider := *services.OpenProvider
+		provider.OnAuditCommitted = func(ctx context.Context) {
+			system.InvalidateWorkspaceStats(ctx, services.Users.Stats, "", true)
+		}
 		registerOpenProtocol(router, openProtocol{
-			provider: services.OpenProvider, accounts: services.Auth, loginLimiter: services.LoginLimiter, users: services.Users, origin: origin,
+			provider: &provider, accounts: services.Auth, loginLimiter: services.LoginLimiter, users: services.Users, origin: origin,
 			apiLimiter: services.APILimiter,
 		})
 	}

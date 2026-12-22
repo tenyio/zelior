@@ -27,11 +27,8 @@ import (
 	"zelior/internal/rediskey"
 )
 
-func testOpenAuthorizationCodeRedis(t *testing.T, db *gorm.DB, cache *redis.Client, prefix string,
-	request func(string, string, any, string, int) *httptest.ResponseRecorder, admin string,
-) {
+func openTestKey(t testing.TB) (string, *rsa.PublicKey) {
 	t.Helper()
-	ctx := t.Context()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +38,15 @@ func testOpenAuthorizationCodeRedis(t *testing.T, db *gorm.DB, cache *redis.Clie
 	if err := os.WriteFile(keyFile, encoded, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return keyFile, &key.PublicKey
+}
+
+func testOpenAuthorizationCodeRedis(t *testing.T, db *gorm.DB, cache *redis.Client, prefix string,
+	request func(string, string, any, string, int) *httptest.ResponseRecorder, admin string, deleteClient bool,
+) {
+	t.Helper()
+	ctx := t.Context()
+	keyFile, _ := openTestKey(t)
 	provider, err := openplatform.NewProvider(openplatform.Registry{DB: db, Development: true},
 		cache, prefix, "http://127.0.0.1:8090", keyFile, "")
 	if err != nil {
@@ -191,10 +197,14 @@ func testOpenAuthorizationCodeRedis(t *testing.T, db *gorm.DB, cache *redis.Clie
 		t.Fatal(err)
 	}
 	defer func() { _ = cache.Del(ctx, rediskey.OpenCode(prefix, codeHash(pendingDeletion))).Err() }()
-	request(http.MethodDelete, appPath+"?version=4", nil, admin, http.StatusNoContent)
+	if deleteClient {
+		request(http.MethodDelete, fmt.Sprintf("%s/clients/%d?version=2", appPath, client.Data.ID), nil, admin, http.StatusNoContent)
+	} else {
+		request(http.MethodDelete, appPath+"?version=4", nil, admin, http.StatusNoContent)
+	}
 	tokenInput.Code = pendingDeletion
-	if _, err := provider.Token(ctx, tokenInput, "", "after-app-deletion", nil); !errors.Is(err, openplatform.InvalidClient) {
-		t.Fatalf("pending Redis code survived application deletion: %v", err)
+	if _, err := provider.Token(ctx, tokenInput, "", "after-deletion", nil); !errors.Is(err, openplatform.InvalidClient) {
+		t.Fatalf("pending Redis code survived deletion: %v", err)
 	}
 }
 
@@ -204,6 +214,10 @@ func codeHash(value string) string {
 }
 
 func TestOpenAuthorizationCodeRedis(t *testing.T) {
-	f, token := newAdminFixture(t)
-	testOpenAuthorizationCodeRedis(t, f.db, f.client, f.prefix, f.requester(t), token)
+	for _, target := range []string{"application", "client"} {
+		t.Run(target, func(t *testing.T) {
+			f, token := newAdminFixture(t)
+			testOpenAuthorizationCodeRedis(t, f.db, f.client, f.prefix, f.requester(t), token, target == "client")
+		})
+	}
 }

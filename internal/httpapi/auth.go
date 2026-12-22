@@ -21,6 +21,8 @@ import (
 )
 
 type setupState struct {
+	Site        *system.SiteInfo  `json:"site,omitempty"`
+	LoginLogo   string            `json:"login_logo,omitempty"`
 	Initialized bool              `json:"initialized"`
 	Theme       *system.AuthTheme `json:"theme,omitempty"`
 }
@@ -132,7 +134,12 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			unavailable(c)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"data": setupState{Initialized: initialized, Theme: settings.AuthTheme(c.Request.Context())}})
+		state := setupState{Site: settings.SiteInfo(c.Request.Context()), Initialized: initialized, Theme: settings.AuthTheme(c.Request.Context())}
+		if brand := settings.Brand(c.Request.Context()); brand != nil {
+			state.LoginLogo = brand.LoginLogo
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, gin.H{"data": state})
 	})
 	// @Summary 初始化超级管理员
 	// @Tags 认证与会话
@@ -467,7 +474,16 @@ func readAccess(c *gin.Context, service *auth.Service, settings system.SettingsS
 			unavailable(c)
 			return
 		}
-		data, err := json.Marshal(access)
+		// The homepage switch changes route availability without changing RBAC.
+		homeEnabled := false
+		if access.IsSuperAdmin {
+			home := settings.HomeTheme(ctx)
+			homeEnabled = home != nil && home.Enabled
+		}
+		data, err := json.Marshal(struct {
+			auth.Access
+			HomeEnabled bool
+		}{access, homeEnabled})
 		if err != nil {
 			unavailable(c)
 			return
@@ -475,7 +491,9 @@ func readAccess(c *gin.Context, service *auth.Service, settings system.SettingsS
 		hash := sha256.Sum256(data)
 		revision := hex.EncodeToString(hash[:])
 		if watch != revision {
-			c.JSON(http.StatusOK, gin.H{"data": accountAccess{Access: access, Revision: revision, UISettings: settings.UISettings(ctx)}})
+			ui := settings.UISettings(ctx)
+			ui.HomeEnabled = homeEnabled
+			c.JSON(http.StatusOK, gin.H{"data": accountAccess{Access: access, Revision: revision, UISettings: ui}})
 			return
 		}
 		select {

@@ -9,7 +9,7 @@ export type ContentProps = {
 }
 export function useContent<T>(
   path: string,
-  { token, onExpired }: ContentProps
+  { token, onExpired }: Pick<ContentProps, "token" | "onExpired">
 ) {
   const [revision, refresh] = useState(0)
   const [result, setResult] = useState<{

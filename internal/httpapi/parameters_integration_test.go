@@ -222,6 +222,14 @@ func TestHomeTheme(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Data == nil || string(body.Theme) != want || strings.Contains(response.Body.String(), "private description") {
 			t.Fatalf("homepage projection: %s", response.Body)
 		}
+		for _, token := range []string{admin, operator} {
+			menu := req("GET", "/api/v1/me/permissions", nil, token, 200)
+			var payload struct{ Data accountAccess }
+			expected := token == admin && strings.Contains(want, `"enabled":true`)
+			if err := json.Unmarshal(menu.Body.Bytes(), &payload); err != nil || payload.Data.UISettings.HomeEnabled != expected {
+				t.Fatalf("homepage menu flag = %t, want %t: %v", payload.Data.UISettings.HomeEnabled, expected, err)
+			}
+		}
 	}
 	check("")
 	req("GET", path, nil, operator, 403)
@@ -320,7 +328,21 @@ func TestHomeThemeSwitchAtBodyLimit(t *testing.T) {
 	update := map[string]any{"version": 2, "enabled": false}
 	req("PATCH", path, update, operator, 403)
 	req("PATCH", path, map[string]any{"version": 2, "enabled": nil}, admin, 400)
+	var before, after struct{ Data accountAccess }
+	const permissions = "/api/v1/me/permissions"
+	if err := json.Unmarshal(req("GET", permissions, nil, admin, 200).Body.Bytes(), &before); err != nil || !before.Data.UISettings.HomeEnabled {
+		t.Fatal("missing initial homepage route", err)
+	}
+	changed := f.service.AccessEvents.Next()
 	req("PATCH", path, update, admin, 200)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("homepage switch did not notify permission watchers")
+	}
+	if err := json.Unmarshal(req("GET", permissions+"?watch="+before.Data.Revision, nil, admin, 200).Body.Bytes(), &after); err != nil || after.Data.UISettings.HomeEnabled || after.Data.Revision == before.Data.Revision {
+		t.Fatal("stale homepage route", err)
+	}
 	req("PATCH", path, update, admin, 409)
 	for _, enabled := range []bool{false, true} {
 		if enabled {

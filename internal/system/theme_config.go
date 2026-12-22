@@ -21,6 +21,10 @@ type ThemeConfig struct {
 
 func validTheme(scope, value string) bool {
 	switch scope {
+	case "site":
+		return parseSiteInfo(value) != nil
+	case "brand":
+		return parseBrand(value) != nil
 	case "home":
 		return parseHomeTheme(value) != nil
 	case "console":
@@ -70,13 +74,17 @@ func readThemeConfig(tx *gorm.DB, scope string) (ThemeConfig, error) {
 		result.Version = max(result.Version, row.Version)
 		switch row.Type {
 		case "site":
-			fields["enabled"] = json.RawMessage(row.Value)
-		case "console":
-			fields[row.Key] = json.RawMessage(row.Value)
+			if row.Key == "home_enabled" {
+				fields["enabled"] = json.RawMessage(row.Value)
+				continue
+			}
+			fallthrough
 		case "theme":
 			if err := json.Unmarshal([]byte(row.Value), &fields); err != nil {
 				return result, err
 			}
+		case "console":
+			fields[row.Key] = json.RawMessage(row.Value)
 		}
 	}
 	// A new installation has the default switch, but no saved presentation.

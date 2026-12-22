@@ -24,18 +24,19 @@ import {
   defaultHomeTheme,
   homeOptions,
   homePalettes,
-  readHomeTheme,
+  homeSnapshot,
+  resetHomeAppearance,
   footerURL,
   parseColor,
   portraits,
   sameHomeTheme,
-  homeThemeUpdate,
   type HomeTheme,
 } from "@/lib/home-theme"
 import { ThemeColors, FooterFields, ExtensionFields } from "./home-fields"
+import type { SiteInfo } from "@/lib/brand"
 import { cn } from "@/lib/utils"
 
-type Snapshot = { version: number; theme: HomeTheme; configured: boolean }
+type Snapshot = ReturnType<typeof homeSnapshot>
 const groups = ["基本样式", "主页设置", "快捷导航", "底部", "扩展设置"] as const
 const devices = [
   { name: "桌面端", icon: Monitor, width: 1280, height: 720 },
@@ -44,28 +45,16 @@ const devices = [
 ]
 const roles = ["控制台用户", "普通用户", "访客"]
 
-async function readTheme(
-  token: string,
-  signal: AbortSignal
-): Promise<Snapshot> {
-  const { value, version } = await api.themeConfig<object>(
-    token,
-    "home",
-    signal
-  )
-  const theme = value === null ? defaultHomeTheme : readHomeTheme(value)
-  if (!theme) throw new Error("Invalid home theme")
-  return { configured: value !== null, version, theme }
-}
-
 // Scale the same page users see, keeping its responsive breakpoints independent
 // from the editor width. No draft or account information is sent to a preview URL.
 function Canvas({
+  siteInfo,
   device,
   role,
   theme,
   account,
 }: {
+  siteInfo?: SiteInfo
   device: number
   role: number
   theme: HomeTheme
@@ -96,6 +85,7 @@ function Canvas({
         className="absolute top-1/2 left-1/2 overflow-hidden rounded-2xl shadow-lg ring-1 ring-slate-300"
       >
         <HomeRoute
+          info={siteInfo}
           preview={theme}
           account={role === 2 ? undefined : account}
           canEnter={role === 0}
@@ -139,12 +129,6 @@ function ThemeFields({
   }
   return (
     <Tabs.Root defaultValue={groups[0]} className="min-w-0 text-sm">
-      <div className="border-b px-4">
-        {toggle(
-          "enabled",
-          "开启后，访客也可查看首页。关闭后，访问 / 将跳转到工作台，已保存的主题仍可编辑和预览。"
-        )}
-      </div>
       <Tabs.List
         aria-label="主题设置"
         className="flex gap-3 overflow-x-auto border-b px-4 sm:gap-5"
@@ -231,10 +215,10 @@ function ThemeFields({
         {toggle("username", "在显示名称下方显示本人的 @账号。")}
         {toggle("bio", "显示当前登录用户填写的个人简介。")}
         {toggle("links", "显示当前登录用户添加的个人链接。")}
-        {toggle("profile", "为能进入工作台的用户额外显示个人中心按钮。")}
+        {toggle("profile", "为能进入仪表盘的用户额外显示个人中心按钮。")}
         {toggle("messages", "向登录用户显示消息入口。")}
         <p className="py-4 text-xs leading-5 text-muted-foreground">
-          点击头像或主按钮时，访客前往登录，普通用户进入个人中心，有控制台权限的用户进入工作台。
+          点击头像或主按钮时，访客前往登录，普通用户进入个人中心，有控制台权限的用户进入仪表盘。
         </p>
       </Tabs.Content>
       <Tabs.Content value={groups[2]} className="p-4">
@@ -283,9 +267,18 @@ function ThemeFields({
 export default function HomeThemeSettings({
   token,
   onExpired,
+  onAccessChange,
   can,
   account,
-}: SettingsProps & { account: Account }) {
+  siteInfo,
+  homeDisabled,
+  onThemeDraft,
+}: SettingsProps & {
+  account: Account
+  siteInfo?: SiteInfo
+  homeDisabled: boolean
+  onThemeDraft: (token?: string) => void
+}) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [draft, setDraft] = useState(defaultHomeTheme)
   const [failure, setFailure] = useState<{ message: string; stale: boolean }>()
@@ -296,15 +289,23 @@ export default function HomeThemeSettings({
   const [role, setRole] = useState(0)
   const [device, setDevice] = useState(0)
   const dirty = !!snapshot && !sameHomeTheme(snapshot.theme, draft)
+  const checkVersion = useRef(false)
+  useEffect(() => {
+    if (homeDisabled) checkVersion.current = true
+  }, [homeDisabled])
+  // Suspense can hide the editor while loading preview assets. Only release the
+  // draft when it is clean or unmounted, not during layout effect cleanup.
+  useEffect(() => {
+    if (!dirty) return
+    onThemeDraft(token)
+    return () => onThemeDraft(undefined)
+  }, [dirty, onThemeDraft, token])
   const theme =
     draft.designer === snapshot?.theme.designer
       ? draft
       : { ...draft, designer: draft.designer.trim() }
-  const update = homeThemeUpdate(
-    theme,
-    snapshot?.version ?? 0,
-    snapshot?.configured ? snapshot.theme : undefined
-  )
+  const defaults = resetHomeAppearance(draft)
+  const update = { version: snapshot?.version ?? 0, value: theme }
   const { prompt, confirmLeave } = useUnsavedChanges(dirty, saving, true)
   const invalid =
     !parseColor(draft.stellar) || !parseColor(draft.satellite)
@@ -321,12 +322,22 @@ export default function HomeThemeSettings({
             ? "主题配置请求超过 128 KiB，请精简后保存。"
             : ""
   const disabled =
-    !snapshot || saving || !!failure?.stale || !can("system:settings:update")
+    homeDisabled ||
+    !snapshot ||
+    saving ||
+    !!failure?.stale ||
+    !can("system:settings:update")
   useEffect(() => {
     const controller = new AbortController()
-    readTheme(token, controller.signal)
+    api
+      .themeConfig<object>(token, "home", controller.signal)
+      .then(homeSnapshot)
       .then((result) => {
         if (controller.signal.aborted) return
+        if (!result.theme.enabled) {
+          onAccessChange()
+          return
+        }
         setSnapshot(result)
         setDraft(result.theme)
       })
@@ -344,7 +355,7 @@ export default function HomeThemeSettings({
           })
       })
     return () => controller.abort()
-  }, [token, onExpired, revision])
+  }, [token, onExpired, onAccessChange, revision])
   function change(theme: HomeTheme) {
     setDraft(theme)
     setSaved(false)
@@ -354,10 +365,35 @@ export default function HomeThemeSettings({
     setSaving(true)
     setFailure(undefined)
     try {
-      const result =
-        "enabled" in update
-          ? await api.setHomeEnabled(token, update)
-          : await api.saveThemeConfig(token, "home", update)
+      // Toggling the homepage also advances its version. Only adopt that
+      // version if the saved theme still matches the original snapshot.
+      let version = snapshot.version
+      if (checkVersion.current) {
+        const latest = homeSnapshot(
+          await api.themeConfig<object>(
+            token,
+            "home",
+            AbortSignal.timeout(10000)
+          )
+        )
+        if (!latest.theme.enabled) {
+          onAccessChange()
+          return
+        }
+        if (!sameHomeTheme(latest.theme, snapshot.theme)) {
+          setFailure({
+            message: "首页主题已被其他人修改，请核对草稿后重新加载。",
+            stale: true,
+          })
+          return
+        }
+        version = latest.version
+      }
+      const result = await api.saveThemeConfig(token, "home", {
+        version,
+        value: theme,
+      })
+      checkVersion.current = false
       setDraft(theme)
       setSnapshot({ theme, version: result.version, configured: true })
       setSaved(true)
@@ -439,6 +475,11 @@ export default function HomeThemeSettings({
           {saving ? "保存中…" : "保存"}
         </HeaderButton>
       </PageHeader>
+      {homeDisabled && (
+        <p role="alert" className="surface p-4 text-sm">
+          首页已在其他窗口关闭，当前草稿已保留，暂时无法保存。离开此页将丢失未保存的修改。
+        </p>
+      )}
       {invalid && (
         <p role="alert" className="text-sm text-destructive">
           {invalid}
@@ -450,7 +491,7 @@ export default function HomeThemeSettings({
           className="surface flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-destructive"
         >
           {failure.message}
-          {failure.stale && (
+          {failure.stale && !homeDisabled && (
             <Button
               variant="outline"
               onClick={() =>
@@ -482,33 +523,25 @@ export default function HomeThemeSettings({
                     dirty ? "text-amber-600" : "text-muted-foreground"
                   )}
                 >
-                  {dirty
-                    ? "未保存"
-                    : saved
-                      ? "已保存"
-                      : snapshot.theme.enabled
-                        ? "已开启"
-                        : "未开启"}
+                  {dirty ? "未保存" : saved ? "已保存" : ""}
                 </span>
               </div>
               <div className="flex gap-1">
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={disabled || sameHomeTheme(draft, defaultHomeTheme)}
-                  onClick={() => change(defaultHomeTheme)}
+                  disabled={disabled || sameHomeTheme(draft, defaults)}
+                  onClick={() => change(defaults)}
                 >
                   <RotateCcw />
                   恢复默认
                 </Button>
-                {snapshot.theme.enabled && (
-                  <Button asChild size="sm" variant="ghost">
-                    <a href="/" target="_blank" rel="noopener noreferrer">
-                      <ExternalLink />
-                      打开首页
-                    </a>
-                  </Button>
-                )}
+                <Button asChild size="sm" variant="ghost">
+                  <a href="/" target="_blank" rel="noopener noreferrer">
+                    <ExternalLink />
+                    打开首页
+                  </a>
+                </Button>
               </div>
             </div>
             <div inert={disabled} className="min-w-0">
@@ -528,6 +561,7 @@ export default function HomeThemeSettings({
               <DialogTitle className="sr-only">预览首页主题</DialogTitle>
               <div className="mx-auto w-full max-w-md pr-8">{controls}</div>
               <Canvas
+                siteInfo={siteInfo}
                 account={account}
                 theme={draft}
                 device={device}

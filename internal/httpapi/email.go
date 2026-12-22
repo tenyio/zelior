@@ -177,6 +177,7 @@ func registerEmail(router *gin.Engine, s Services, origin string) {
 }
 
 func finishAccountWrite(c *gin.Context, logs system.OperationLogs, op string, start time.Time, err error) {
+	defer invalidateWorkspace(c, op, err == nil)
 	if err == nil {
 		c.Status(204)
 		return

@@ -32,10 +32,12 @@ func TestFrontendUsesSamePortAsAPI(t *testing.T) {
 		body         string
 	}{
 		{http.MethodGet, "/", 200, index},
-		{http.MethodGet, "/workspace", 200, index},
-		{http.MethodGet, "/system-settings?channel=email", 200, index},
-		{http.MethodGet, "/parameters", 200, index},
-		{http.MethodGet, "/dict-types?code=sex", 200, index},
+		{http.MethodGet, "/console", 200, index},
+		{http.MethodGet, "/console/system-settings?channel=email", 200, index},
+		{http.MethodGet, "/uc/messages?filter=unread", 200, index},
+		{http.MethodGet, "/uc", 200, index},
+		{http.MethodGet, "/console/parameters", 200, index},
+		{http.MethodGet, "/console/dict-types?code=sex", 200, index},
 		{http.MethodHead, "/menus", 200, ""},
 		{http.MethodGet, "/assets/app-hash.js", 200, "console.log('zelior')"},
 		{http.MethodGet, "/assets/missing.js", 404, "404 page not found"},
@@ -47,7 +49,7 @@ func TestFrontendUsesSamePortAsAPI(t *testing.T) {
 		{http.MethodGet, "/swagger", 404, "404 page not found"},
 		{http.MethodGet, "/swagger/index.html", 404, "404 page not found"},
 		{http.MethodGet, "/swagger/doc.json", 404, "404 page not found"},
-		{http.MethodPost, "/workspace", 404, "404 page not found"},
+		{http.MethodPost, "/console", 404, "404 page not found"},
 	} {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
 			response := httptest.NewRecorder()
@@ -65,7 +67,7 @@ func TestFrontendUsesSamePortAsAPI(t *testing.T) {
 	}
 
 	t.Run("isolated home extensions", func(t *testing.T) {
-		for _, page := range []string{"/", "/settings", "/home-extension.html"} {
+		for _, page := range []string{"/", "/uc", "/home-extension.html"} {
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, page, nil))
 			csp := response.Header().Get("Content-Security-Policy")
@@ -90,7 +92,7 @@ func TestFrontendUsesSamePortAsAPI(t *testing.T) {
 		delete(files, "assets/app-hash.js")
 		files["assets/new.js"] = &fstest.MapFile{Data: []byte("export {}")}
 		response := httptest.NewRecorder()
-		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settings/appearance", nil))
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/uc/devices", nil))
 		if response.Code != http.StatusOK || response.Body.String() != updated {
 			t.Fatalf("expected rebuilt entry point, got HTTP %d: %s", response.Code, response.Body)
 		}

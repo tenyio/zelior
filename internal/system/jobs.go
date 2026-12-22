@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"zelior/internal/auth"
+	"zelior/internal/core/cache"
 	"zelior/internal/monitor"
 )
 
@@ -31,6 +32,7 @@ var (
 )
 
 type Jobs struct {
+	Stats                  cache.Backend
 	DB                     *gorm.DB
 	LoginRetentionDays     int
 	OperationRetentionDays int
@@ -189,6 +191,9 @@ func (j Jobs) RunNext(ctx context.Context) (bool, error) {
 	})
 	if err != nil {
 		return false, err
+	}
+	if row.Code == operationCleanup {
+		j.Stats.InvalidateCounts(ctx, statsNamespace, "logs")
 	}
 	return row.ID != 0, runErr
 }

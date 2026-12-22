@@ -40,7 +40,17 @@ func TestConsoleMultiRoleRegression(t *testing.T) {
 		if access.IsSuperAdmin || access.CanAccessConsole != (len(expected) > 0) || !slices.Equal(access.Permissions, expected) {
 			t.Fatalf("expected %v, got %+v", expected, access)
 		}
+		const stats = "/api/v1/me/workspace/stats"
+		var totals struct{ Data system.WorkspaceStats }
+		if !access.CanAccessConsole {
+			request("GET", stats, nil, member, 403)
+		} else if err := json.Unmarshal(request("GET", stats, nil, member, 200).Body.Bytes(), &totals); err != nil || len(totals.Data) != len(expected) {
+			t.Fatalf("unexpected counts %v for %v", totals.Data, expected)
+		}
 		for path, permission := range map[string]string{"users": system.UserList, "roles": system.RoleList} {
+			if _, ok := totals.Data[path]; ok != slices.Contains(expected, permission) {
+				t.Fatalf("%s visibility mismatch for %v", path, expected)
+			}
 			status := 403
 			if slices.Contains(expected, permission) {
 				status = 200
@@ -145,6 +155,7 @@ func TestConsoleWatchDoesNotRenewSession(t *testing.T) {
 	if err := f.client.Expire(ctx, key, time.Minute).Err(); err != nil {
 		t.Fatal(err)
 	}
+	request("GET", "/api/v1/me/workspace/stats", nil, admin, 200)
 	watch := "/api/v1/me/permissions?watch=" + current.Data.Revision
 	request("GET", watch, nil, "", 401)
 	req := httptest.NewRequestWithContext(ctx, "GET", watch, nil)
@@ -170,6 +181,7 @@ func TestConsoleWatchDoesNotRenewSession(t *testing.T) {
 	if ttl, err := f.client.PTTL(ctx, key).Result(); err != nil || ttl <= 0 || ttl > time.Minute {
 		t.Fatalf("watch extended session to %v: %v", ttl, err)
 	}
+	request("GET", "/api/v1/me/workspace/stats", nil, member, 403)
 	request("POST", "/api/v1/auth/logout", nil, member, 204)
 	request("GET", watch, nil, member, 401)
 }

@@ -124,6 +124,7 @@ func protectWrite(service *auth.Service, operation, targetType string, handler f
 		start := time.Now()
 		handler(c, actor, sid)
 		if c.Writer.Status() < http.StatusBadRequest {
+			invalidateWorkspace(c, operation, true)
 			switch operation {
 			case system.RoleGrant, system.RoleUpdate, system.RoleDelete, system.UserGrant,
 				system.UserUpdate, system.UserDelete, system.UserResetPassword:
@@ -138,6 +139,10 @@ func protectWrite(service *auth.Service, operation, targetType string, handler f
 			target = strconv.FormatInt(actor.ID, 10)
 		case targetType == "DICT_ITEM":
 			target = c.Param("itemID")
+		case targetType == "OPEN_GRANT":
+			target = c.Param("grant")
+		case targetType == "OPEN_CLIENT":
+			target = c.Param("client")
 		}
 		if id, err := strconv.ParseInt(target, 10, 64); err == nil && id > 0 {
 			targetID = &id
@@ -154,6 +159,8 @@ func protectWrite(service *auth.Service, operation, targetType string, handler f
 		})
 		if err != nil {
 			c.Set(operationAuditFailedKey, true)
+		} else {
+			invalidateWorkspace(c, operation, false)
 		}
 	})
 }

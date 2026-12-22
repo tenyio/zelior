@@ -20,15 +20,19 @@ func testOpenApplicationCascade(t *testing.T, db *gorm.DB,
 ) {
 	t.Helper()
 	const base = "/api/v1/open-applications"
-	seed := func(name string) (openplatform.Application, openplatform.ClientResult, string) {
+	createApp := func(name string) openplatform.Application {
 		t.Helper()
 		var app struct{ Data openplatform.Application }
 		response := request(http.MethodPost, base, openplatform.ApplicationInput{Name: name, Enabled: true}, admin, http.StatusOK)
 		if err := json.Unmarshal(response.Body.Bytes(), &app); err != nil {
 			t.Fatal(err)
 		}
-		response = request(http.MethodPost, fmt.Sprintf("%s/%d/clients", base, app.Data.ID), openplatform.ClientInput{
-			Name: "Desktop", Kind: "DESKTOP", Enabled: true, RedirectURIs: []string{"http://127.0.0.1/callback"}, Scopes: []string{"openid"},
+		return app.Data
+	}
+	seed := func(app openplatform.Application, name string) (openplatform.ClientResult, string) {
+		t.Helper()
+		response := request(http.MethodPost, fmt.Sprintf("%s/%d/clients", base, app.ID), openplatform.ClientInput{
+			Name: name, Kind: "DESKTOP", Enabled: true, RedirectURIs: []string{"http://127.0.0.1/callback"}, Scopes: []string{"openid"},
 		}, admin, http.StatusOK)
 		var client struct{ Data openplatform.ClientResult }
 		if err := json.Unmarshal(response.Body.Bytes(), &client); err != nil {
@@ -58,11 +62,53 @@ func testOpenApplicationCascade(t *testing.T, db *gorm.DB,
 				t.Fatal(err)
 			}
 		}
-		return app.Data, client.Data, raw
+		return client.Data, raw
 	}
-	target, _, doomed := seed("Cascade target")
-	_, _, unrelated := seed("Cascade control")
+	target := createApp("Cascade target")
+	control := createApp("Cascade control")
+	_, doomed := seed(target, "Desktop")
+	_, unrelated := seed(control, "Desktop")
+	client, removed := seed(control, "Second desktop")
 	provider := &openplatform.Provider{Registry: openplatform.Registry{DB: db}}
+	t.Run("delete one client", func(t *testing.T) {
+		clientPath := fmt.Sprintf("%s/%d/clients/%d", base, control.ID, client.ID)
+		remove := clientPath + "?version=1"
+		request(http.MethodDelete, clientPath, nil, admin, 400)
+		request(http.MethodDelete, remove, nil, "", 401)
+		request(http.MethodDelete, remove, nil, operator, 403)
+		request(http.MethodDelete, fmt.Sprintf("%s/%d/clients/%d?version=1", base, target.ID, client.ID), nil, admin, 404)
+		request(http.MethodDelete, clientPath+"?version=2", nil, admin, 409)
+		if err := db.Exec(`ALTER TABLE sys_operation_log ADD CONSTRAINT reject_client_delete
+			CHECK (operation_code <> 'open:client:delete' OR result <> 'SUCCESS') NOT VALID`).Error; err != nil {
+			t.Fatal(err)
+		}
+		request(http.MethodDelete, remove, nil, admin, 503)
+		if _, err := provider.UserInfo(t.Context(), removed, ""); err != nil {
+			t.Fatalf("failed audit did not roll back deletion: %v", err)
+		}
+		if err := db.Exec("ALTER TABLE sys_operation_log DROP CONSTRAINT reject_client_delete").Error; err != nil {
+			t.Fatal(err)
+		}
+		request(http.MethodDelete, remove, nil, admin, 204)
+		request(http.MethodDelete, remove, nil, admin, 404)
+		if _, err := provider.UserInfo(t.Context(), removed, ""); !errors.Is(err, openplatform.InvalidToken) {
+			t.Fatalf("deleted client's token survived: %v", err)
+		}
+		if _, err := provider.UserInfo(t.Context(), unrelated, ""); err != nil {
+			t.Fatalf("sibling client stopped working: %v", err)
+		}
+		var version int64
+		if err := db.Table("open_application").Select("version").Where("id=?", control.ID).Row().Scan(&version); err != nil || version != 4 {
+			t.Fatalf("parent version: %d, %v", version, err)
+		}
+		for result, want := range map[string]int64{"SUCCESS": 1, "FAILURE": 6} {
+			var count int64
+			if err := db.Table("sys_operation_log").Where("operation_code = ? AND target_type = 'OPEN_CLIENT' AND target_id = ? AND result = ?",
+				openplatform.DeleteClientOperation, client.ID, result).Count(&count).Error; err != nil || count != want {
+				t.Fatalf("client deletion %s audit: %d, want %d: %v", result, count, want, err)
+			}
+		}
+	})
 	if _, err := provider.UserInfo(t.Context(), doomed, ""); err != nil {
 		t.Fatalf("target token should initially work: %v", err)
 	}

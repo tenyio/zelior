@@ -50,6 +50,36 @@ func (f *integrationFixture) uploadFile(t *testing.T, user, url, name string, co
 	return out.Data
 }
 
+func (f *integrationFixture) checkUserAvatar(t *testing.T, admin, expected string) {
+	t.Helper()
+	req := f.requester(t)
+	var users struct{ Data []system.User }
+	if err := json.Unmarshal(req("GET", "/api/v1/users", nil, admin, 200).Body.Bytes(), &users); err != nil || len(users.Data) != 2 {
+		t.Fatalf("list after avatar upload: %v, %d users", err, len(users.Data))
+	}
+	var found bool
+	for _, row := range users.Data {
+		if row.Username != "operator" {
+			if row.Avatar != "" {
+				t.Fatal("another user inherited the uploaded avatar")
+			}
+			continue
+		}
+		found = true
+		var detail struct{ Data system.User }
+		path := fmt.Sprintf("/api/v1/users/%d", row.ID)
+		if err := json.Unmarshal(req("GET", path, nil, admin, 200).Body.Bytes(), &detail); err != nil {
+			t.Fatal(err)
+		}
+		if row.Avatar != expected || detail.Data.Avatar != expected {
+			t.Fatal("avatar differs between profile, user list and detail")
+		}
+	}
+	if !found {
+		t.Fatal("missing operator")
+	}
+}
+
 func TestSiteSettings(t *testing.T) {
 	f, admin := newAdminFixture(t)
 	user := f.loginOperator(t)
@@ -80,17 +110,21 @@ func TestSiteSettings(t *testing.T) {
 	if err := png.Encode(&pixel, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
 		t.Fatal(err)
 	}
+	f.checkAttachmentCount(t, admin, 0)
 	file := upload("personal", pixel.Bytes(), 200)
+	f.checkAttachmentCount(t, admin, 1)
 	if file.PolicyID != 1 || file.GroupID == nil || *file.GroupID != 1 {
 		t.Fatal("personal default ignored")
 	}
 	avatar := upload("avatar", pixel.Bytes(), 200)
+	f.checkAttachmentCount(t, admin, 1)
 	if avatar.GroupID != nil || !strings.Contains(req("GET", personal, nil, user, 200).Body.String(), avatar.PublicPath) || strings.Contains(req("GET", personal, nil, admin, 200).Body.String(), avatar.PublicPath) {
 		t.Fatal("avatar scope")
 	}
 	if !strings.Contains(req("GET", me, nil, user, 200).Body.String(), avatar.PublicPath) {
 		t.Fatal("missing avatar on account")
 	}
+	f.checkUserAvatar(t, admin, avatar.PublicPath)
 	req("GET", "/api/v1/public/files/"+avatar.ObjectKey, nil, "", 200)
 	req("GET", "/api/v1/attachments", nil, user, 403)
 	mail := map[string]any{"version": 1, "destination": "test@example.com"}
@@ -333,6 +367,7 @@ func TestUploadSettingsMatrix(t *testing.T) {
 	verify(file, target, 2, prefix, img.Bytes())
 	first := f.uploadFile(t, user, avatar, "头像.png", img.Bytes(), 200)
 	verify(first, "3", 0, "members/images", img.Bytes())
+	f.checkUserAvatar(t, admin, first.PublicPath)
 	config["version"] = 2
 	config["personal_policy"] = "4"
 	config["personal_group"] = nil
@@ -347,6 +382,7 @@ func TestUploadSettingsMatrix(t *testing.T) {
 	verify(f.uploadFile(t, user, personal, "新文件.txt", doc, 200), "4", 0, "members/docs", doc)
 	next := f.uploadFile(t, user, avatar, "新头像.png", img.Bytes(), 200)
 	verify(next, target, 0, prefix, img.Bytes())
+	f.checkUserAvatar(t, admin, next.PublicPath)
 	profile := func() string { return req("GET", "/api/v1/me", nil, user, 200).Body.String() }
 	if got := profile(); !strings.Contains(got, next.PublicPath) || strings.Contains(got, first.PublicPath) {
 		t.Fatal("avatar replacement not reflected")
@@ -355,6 +391,7 @@ func TestUploadSettingsMatrix(t *testing.T) {
 	if !strings.Contains(profile(), next.PublicPath) {
 		t.Fatal("failed upload changed avatar")
 	}
+	f.checkUserAvatar(t, admin, next.PublicPath)
 	req("PUT", defaults, map[string]any{"version": 3, "personal_policy": "5"}, admin, 503)
 	req("PUT", defaults, map[string]any{"version": 3, "personal_group": "1"}, admin, 400)
 	req("PUT", defaults, map[string]any{"version": 3, "admin_group": "789"}, admin, 409)

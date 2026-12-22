@@ -23,6 +23,8 @@ func contentError(c *gin.Context, err error) bool {
 		writeError(c, 400, "VALIDATION_FAILED", "请检查名称、链接、层级或附件选项")
 	case errors.Is(err, system.ErrContentVersion):
 		writeError(c, 409, "VERSION_CONFLICT", "数据已更新或删除，请刷新后重试")
+	case errors.Is(err, system.ErrBuiltinPolicy):
+		writeError(c, 409, "BUILTIN_POLICY", "内置本地存储策略不能删除")
 	case errors.Is(err, system.ErrDefaultInUse):
 		writeError(c, 409, "UPLOAD_DEFAULT", "请先在附件设置中更换默认策略或分组")
 	case errors.Is(err, system.ErrContentUsed):
@@ -333,6 +335,7 @@ func registerContent(router *gin.Engine, s Services, origin string) {
 	// @Router /api/v1/storage-policies/{id} [put]
 	routes.PUT("/storage-policies/:id", folder(system.AttachmentPolicyManage, "STORAGE_POLICY"))
 	// @Summary 删除存储策略
+	// @Description 内置本地存储策略不可删除。自建策略需先解除默认设置并清空关联附件。
 	// @Tags 附件库
 	// @Security BearerAuth
 	// @Param id path integer true "资源 ID"

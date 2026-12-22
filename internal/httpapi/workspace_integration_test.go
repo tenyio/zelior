@@ -2,10 +2,14 @@ package httpapi
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
+	"strconv"
 	"testing"
+	"time"
 
 	"zelior/internal/auth"
+	"zelior/internal/core/cache"
 	"zelior/internal/system"
 )
 
@@ -131,5 +135,99 @@ func TestWorkspaceLayouts(t *testing.T) {
 	var success, conflicts int
 	if err := f.db.Raw("SELECT count(*) FILTER (WHERE result='SUCCESS'), count(*) FILTER (WHERE error_code='VERSION_CONFLICT') FROM sys_operation_log WHERE operation_code=? AND target_id=actor_id", system.WorkspaceUpdate).Row().Scan(&success, &conflicts); err != nil || success != 8 || conflicts != 3 {
 		t.Fatalf("workspace audits: %d success %d conflicts %v", success, conflicts, err)
+	}
+}
+
+func TestWorkspaceStatistics(t *testing.T) {
+	f, admin := newAdminFixture(t)
+	member := f.loginOperator(t)
+	request := f.requester(t)
+	const path = "/api/v1/me/workspace/stats"
+	read := func(token, query string) system.WorkspaceStats {
+		t.Helper()
+		response := request("GET", path+query, nil, token, 200)
+		var result struct{ Data system.WorkspaceStats }
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Data == nil {
+			t.Fatalf("stats: %s", response.Body)
+		}
+		return result.Data
+	}
+	ctx := t.Context()
+	key := func(name string) string { return f.prefix + ":cache:workspace:" + name }
+	check := func() {
+		t.Helper()
+		want := system.WorkspaceStats{}
+		for k, q := range map[string]string{"users": "sys_user", "roles": "sys_role", "attachments": "site_attachment WHERE NOT is_avatar AND NOT s3_detached", "logs": "sys_operation_log"} {
+			var n int64
+			if err := f.db.Raw("SELECT count(*) FROM " + q).Row().Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			want[k] = n
+		}
+		if got := read(admin, ""); !maps.Equal(got, want) {
+			t.Fatalf("stats %v want %v", got, want)
+		}
+		for name, n := range want {
+			cached, err := f.client.Get(ctx, key(name)).Int64()
+			if err != nil || cached != n || f.client.TTL(ctx, key(name)).Val() <= 0 {
+				t.Fatalf("redis %s=%d want %d: %v", name, cached, n, err)
+			}
+		}
+		if got := read(member, ""); !maps.Equal(got, system.WorkspaceStats{"users": want["users"]}) {
+			t.Fatalf("unexpected member stats %v", got)
+		}
+	}
+	request("GET", path, nil, "", 401)
+	request("GET", path+"?widgets=users,users", nil, admin, 400)
+	request("GET", path+"?widgets=unknown", nil, admin, 400)
+	check()
+	if got := read(admin, "?widgets=attachments"); !maps.Equal(got, system.WorkspaceStats{"attachments": 0}) {
+		t.Fatal(got)
+	}
+	if got := read(member, "?widgets=roles"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	// A warm read must not recount or extend cached totals.
+	if err := f.client.Set(ctx, key("users"), 42, time.Second*20).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(member, ""); got["users"] != 42 {
+		t.Fatal("cache miss", got)
+	}
+	user := map[string]string{"username": "test-stats", "display_name": "仪表盘"}
+	request("POST", "/api/v1/users", user, admin, 201)
+	if f.client.Exists(ctx, key("users"), key("logs")).Val() != 0 || f.client.Exists(ctx, key("roles"), key("attachments")).Val() != 2 {
+		t.Fatal("unexpected invalidation scope")
+	}
+	check()
+	request("POST", "/api/v1/users", user, admin, 409)
+	check()
+	request("POST", "/api/v1/roles", map[string]string{"code": "STATS", "name": "统计", "status": "DISABLED"}, admin, 201)
+	check()
+	var id string
+	if err := f.db.Raw("SELECT id FROM sys_role WHERE code='STATS'").Row().Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	request("POST", "/api/v1/roles/batch-delete", map[string]any{"items": []map[string]any{{"id": id, "version": 1}}}, admin, 204)
+	check()
+	file := f.uploadFile(t, admin, "/api/v1/attachments?policy_id=1", "stats.txt", []byte("stats"), 200)
+	check()
+	request("POST", "/api/v1/attachments/delete", map[string]any{"items": []map[string]any{{"id": strconv.FormatInt(file.ID, 10), "version": file.Version}}}, admin, 204)
+	check()
+	// An in-flight cold read may not refill a key invalidated after its snapshot.
+	backend := cache.Backend{Redis: f.client, Prefix: f.prefix}
+	backend.InvalidateCounts(ctx, "workspace", "users")
+	old := backend.ReadCounts(ctx, "workspace", []string{"users"})
+	backend.InvalidateCounts(ctx, "workspace", "users")
+	old.Publish(ctx, map[string]int64{"users": 42})
+	check()
+}
+
+func (f *integrationFixture) checkAttachmentCount(t *testing.T, token string, want int64) {
+	t.Helper()
+	var result struct{ Data system.WorkspaceStats }
+	response := f.requester(t)("GET", "/api/v1/me/workspace/stats?widgets=attachments", nil, token, 200)
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || !maps.Equal(result.Data, system.WorkspaceStats{"attachments": want}) {
+		t.Fatalf("expected %d visible attachments, got %s", want, response.Body)
 	}
 }

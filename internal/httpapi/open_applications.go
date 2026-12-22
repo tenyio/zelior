@@ -21,14 +21,15 @@ func registerOpenApplications(router *gin.Engine, service *auth.Service, registr
 	h := openApplications{registry: registry, origin: origin}
 	g := router.Group("/api/v1/open-applications")
 	g.GET("", protect(service, h.list))
-	g.POST("", protect(service, h.saveApplication))
-	g.PUT("/:id", protect(service, h.saveApplication))
+	g.POST("", protectWrite(service, openplatform.SaveApplicationOperation, "OPEN_APPLICATION", h.saveApplication))
+	g.PUT("/:id", protectWrite(service, openplatform.SaveApplicationOperation, "OPEN_APPLICATION", h.saveApplication))
 	g.DELETE("/:id", protectWrite(service, openplatform.DeleteApplicationOperation, "OPEN_APPLICATION", h.deleteApplication))
-	g.POST("/:id/clients", protect(service, h.saveClient))
-	g.PUT("/:id/clients/:client", protect(service, h.saveClient))
-	g.POST("/:id/clients/:client/rotate", protect(service, h.rotate))
+	g.POST("/:id/clients", protectWrite(service, openplatform.SaveClientOperation, "OPEN_CLIENT", h.saveClient))
+	g.PUT("/:id/clients/:client", protectWrite(service, openplatform.SaveClientOperation, "OPEN_CLIENT", h.saveClient))
+	g.DELETE("/:id/clients/:client", protectWrite(service, openplatform.DeleteClientOperation, "OPEN_CLIENT", h.deleteClient))
+	g.POST("/:id/clients/:client/rotate", protectWrite(service, openplatform.RotateClientOperation, "OPEN_CLIENT", h.rotate))
 	g.GET("/clients/:client/grants", protect(service, h.grants))
-	g.DELETE("/clients/:client/grants/:grant", protect(service, h.revoke))
+	g.DELETE("/clients/:client/grants/:grant", protectWrite(service, openplatform.RevokeGrantOperation, "OPEN_GRANT", h.revoke))
 }
 
 // @Summary 查询开放平台应用
@@ -119,6 +120,41 @@ func (h openApplications) saveClient(c *gin.Context, actor auth.Account, _ strin
 	}
 	row, err := h.registry.SaveClient(c.Request.Context(), openAudit(c, actor), id, client, input)
 	openAdminResponse(c, http.StatusOK, row, err)
+}
+
+// @Summary 删除单个开放平台客户端及其授权
+// @Tags 开放平台管理
+// @Security BearerAuth
+// @Param id path string true "应用 ID"
+// @Param client path string true "客户端记录 ID"
+// @Param version query integer true "客户端版本" minimum(1)
+// @Success 204
+// @Failure 400 {object} apiErrorResponse
+// @Failure 401 {object} apiErrorResponse
+// @Failure 403 {object} apiErrorResponse
+// @Failure 404 {object} apiErrorResponse
+// @Failure 409 {object} apiErrorResponse
+// @Failure 503 {object} apiErrorResponse
+// @Router /api/v1/open-applications/{id}/clients/{client} [delete]
+func (h openApplications) deleteClient(c *gin.Context, actor auth.Account, _ string) {
+	if !h.allowMutationOrigin(c) {
+		return
+	}
+	appID, ok := openID(c, c.Param("id"), false)
+	if !ok {
+		return
+	}
+	clientID, ok := openID(c, c.Param("client"), false)
+	if !ok {
+		return
+	}
+	version, err := strconv.ParseInt(c.Query("version"), 10, 64)
+	if err != nil || version < 1 {
+		writeError(c, http.StatusBadRequest, "VALIDATION_FAILED", "客户端版本不符合要求")
+		return
+	}
+	err = h.registry.DeleteClient(c.Request.Context(), openAudit(c, actor), appID, clientID, version)
+	openAdminResponse(c, http.StatusNoContent, nil, err)
 }
 
 // @Summary 轮换 Web 客户端密钥

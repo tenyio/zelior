@@ -19,7 +19,8 @@ import {
   NavigationSearch,
 } from "./admin-tools"
 import { ThemeSwitch } from "@/components/shared/theme-switch"
-import { BrandIcon } from "@/components/shared/brand-icon"
+import type { BrandSettings } from "@/lib/brand"
+import { ConsoleBrand, ConsoleFooter } from "./console-brand"
 import { PageLink } from "@/components/shared/page-link"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -30,7 +31,6 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
   SidebarRail,
@@ -53,6 +53,7 @@ const layoutKey = "zelior.admin.layout"
 type AdminLayoutProps = {
   isSuperAdmin: boolean
   appName: string
+  brand?: BrandSettings
   account: Account
   navigation: NavigationNode[]
   workspace?: NavigationLink
@@ -139,6 +140,7 @@ function AdminFrame({
   isSuperAdmin,
   onAppearance,
   appName,
+  brand,
   account,
   navigation,
   workspace,
@@ -186,9 +188,7 @@ function AdminFrame({
     navigationGroups.push({
       id: "system-settings",
       label: "系统设置",
-      items: [
-        { id: "themes", label: "控制台主题", href: themeHref },
-      ],
+      items: [{ id: "themes", label: "控制台主题", href: themeHref }],
     })
   }
   // Profile and security share one entry. Messages have their own inbox.
@@ -242,32 +242,21 @@ function AdminFrame({
           variant={variant}
           collapsible={collapseMode === "full" ? "offcanvas" : "icon"}
         >
-          <SidebarHeader>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  size="lg"
-                  tooltip="返回首页"
-                  className="group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
-                >
-                  <PageLink
-                    href="/"
-                    aria-label={appName + "，返回首页"}
-                    title="返回首页"
-                    onClick={() => setOpenMobile(false)}
-                  >
-                    <BrandIcon />
-                    <span className="grid min-w-0 flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:sr-only">
-                      <span className="truncate font-semibold">{appName}</span>
-                      <span className="truncate text-xs">
-                        {personal ? "个人中心" : "控制台"}
-                      </span>
-                    </span>
-                  </PageLink>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
+          <SidebarHeader className="shrink-0 gap-0.5 pt-0">
+            <PageLink
+              href="/"
+              aria-label={appName + "，返回首页"}
+              title="返回首页"
+              onClick={() => setOpenMobile(false)}
+              className="-mx-2 flex h-20 items-center justify-center overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-inset"
+            >
+              <ConsoleBrand
+                brand={brand}
+                appName={appName}
+                compact={compact}
+                area={personal ? "个人中心" : "控制台"}
+              />
+            </PageLink>
             {!showHeader && navigationGroups.length > 0 && (
               <NavigationSearch
                 groups={navigationGroups}
@@ -283,7 +272,7 @@ function AdminFrame({
                   {sidebarItems.map((node) => (
                     <SideNavigationItem
                       key={node.id}
-                      storageKey={`zelior.sidebar.closed.${account.id}.${node.id}`}
+                      accountID={account.id}
                       node={node}
                       activeHref={
                         personal && activeHref !== messagePage.href
@@ -349,8 +338,7 @@ function AdminFrame({
                     aria-label={appName + "，返回首页"}
                     className="flex max-w-[28%] shrink-0 items-center gap-2 rounded-md font-semibold focus-visible:outline-2 focus-visible:outline-ring"
                   >
-                    <BrandIcon />
-                    <span className="truncate">{appName}</span>
+                    <ConsoleBrand brand={brand} appName={appName} />
                   </PageLink>
                   <Separator
                     orientation="vertical"
@@ -380,7 +368,7 @@ function AdminFrame({
                       aria-label="返回首页"
                       className="shrink-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <BrandIcon />
+                      <ConsoleBrand brand={brand} appName={appName} compact />
                     </PageLink>
                   )}
                   <SidebarTrigger variant="outline" aria-label="切换侧栏" />
@@ -405,12 +393,15 @@ function AdminFrame({
           id="admin-content"
           tabIndex={-1}
           className={cn(
-            "mx-auto flex w-full min-w-0 flex-1 flex-col gap-4 outline-none sm:gap-6",
-            !personal && "max-w-7xl px-4 py-6 sm:px-6 lg:px-8"
+            "flex w-full min-w-0 flex-1 flex-col gap-4 outline-none sm:gap-6",
+            !personal && "px-4 py-6 sm:px-6"
           )}
         >
           {children}
         </div>
+        {!personal && brand?.show_footer && (
+          <ConsoleFooter text={brand.footer} />
+        )}
       </SidebarInset>
     </>
   )

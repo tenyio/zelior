@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"zelior/internal/auth"
+	"zelior/internal/core/cache"
 	"zelior/internal/mail"
 	"zelior/internal/verification"
 )
@@ -32,6 +33,7 @@ var (
 )
 
 type Users struct {
+	Stats       cache.Backend
 	Storage     ObjectStore
 	Development bool
 	SMSDelivery func(context.Context, string, string) error
@@ -45,6 +47,7 @@ type User struct {
 	ID                 int64     `json:"id,string"`
 	Username           string    `json:"username"`
 	DisplayName        string    `json:"display_name"`
+	Avatar             string    `json:"avatar,omitempty"`
 	Status             string    `json:"status"`
 	IsSuperAdmin       bool      `json:"is_super_admin"`
 	ActivationRequired bool      `json:"activation_required"`
@@ -65,7 +68,7 @@ type UserPatch struct {
 }
 
 const userColumns = "id, username, display_name, status, version, created_at, updated_at"
-const userDetails = userColumns + `, activation_code_hash IS NOT NULL AS activation_required, EXISTS (
+const userDetails = userColumns + ", " + auth.AccountAvatarColumn + `, activation_code_hash IS NOT NULL AS activation_required, EXISTS (
 	SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
 	WHERE ur.user_id = sys_user.id AND r.code = 'SUPER_ADMIN'
 ) AS is_super_admin`

@@ -1,6 +1,6 @@
 import { authSettings, defaults, type ThemeSettings } from "@/lib/themes"
 import { ThemeProvider } from "@/providers/theme-provider"
-import { lazy, useCallback, useEffect, useState, type FormEvent } from "react"
+import { lazy, useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { ModuleBoundary } from "@/components/module-boundary"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,7 @@ import {
   type Account,
   type PermissionAccess,
 } from "@/lib/api"
+import { siteTitle, type SiteInfo } from "@/lib/brand"
 import { siteLocation } from "@/lib/site-location"
 import { consoleNavigation } from "@/lib/console-menu"
 import { revokedScopes, watchAccess } from "@/lib/access-watch"
@@ -30,7 +31,11 @@ const AdminLayout = lazy(() =>
   import("@/components/layout/admin-layout").then((m) => ({ default: m.AdminLayout }))
 )
 const HomeRoute = lazy(() => import("@/features/home/home-route"))
-const legacyRoutes = [...adminNavigation, workspaceNavigation, ...personalPages, { href: "/settings/appearance" }, { href: "/settings/security" }]
+const pagePaths = new Set([
+  "/login", "/setup", "/register", workspaceNavigation.href,
+  ...adminNavigation.map(page => page.href),
+  ...personalPages.map(page => page.href),
+])
 const Messages = lazy(() => import("@/features/settings/messages"))
 const UserSettings = lazy(() =>
   import("@/features/settings/user-settings").then((m) => ({ default: m.UserSettings }))
@@ -58,6 +63,9 @@ function clearIfCurrent(token: string) {
 }
 
 export function App() {
+  const [themeDraftToken, setThemeDraftToken] = useState<string>()
+  const [siteInfo, setSiteInfo] = useState<SiteInfo>()
+  const [loginLogo, setLoginLogo] = useState<string>()
   const [siteTheme, setSiteTheme] = useState<ThemeSettings>()
   const [screen, setScreen] = useState<Screen>({ kind: "loading" })
   const [busy, setBusy] = useState(false)
@@ -65,9 +73,9 @@ export function App() {
   const [notice, setNotice] = useState("")
   const [attempt, setAttempt] = useState(0)
   const [accountAction, setAccountAction] = useState<"password" | "logout">()
-  const [pathname, fragment] = usePageLocation().split("#", 2)
-  const { home, requestedHref } = siteLocation(pathname, fragment, screen.kind === "account", legacyRoutes)
-  const [accessRevision, setAccessRevision] = useState(0)
+  const [pathname] = usePageLocation().split("#", 2)
+  const { home, requestedHref } = siteLocation(pathname, screen.kind === "account")
+  const accessSync = useRef<ReturnType<typeof watchAccess> | undefined>(undefined)
   const [accessResult, setAccessResult] = useState<{
     token: string
     access?: PermissionAccess
@@ -82,25 +90,48 @@ export function App() {
   const can = (permission: string) =>
     access?.is_super_admin === true ||
     (permission !== "open:application:manage" && access?.permissions.includes(permission) === true)
-  const {nodes,pages}=consoleNavigation(adminNavigation,allowed ? access?.permissions??[]:[],access?.is_super_admin===true)
+  const { nodes, pages } = consoleNavigation(
+    adminNavigation,
+    allowed ? access?.permissions ?? [] : [],
+    access?.is_super_admin === true,
+    uiSettings?.home_enabled,
+    requestedHref
+  )
   const canEnter = access?.is_super_admin === true || nodes.length > 0
-  const activePage = pages.find((page) => page.href === requestedHref)
-  const settingsHref = ["/settings/appearance","/settings/security"].includes(requestedHref) ? settingsSections[0].href : requestedHref
+  // A remote homepage switch must not unmount an existing unsaved editor.
+  // Never retain it across sign-in or a loss of administrator privileges.
+  const retainedTheme = token && themeDraftToken === token && access?.is_super_admin && !uiSettings?.home_enabled
+    ? adminNavigation.find(page => page.id === "theme" && page.href === requestedHref)
+    : undefined
+  const activePage = pages.find((page) => page.href === requestedHref) ?? retainedTheme
   const settings = token && !home
-    ? personalPages.find((section) => section.href === settingsHref) ??
+    ? personalPages.find((section) => section.href === requestedHref) ??
       (access && !canEnter ? settingsSections[0] : undefined)
     : undefined
-  const activeHref = home ? "/" :
+  const knownPage = home || pagePaths.has(requestedHref)
+  const activeHref = !knownPage ? "" : home ? "/" :
     settings?.href ??
     activePage?.href ??
     (canEnter ? workspaceNavigation.href : "")
   const Page = activePage?.Page
   const scope = activePage?.permission.split(":").slice(0, 2).join(":")
 
-  const refreshAccess = useCallback(
-    () => setAccessRevision((value) => value + 1),
-    []
-  )
+  const pageTitle = home ? undefined : screen.kind === "account"
+    ? settings?.label ?? activePage?.label ?? (canEnter ? workspaceNavigation.label : undefined)
+    : ({login:"登录",register:"注册",setup:"初始化",activate:"激活账号",recover:"找回密码",loading:"",unavailable:""})[screen.kind]
+  const title = siteTitle(siteInfo, pageTitle)
+  useEffect(() => { document.title = title }, [title])
+  const favicon = siteInfo?.favicon
+  useEffect(() => {
+    if (!favicon) return
+    const icon = document.createElement("link")
+    icon.rel = "icon"
+    icon.href = favicon
+    document.head.append(icon)
+    return () => icon.remove()
+  }, [favicon])
+
+  const refreshAccess = useCallback(() => accessSync.current?.refresh(), [])
 
   useEffect(() => {
     if (activeHref && activeHref !== pathname) {
@@ -114,9 +145,11 @@ export function App() {
     const token = getToken()
     async function bootstrap() {
       try {
-        const { initialized, theme } = await api.setupStatus(controller.signal)
+        const { initialized, theme, login_logo, site } = await api.setupStatus(controller.signal)
         if (controller.signal.aborted) return
         setSiteTheme(authSettings(theme))
+        setLoginLogo(login_logo)
+        setSiteInfo(site)
         const account =
           initialized && token
             ? await api.account(token, controller.signal)
@@ -169,20 +202,26 @@ export function App() {
         revoked: revokedScopes(previous?.token === token ? previous : undefined, access),
       }))
       setSiteTheme(access.ui_settings?.theme)
+      setLoginLogo(access.ui_settings?.brand?.login_logo)
+      setSiteInfo(access.ui_settings?.site)
     }
-    void api.permissionAccess(token, signal)
-      .then((initial) => {
-        apply(initial)
-        if (!signal.aborted && initial.revision)
-          watchAccess(token, initial.revision, signal, apply, sessionExpired)
-      })
-      .catch((reason: unknown) => {
-        if (signal.aborted) return
-        if (reason instanceof ApiError && reason.status === 401) sessionExpired(token)
-        else setAccessResult({ token, error: message(reason) })
-      })
-    return () => controller.abort()
-  }, [accessRevision, sessionExpired, token])
+    const sync = watchAccess(
+      token, "", signal, apply, sessionExpired,
+      (reason) => setAccessResult({ token, error: message(reason) }),
+      () => document.hidden
+    )
+    accessSync.current = sync
+    window.addEventListener("focus", sync.focus)
+    document.addEventListener("visibilitychange", sync.focus)
+    const unsubscribe = onAccessDenied(token, sync.refresh)
+    return () => {
+      accessSync.current = undefined
+      unsubscribe()
+      window.removeEventListener("focus", sync.focus)
+      document.removeEventListener("visibilitychange", sync.focus)
+      controller.abort()
+    }
+  }, [sessionExpired, token])
 
   // The homepage can stay open while another tab signs in or changes accounts.
   useEffect(() => {
@@ -219,24 +258,17 @@ export function App() {
   }, [home, screen.kind, token, sessionExpired])
 
   useEffect(() => {
-    if (!token) return
-    window.addEventListener("focus", refreshAccess)
-    const unsubscribe = onAccessDenied(token, refreshAccess)
-    return () => {
-      unsubscribe()
-      window.removeEventListener("focus", refreshAccess)
-    }
-  }, [refreshAccess, token])
-
-  useEffect(() => {
     if (token || screen.kind === "loading" || screen.kind === "unavailable") return
     let controller: AbortController | undefined
     function refreshTheme() {
       controller?.abort()
       controller = new AbortController()
       const { signal } = controller
-      void api.setupStatus(signal).then(({ theme }) => {
-        if (!signal.aborted) setSiteTheme(authSettings(theme))
+      void api.setupStatus(signal).then(({ theme, login_logo, site }) => {
+        if (signal.aborted) return
+        setSiteTheme(authSettings(theme))
+        setLoginLogo(login_logo)
+        setSiteInfo(site)
       }).catch(() => { /* Keep the last working colors on a transient failure. */ })
     }
     window.addEventListener("focus", refreshTheme)
@@ -328,6 +360,12 @@ export function App() {
     setAccountAction(action)
   }
 
+  if (!knownPage) {
+    return <main className="grid min-h-dvh place-content-center justify-items-center gap-4">
+      <h1 className="text-xl font-semibold">页面不存在</h1><a href="/" className="underline">返回首页</a>
+    </main>
+  }
+
   if (screen.kind === "account") {
     if (!access && !settings) {
       return (
@@ -347,7 +385,7 @@ export function App() {
       return (
         <ThemeProvider accountID={screen.account.id} settings={siteTheme}>
           <ModuleBoundary>
-            <HomeRoute account={screen.account} canEnter={canEnter} />
+            <HomeRoute info={siteInfo} account={screen.account} canEnter={canEnter} />
           </ModuleBoundary>
         </ThemeProvider>
       )
@@ -365,6 +403,7 @@ export function App() {
       >
         <AdminLayout
           isSuperAdmin={access?.is_super_admin === true}
+          brand={uiSettings?.brand}
           appName={uiSettings?.app_name ?? "Zelior"}
           navigation={nodes}
           workspace={canEnter ? workspaceNavigation : undefined}
@@ -424,6 +463,10 @@ export function App() {
                   key={scope && menu?.revoked?.[scope]}
                   account={screen.account}
                   accountID={screen.account.id}
+                  consolePages={pages}
+                  siteInfo={siteInfo}
+                  homeDisabled={!!retainedTheme}
+                  onThemeDraft={setThemeDraftToken}
                   permissionRevision={access?.revision}
                   token={screen.token}
                   onExpired={sessionExpired}
@@ -446,6 +489,7 @@ export function App() {
 
   const authPage = (
     <AuthPage
+      loginLogo={loginLogo}
       kind={screen.kind}
       busy={busy}
       error={error}
@@ -466,7 +510,7 @@ export function App() {
   return (
     <ThemeProvider settings={screen.kind === "loading" ? pendingTheme : siteTheme}>
       {home && ["login", "activate", "register", "recover"].includes(screen.kind) ? (
-        <ModuleBoundary><HomeRoute /></ModuleBoundary>
+        <ModuleBoundary><HomeRoute info={siteInfo} /></ModuleBoundary>
       ) : authPage}
     </ThemeProvider>
   )

@@ -1,3 +1,4 @@
+import type { BrandSettings, SiteInfo } from "./brand.ts"
 import type { StoredWorkspace } from "../features/workspace/workspace-layout.ts"
 import type { AuthTheme, ThemeSettings } from "./themes.ts"
 import { openApi } from "../features/open-platform/api.ts"
@@ -143,7 +144,7 @@ export type BuiltinSetting = {
 export type PermissionAccess = {
   revision?: string
   can_access_console: boolean
-  ui_settings?: { app_name: string; default_page_size: number; theme?: ThemeSettings }
+  ui_settings?: { site?: SiteInfo; brand?: BrandSettings; app_name: string; default_page_size: number; home_enabled?: boolean; theme?: ThemeSettings }
   permissions: string[]
   is_super_admin: boolean
 }
@@ -154,7 +155,7 @@ export type Credentials = {
   expires_at: string
 }
 
-export type User = Pick<Account, "id" | "username" | "display_name"> & {
+export type User = Pick<Account, "id" | "username" | "display_name" | "avatar"> & {
   outside_scope?: boolean
   activation_required: boolean
   status: "ENABLED" | "DISABLED"
@@ -272,7 +273,7 @@ export type BatchOperation = "ENABLED" | "DISABLED" | "DELETE"
 export type BatchRecord = { id: string; version: number; status?: string; enabled?: boolean }
 
 type ThemeConfig<T> = { value: T; version: number }
-type ThemeScope = "home" | "console"
+type ThemeScope = "home" | "console" | "brand" | "site"
 
 export const api = {
   async themeConfig<T>(token: string, scope: ThemeScope, signal: AbortSignal) {
@@ -601,7 +602,7 @@ export const api = {
   },
   async setupStatus(signal: AbortSignal) {
     return (
-      await request<{ data: { initialized: boolean; theme?: AuthTheme } }>("/setup/status", {
+      await request<{ data: { initialized: boolean; theme?: AuthTheme; login_logo?: string; site?: SiteInfo } }>("/setup/status", {
         signal,
       })
     ).data
@@ -632,6 +633,10 @@ export const api = {
   },
   async workspace(token: string, signal?: AbortSignal) {
     return (await request<{ data: StoredWorkspace }>("/me/workspace", { token, signal })).data
+  },
+  async workspaceStats(token: string, widgets: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ widgets })
+    return (await request<{ data: Record<string, number> }>(`/me/workspace/stats?${query}`, { token, signal })).data
   },
   async saveWorkspace(token: string, body: Partial<StoredWorkspace>) {
     return (await request<{ data: StoredWorkspace }>("/me/workspace", { method: "PATCH", token, body })).data

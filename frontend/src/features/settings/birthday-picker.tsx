@@ -159,7 +159,7 @@ export function BirthdayPicker({
             align="start"
             collisionPadding={10}
             sideOffset={6}
-            className="max-h-[var(--radix-popover-content-available-height)] w-auto [scrollbar-width:thin] gap-0 overflow-y-auto overscroll-contain rounded-xl p-0 shadow-lg"
+            className="max-h-[var(--radix-popover-content-available-height)] w-auto gap-0 overflow-y-auto overscroll-contain rounded-xl p-0 shadow-lg"
           >
             {calendar}
           </PopoverContent>

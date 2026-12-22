@@ -4314,7 +4314,7 @@ const docTemplate = `{
                 "tags": [
                     "认证与会话"
                 ],
-                "summary": "获取本人的工作台布局",
+                "summary": "获取本人的仪表盘布局",
                 "responses": {
                     "200": {
                         "description": "按当前页面权限过滤",
@@ -4369,7 +4369,7 @@ const docTemplate = `{
                 "tags": [
                     "认证与会话"
                 ],
-                "summary": "保存本人工作台变更的桌面端或手机端布局",
+                "summary": "保存本人仪表盘变更的桌面端、平板端或手机端布局",
                 "parameters": [
                     {
                         "description": "首次保存使用版本 0，省略的设备保持不变",
@@ -4432,6 +4432,74 @@ const docTemplate = `{
                     },
                     "415": {
                         "description": "请求必须使用 JSON",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "服务暂不可用",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/me/workspace/stats": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证与会话"
+                ],
+                "summary": "读取有权查看的仪表盘统计",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "逗号分隔的 users、roles、attachments、logs，默认全部",
+                        "name": "widgets",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "仅返回有权查看的总数",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/httpapi.swaggerData"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/system.WorkspaceStats"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "统计项无效",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "会话过期",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "无控制台权限",
                         "schema": {
                             "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
@@ -4905,6 +4973,82 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "开放平台管理"
+                ],
+                "summary": "删除单个开放平台客户端及其授权",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "应用 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "客户端记录 ID",
+                        "name": "client",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "客户端版本",
+                        "name": "version",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.apiErrorResponse"
                         }
                     }
                 },
@@ -7337,7 +7481,9 @@ const docTemplate = `{
                     {
                         "enum": [
                             "home",
-                            "console"
+                            "console",
+                            "brand",
+                            "site"
                         ],
                         "type": "string",
                         "description": "主题范围",
@@ -7411,7 +7557,9 @@ const docTemplate = `{
                     {
                         "enum": [
                             "home",
-                            "console"
+                            "console",
+                            "brand",
+                            "site"
                         ],
                         "type": "string",
                         "description": "主题范围",
@@ -8335,6 +8483,7 @@ const docTemplate = `{
                 ]
             },
             "delete": {
+                "description": "内置本地存储策略不可删除。自建策略需先解除默认设置并清空关联附件。",
                 "consumes": [
                     "application/json"
                 ],
@@ -10170,6 +10319,12 @@ const docTemplate = `{
                 "initialized": {
                     "type": "boolean"
                 },
+                "login_logo": {
+                    "type": "string"
+                },
+                "site": {
+                    "$ref": "#/definitions/system.SiteInfo"
+                },
                 "theme": {
                     "$ref": "#/definitions/system.AuthTheme"
                 }
@@ -10856,6 +11011,9 @@ const docTemplate = `{
         "system.AttachmentFolder": {
             "type": "object",
             "properties": {
+                "builtin": {
+                    "type": "boolean"
+                },
                 "configured": {
                     "type": "boolean"
                 },
@@ -10914,6 +11072,35 @@ const docTemplate = `{
                 }
             }
         },
+        "system.BrandSettings": {
+            "type": "object",
+            "properties": {
+                "compact_dark": {
+                    "type": "string"
+                },
+                "compact_logo": {
+                    "type": "string"
+                },
+                "console_dark": {
+                    "type": "string"
+                },
+                "console_logo": {
+                    "type": "string"
+                },
+                "footer": {
+                    "type": "string"
+                },
+                "login_logo": {
+                    "type": "string"
+                },
+                "logo_size": {
+                    "type": "integer"
+                },
+                "show_footer": {
+                    "type": "boolean"
+                }
+            }
+        },
         "system.BuiltinSetting": {
             "type": "object",
             "properties": {
@@ -10952,6 +11139,9 @@ const docTemplate = `{
                 },
                 "activation_required": {
                     "type": "boolean"
+                },
+                "avatar": {
+                    "type": "string"
                 },
                 "created_at": {
                     "type": "string"
@@ -12095,6 +12285,26 @@ const docTemplate = `{
                 }
             }
         },
+        "system.SiteInfo": {
+            "type": "object",
+            "properties": {
+                "dark_logo": {
+                    "type": "string"
+                },
+                "favicon": {
+                    "type": "string"
+                },
+                "logo": {
+                    "type": "string"
+                },
+                "subtitle": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "system.SiteMenu": {
             "type": "object",
             "properties": {
@@ -12199,8 +12409,17 @@ const docTemplate = `{
                 "app_name": {
                     "type": "string"
                 },
+                "brand": {
+                    "$ref": "#/definitions/system.BrandSettings"
+                },
                 "default_page_size": {
                     "type": "integer"
+                },
+                "home_enabled": {
+                    "type": "boolean"
+                },
+                "site": {
+                    "$ref": "#/definitions/system.SiteInfo"
                 },
                 "theme": {
                     "$ref": "#/definitions/system.ThemeSettings"
@@ -12289,6 +12508,9 @@ const docTemplate = `{
             "properties": {
                 "activation_required": {
                     "type": "boolean"
+                },
+                "avatar": {
+                    "type": "string"
                 },
                 "created_at": {
                     "type": "string"
@@ -12401,6 +12623,13 @@ const docTemplate = `{
                 "tablet": {
                     "$ref": "#/definitions/system.LayoutChange"
                 }
+            }
+        },
+        "system.WorkspaceStats": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "integer",
+                "format": "int64"
             }
         },
         "system.WorkspaceWidget": {

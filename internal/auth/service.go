@@ -55,9 +55,9 @@ type Account struct {
 	ActivationRequired bool     `json:"-"`
 }
 
-const avatarColumn = "COALESCE((SELECT f.public_path FROM site_user_avatar v JOIN site_attachment f ON f.id=v.attachment_id WHERE v.user_id=sys_user.id),'') AS avatar"
+const AccountAvatarColumn = "COALESCE((SELECT f.public_path FROM site_user_avatar v JOIN site_attachment f ON f.id=v.attachment_id WHERE v.user_id=sys_user.id),'') AS avatar"
 const AccountProfileColumns = `id, username, display_name, version, session_version, status, bio,
-	profile_links, profile_link_icons, email, email_verified, COALESCE(to_char(birthday, 'YYYY-MM-DD'), '') AS birthday, phone_number, verified_phone, verified_phone<>'' AS phone_verified, location, ` + avatarColumn
+	profile_links, profile_link_icons, email, email_verified, COALESCE(to_char(birthday, 'YYYY-MM-DD'), '') AS birthday, phone_number, verified_phone, verified_phone<>'' AS phone_verified, location, ` + AccountAvatarColumn
 
 type SetupInput struct {
 	Username    string `json:"username" binding:"required,max=64"`
@@ -164,7 +164,7 @@ func (s *Service) IssueSession(ctx context.Context, user Account) (LoginResult, 
 // CheckCredentials verifies a local account without issuing an admin session.
 func (s *Service) CheckCredentials(ctx context.Context, username, password string) (Account, LoginResult, error) {
 	var user Account
-	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, " + avatarColumn + ", activation_code_hash IS NOT NULL AS activation_required")
+	query := s.DB.WithContext(ctx).Table("sys_user").Select("*, " + AccountAvatarColumn + ", activation_code_hash IS NOT NULL AS activation_required")
 	if strings.Contains(username, "@") {
 		// Existing literal usernames take priority over email aliases.
 		query = query.Where(`username = ? OR (email_verified AND lower(email) = ?

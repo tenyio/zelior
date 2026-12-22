@@ -51,12 +51,20 @@ const (
 
 type Provider struct {
 	Registry
-	Issuer string
-	Redis  *redis.Client
-	Prefix string
-	key    *rsa.PrivateKey
-	keyID  string
-	keys   []map[string]string
+	OnAuditCommitted func(context.Context)
+	Issuer           string
+	Redis            *redis.Client
+	Prefix           string
+	key              *rsa.PrivateKey
+	keyID            string
+	keys             []map[string]string
+}
+
+// Protocol audits can commit during GET or before a later protocol error.
+func (p *Provider) auditCommitted(ctx context.Context) {
+	if p.OnAuditCommitted != nil {
+		p.OnAuditCommitted(ctx)
+	}
 }
 
 func NewProvider(registry Registry, store *redis.Client, prefix, issuer, keyFile, previousFile string) (*Provider, error) {
@@ -314,6 +322,9 @@ func (p *Provider) Complete(ctx context.Context, audit Audit, flow Flow, decisio
 		}
 		return record(tx, audit, "open:authorization:allow", "OPEN_CLIENT", client.ID)
 	})
+	if err == nil {
+		p.auditCommitted(ctx)
+	}
 	if err != nil || decision == DenyConsent {
 		return "", err
 	}

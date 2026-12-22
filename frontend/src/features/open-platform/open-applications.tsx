@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react"
-import { Blocks, KeyRound } from "lucide-react"
+import { Blocks, KeyRound, Trash2 } from "lucide-react"
 
 import { AdminList, ListSearch, StatusBadge } from "@/components/shared/admin-list"
 import { DeleteRecordDialog, RecordDialog, RecordForm } from "@/components/shared/record-dialog"
@@ -20,6 +20,7 @@ type Action =
   | { kind: "application"; app?: OpenApplication }
   | { kind: "delete"; app: OpenApplication }
   | { kind: "clients"; app: string }
+  | { kind: "delete-client"; app: string; client: OpenClient }
   | { kind: "client"; app: string; client?: OpenClient }
   | { kind: "rotate"; app: string; client: OpenClient }
   | { kind: "grants"; app: string; client: OpenClient }
@@ -104,15 +105,21 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
     }
   }
 
-  async function deleteApplication(app: OpenApplication) {
+  async function confirmDelete(action: Extract<Action, { kind: "delete" | "delete-client" }>) {
     if (busy || stale) return
     setBusy(true)
     setNotice("")
     setFormError("")
     try {
-      await openApi.deleteOpenApplication(token, app)
-      show()
-      setNotice("应用及其客户端和授权已删除。")
+      if (action.kind === "delete-client") {
+        await openApi.deleteOpenClient(token, action.app, action.client)
+        show({ kind: "clients", app: action.app })
+        setNotice("客户端及其授权已删除。")
+      } else {
+        await openApi.deleteOpenApplication(token, action.app)
+        show()
+        setNotice("应用及其客户端和授权已删除。")
+      }
       refresh()
     } catch (error) {
       handleFailure(error)
@@ -144,7 +151,20 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
         confirmDisabled={stale}
         feedback={<FormError message={formError} />}
         onCancel={() => show()}
-        onConfirm={() => void deleteApplication(app)}
+        onConfirm={() => void confirmDelete(action)}
+      />
+    )
+  } else if (action?.kind === "delete-client") {
+    editor = (
+      <DeleteRecordDialog
+        title="删除客户端"
+        name={action.client.name}
+        description="该客户端的授权记录和令牌将一并删除，已有授权会话立即失效。所属应用和其他客户端不受影响。删除后无法恢复。"
+        busy={busy}
+        confirmDisabled={stale}
+        feedback={<FormError message={formError} />}
+        onCancel={() => show({ kind: "clients", app: action.app })}
+        onConfirm={() => void confirmDelete(action)}
       />
     )
   } else if (action?.kind === "clients") {
@@ -165,7 +185,7 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
             {app.clients.map((client) => (
               <div key={client.id} className="grid gap-2 rounded-md border p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{client.name} · {clientNames[client.kind]}</span>
+                  <span className="min-w-0 font-medium wrap-anywhere">{client.name} · {clientNames[client.kind]}</span>
                   <StatusBadge status={client.enabled ? "ENABLED" : "DISABLED"} />
                 </div>
                 <code className="break-all text-xs text-muted-foreground">{client.client_id}</code>
@@ -175,6 +195,11 @@ export function OpenApplications({ token, onExpired }: { token: string; onExpire
                   {client.kind === "WEB" && (
                     <Button size="sm" variant="outline" onClick={() => show({ kind: "rotate", app: app.id, client })}>轮换密钥</Button>
                   )}
+                  <Button size="sm" variant="destructive" className="ml-auto"
+                    aria-label={`删除客户端 ${client.name}`}
+                    onClick={() => show({ kind: "delete-client", app: app.id, client })}>
+                    <Trash2 />删除
+                  </Button>
                 </div>
               </div>
             ))}

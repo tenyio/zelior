@@ -170,7 +170,7 @@ export function Jobs({
           ...(canReadRuns ? [{
             label: "执行日志",
             icon: <History />,
-            onSelect: () => navigateToPage(`/jobs?runs=${row.id}`),
+            onSelect: () => navigateToPage(`/console/jobs?runs=${row.id}`),
           }] : []),
         ],
       }) : undefined}

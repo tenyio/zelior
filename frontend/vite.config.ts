@@ -1,3 +1,4 @@
+import { accountPagePattern } from "./src/lib/account-page.ts"
 import { publicAttachment } from "./scripts/public-attachment.ts"
 import { iconCatalog } from "./scripts/icon-catalog.ts"
 import { resolve } from "node:path"
@@ -21,6 +22,19 @@ export default defineConfig({
     port,
     strictPort: true,
     proxy: {
+      ["^/" + accountPagePattern + "(?:[?]|$)"]: {
+        target: backendOrigin,
+        changeOrigin: true,
+        bypass(req, res) {
+          res?.setHeader("Vary", "Accept")
+          const url = new URL(req.url!, developmentOrigin)
+          if (
+            req.headers.accept?.includes("text/html") &&
+            url.searchParams.get("attachment") !== "1"
+          )
+            return req.url
+        },
+      },
       [publicAttachment]: { target: backendOrigin, changeOrigin: true },
       "/api/v1": {
         target: backendOrigin,

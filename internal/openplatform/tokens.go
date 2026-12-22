@@ -122,6 +122,7 @@ func (p *Provider) Token(ctx context.Context, in TokenInput, origin, requestID s
 		return err
 	})
 	if err == nil && reused {
+		p.auditCommitted(ctx)
 		err = InvalidGrant
 	}
 	if err == nil && in.GrantType == "authorization_code" {
@@ -318,7 +319,8 @@ func revokeGrant(tx *gorm.DB, audit Audit, grantID int64, operation string) erro
 }
 
 func (p *Provider) Revoke(ctx context.Context, in TokenInput, origin, raw, requestID string) error {
-	return p.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var audited bool
+	err := p.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		client, err := p.authenticatedClient(tx, in, origin)
 		if err != nil {
 			return err
@@ -329,7 +331,8 @@ func (p *Provider) Revoke(ctx context.Context, in TokenInput, origin, raw, reque
 		hash := digest(raw)
 		g, err := findTokenGrant(tx, client.ID, hash, "refresh", true)
 		if err == nil {
-			return revokeGrant(tx, Audit{Actor: auth.Account{ID: g.UserID}, RequestID: requestID}, g.ID, "open:grant:revoke")
+			audited = true
+			return revokeGrant(tx, Audit{Actor: auth.Account{ID: g.UserID}, RequestID: requestID}, g.ID, RevokeGrantOperation)
 		}
 		if !errors.Is(err, InvalidGrant) {
 			return err
@@ -344,8 +347,13 @@ func (p *Provider) Revoke(ctx context.Context, in TokenInput, origin, raw, reque
 		if err := tx.Exec("DELETE FROM open_token WHERE digest = ?", hash).Error; err != nil {
 			return err
 		}
+		audited = true
 		return record(tx, Audit{Actor: auth.Account{ID: g.UserID}, RequestID: requestID}, "open:access:revoke", "OPEN_GRANT", g.ID)
 	})
+	if err == nil && audited {
+		p.auditCommitted(ctx)
+	}
+	return err
 }
 
 type tokenIdentity struct {

@@ -1,4 +1,5 @@
 import { lazy, useEffect, useState } from "react"
+import type { SiteInfo } from "@/lib/brand"
 import type { Account } from "@/lib/api"
 import type { Entry } from "@/features/content/menu-tree"
 import {
@@ -47,10 +48,12 @@ function usePublicSite() {
 export type PublicSite = ReturnType<typeof usePublicSite>
 
 export default function HomeRoute({
+  info,
   account,
   canEnter,
   preview,
 }: {
+  info?: SiteInfo
   account?: Account
   canEnter?: boolean
   preview?: HomeTheme
@@ -66,6 +69,7 @@ export default function HomeRoute({
   if (redirect || !theme) return null
   return (
     <HomePage
+      info={info}
       account={account}
       canEnter={canEnter}
       preview={!!preview}

@@ -21,7 +21,10 @@ var (
 )
 
 type UISettings struct {
+	Site            *SiteInfo      `json:"site,omitempty"`
+	Brand           *BrandSettings `json:"brand,omitempty"`
 	Theme           *ThemeSettings `json:"theme,omitempty"`
+	HomeEnabled     bool           `json:"home_enabled"`
 	AppName         string         `json:"app_name"`
 	DefaultPageSize int            `json:"default_page_size"`
 }
@@ -43,6 +46,8 @@ func (p SettingsService) Basic(ctx context.Context) (UISettings, error) {
 func (p SettingsService) UISettings(ctx context.Context) UISettings {
 	out, _ := p.Basic(ctx)
 	out.Theme = p.themeSettings(ctx)
+	out.Brand = p.Brand(ctx)
+	out.Site = p.SiteInfo(ctx)
 	return out
 }
 

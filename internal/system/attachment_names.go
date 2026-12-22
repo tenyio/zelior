@@ -228,9 +228,30 @@ func reservedDirectory(first string) bool {
 	return false
 }
 
-// PublicAttachmentPath accepts a decoded request path. Escape the filename once,
-// including literal percent signs, so lookup and copied URLs use the same spelling.
+// AccountPage reports exact SPA routes that could also name files uploaded
+// before the console and personal pages moved into their own namespaces.
+func AccountPage(raw string) bool {
+	switch raw {
+	case "/console", "/uc", "/uc/notifications", "/uc/devices", "/uc/messages",
+		"/console/attachments", "/console/s3-associations", "/console/site-menus", "/console/theme", "/console/icons",
+		"/console/users", "/console/roles", "/console/system-settings", "/console/parameters", "/console/dict-types",
+		"/console/operation-logs", "/console/login-logs", "/console/monitor", "/console/jobs", "/console/open-applications":
+		return true
+	}
+	return false
+}
+
+// PublicAttachmentPath reserves page URLs for new uploads and imports.
 func PublicAttachmentPath(raw string) string {
+	if AccountPage(raw) {
+		return ""
+	}
+	return ExistingAttachmentPath(raw)
+}
+
+// ExistingAttachmentPath accepts a decoded request path. Escape the filename once,
+// including literal percent signs, so lookup and copied URLs use the same spelling.
+func ExistingAttachmentPath(raw string) string {
 	if !strings.HasPrefix(raw, "/") || len(raw) > 2048 {
 		return ""
 	}
@@ -244,7 +265,7 @@ func PublicAttachmentPath(raw string) string {
 			return ""
 		}
 		switch leaf {
-		case "index.html", "home-extension.html", "vite.svg", "favicon.ico", "robots.txt", "workspace", "attachments", "s3-associations", "site-menus", "theme", "icons", "users", "roles", "system-settings", "parameters", "dict-types", "operation-logs", "login-logs", "monitor", "jobs", "open-applications", "setup", "login", "register":
+		case "index.html", "home-extension.html", "vite.svg", "favicon.ico", "robots.txt", "setup", "login", "register":
 			return ""
 		}
 	} else {

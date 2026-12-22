@@ -241,7 +241,7 @@ export function Users({
           title: "账号",
           render: (row) => (
             <div className="flex min-w-0 items-center gap-3 py-1.5">
-              <NameAvatar name={row.display_name || row.username} />
+              <NameAvatar name={row.display_name || row.username} src={row.avatar} />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="truncate font-medium">{row.display_name || row.username}</span>

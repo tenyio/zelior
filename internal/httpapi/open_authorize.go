@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"errors"
 	"html/template"
 	"net/http"
@@ -89,7 +90,7 @@ func (h openProtocol) authorize(c *gin.Context) {
 	if needsLogin {
 		browser = ""
 	}
-	h.prompt(c, in, client, browser, account.DisplayName, needsLogin)
+	h.prompt(c, in, client, browser, account, needsLogin)
 }
 
 func (h openProtocol) authorizeSubmit(c *gin.Context) {
@@ -140,13 +141,13 @@ func (h openProtocol) authorizeSubmit(c *gin.Context) {
 		return
 	}
 	if !flow.CanConfirm(browser) {
-		renderOpenPage(c, http.StatusUnauthorized, id, flow.Request.Scope, openClientLabel(client), "", "请先登录再确认授权。", true)
+		renderOpenPage(c, http.StatusUnauthorized, id, flow.Request, client, auth.Account{}, "请先登录再确认授权。", true)
 		return
 	}
 	account, err := h.provider.BrowserAccount(ctx, browser)
 	if err != nil {
 		if errors.Is(err, auth.ErrSession) {
-			renderOpenPage(c, http.StatusUnauthorized, id, flow.Request.Scope, openClientLabel(client), "", "登录会话已过期，请重新登录。", true)
+			renderOpenPage(c, http.StatusUnauthorized, id, flow.Request, client, auth.Account{}, "登录会话已过期，请重新登录。", true)
 		} else {
 			protocolError(c, err)
 		}
@@ -168,7 +169,7 @@ func (h openProtocol) login(c *gin.Context, client openplatform.Client, flow ope
 	ctx := c.Request.Context()
 	username, password := strings.TrimSpace(form.Get("username")), form.Get("password")
 	if username == "" || !validLogFilter(username, 64) || password == "" || len(password) > 512 {
-		renderOpenPage(c, http.StatusBadRequest, id, flow.Request.Scope, openClientLabel(client), "", "请填写有效的账号和密码。", true)
+		renderOpenPage(c, http.StatusBadRequest, id, flow.Request, client, auth.Account{}, "请填写有效的账号和密码。", true)
 		return
 	}
 	start := time.Now()
@@ -183,7 +184,7 @@ func (h openProtocol) login(c *gin.Context, client openplatform.Client, flow ope
 	if wait > 0 {
 		event.Result, reason = "RATE_LIMITED", "RATE_LIMITED"
 		c.Header("Retry-After", strconv.Itoa(wait))
-		renderOpenPage(c, http.StatusTooManyRequests, id, flow.Request.Scope, openClientLabel(client), "", "尝试次数过多，请稍后再试。", true)
+		renderOpenPage(c, http.StatusTooManyRequests, id, flow.Request, client, auth.Account{}, "尝试次数过多，请稍后再试。", true)
 		return
 	}
 	account, result, err := h.accounts.CheckCredentials(ctx, username, password)
@@ -192,7 +193,7 @@ func (h openProtocol) login(c *gin.Context, client openplatform.Client, flow ope
 	}
 	if errors.Is(err, auth.ErrCredentials) {
 		reason = result.Reason
-		renderOpenPage(c, http.StatusUnauthorized, id, flow.Request.Scope, openClientLabel(client), "", "账号或密码错误。", true)
+		renderOpenPage(c, http.StatusUnauthorized, id, flow.Request, client, auth.Account{}, "账号或密码错误。", true)
 		return
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
@@ -226,10 +227,10 @@ func (h openProtocol) login(c *gin.Context, client openplatform.Client, flow ope
 			return
 		}
 	}
-	h.prompt(c, flow.Request, client, session, account.DisplayName, false)
+	h.prompt(c, flow.Request, client, session, account, false)
 }
 
-func (h openProtocol) prompt(c *gin.Context, in openplatform.AuthorizeInput, client openplatform.Client, session, account string, login bool) {
+func (h openProtocol) prompt(c *gin.Context, in openplatform.AuthorizeInput, client openplatform.Client, session string, account auth.Account, login bool) {
 	browserProof := rand.Text()
 	id, err := h.provider.StartFlow(c.Request.Context(), in, client, browserProof, session)
 	if err != nil {
@@ -237,10 +238,8 @@ func (h openProtocol) prompt(c *gin.Context, in openplatform.AuthorizeInput, cli
 		return
 	}
 	h.setCookie(c, openFlowCookie+id, browserProof, openplatform.FlowLifetime)
-	renderOpenPage(c, http.StatusOK, id, in.Scope, openClientLabel(client), account, "", login)
+	renderOpenPage(c, http.StatusOK, id, in, client, account, "", login)
 }
-
-func openClientLabel(client openplatform.Client) string { return client.AppName + " · " + client.Name }
 
 func (h openProtocol) complete(c *gin.Context, account auth.Account, flow openplatform.Flow, decision openplatform.ConsentDecision) {
 	code, err := h.provider.Complete(c.Request.Context(), openAudit(c, account), flow, decision)
@@ -288,36 +287,31 @@ func restartAuthorization(c *gin.Context) {
 	_ = openPage.Execute(c.Writer, openPageData{Message: "请返回发起登录的应用，重新点击「使用 Zelior 登录」。"})
 }
 
-var openPage = template.Must(template.New("authorize").Parse(`<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Zelior 授权</title>
-<style>
-:root{color-scheme:light dark;font:16px system-ui,sans-serif}body{display:grid;min-height:94vh;place-items:center;margin:0;background:Canvas;color:CanvasText}main{box-sizing:border-box;width:min(28rem,92vw);padding:2rem;border:1px solid GrayText;border-radius:1rem}p,li{line-height:1.55}label{display:grid;gap:.45rem;margin:1rem 0}input,button{font:inherit;padding:.6rem;border:1px solid GrayText;border-radius:.45rem}button{cursor:pointer;margin:.5rem .5rem 0 0}h1{font-size:1.4rem}
-</style></head><body><main><h1>{{if .Login}}登录 Zelior{{else if .Flow}}确认应用授权{{else}}请重新发起登录{{end}}</h1>
-{{if .Client}}<p>接入应用：<strong>{{.Client}}</strong></p>{{end}}
-{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
-{{if .Flow}}<form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="{{.Flow}}">
-{{if .Login}}
-<label>账号<input name="username" autocomplete="username" maxlength="64" required></label>
-<label>密码<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
-<button name="action" value="login">登录</button>
-{{else}}
-<p>当前账号：{{.Account}}</p><ul>{{range .Scopes}}<li>{{.}}</li>{{end}}</ul>
-<button name="action" value="allow">允许</button><button name="action" value="deny">拒绝</button>
-{{end}}</form>{{end}}</main></body></html>`))
+//go:embed open_authorize.html
+var openPageHTML string
+
+var openPage = template.Must(template.New("authorize").Parse(openPageHTML))
 
 type openPageData struct {
-	Flow, Client, Account, Message string
-	Login                          bool
-	Scopes                         []string
+	Flow, App, Client, Destination, Message string
+	Account, Username                       string
+	Login                                   bool
+	Scopes                                  []string
 }
 
-func renderOpenPage(c *gin.Context, status int, id, scope, client, account, message string, login bool) {
-	names := map[string]string{"openid": "确认你的账号身份", "profile": "读取你的账号和显示名称"}
-	var scopes []string
-	for _, item := range strings.Fields(scope) {
-		scopes = append(scopes, names[item])
+func renderOpenPage(c *gin.Context, status int, id string, in openplatform.AuthorizeInput, client openplatform.Client, account auth.Account, message string, login bool) {
+	data := openPageData{
+		Flow: id, App: client.AppName, Client: client.Name, Message: message,
+		Login: login, Scopes: strings.Fields(in.Scope),
+	}
+	// Show only the validated origin. The form still posts to the issuer.
+	if target, err := url.Parse(in.RedirectURI); err == nil {
+		data.Destination = target.Scheme + "://" + target.Host
+	}
+	if !login {
+		data.Account, data.Username = account.DisplayName, account.Username
 	}
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Status(status)
-	_ = openPage.Execute(c.Writer, openPageData{id, client, account, message, login, scopes})
+	_ = openPage.Execute(c.Writer, data)
 }

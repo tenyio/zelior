@@ -68,7 +68,7 @@ export function useWorkspacePreferences(
         if (e instanceof ApiError && e.status === 401) onExpired(token)
         else
           setError(
-            e instanceof ApiError ? e.message : "无法同步工作台布局，请重试。"
+            e instanceof ApiError ? e.message : "无法同步仪表盘布局，请重试。"
           )
       } finally {
         busy = false

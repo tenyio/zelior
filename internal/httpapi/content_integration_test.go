@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/gin-gonic/gin"
 	"mime/multipart"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -159,11 +161,20 @@ func TestAttachmentLibrary(t *testing.T) {
 		return result.Data
 	}
 	empty := list("")
-	if len(empty.Policies) != 1 || empty.Policies[0].Provider != "local" || empty.Minio || empty.Total != 0 {
+	if len(empty.Policies) != 1 || empty.Policies[0].Provider != "local" || !empty.Policies[0].Builtin || empty.Minio || empty.Total != 0 {
 		t.Fatalf("bad defaults: %+v", empty)
 	}
 	const groups = "/api/v1/attachment-groups"
 	const policies = "/api/v1/storage-policies"
+	req("PUT", policies+"/1", system.FolderInput{Name: "本机文件", Version: 1}, admin, 200)
+	req("DELETE", policies+"/1", map[string]int{"version": 2}, member, 403)
+	rejected := req("DELETE", policies+"/1", map[string]int{"version": 2}, admin, 409)
+	if !strings.Contains(rejected.Body.String(), "BUILTIN_POLICY") {
+		t.Fatal("renamed built-in policy must remain protected")
+	}
+	if p := list("").Policies[0]; !p.Builtin || p.Name != "本机文件" || p.Version != 2 {
+		t.Fatal("built-in policy must remain editable and retain its version on rejected deletion")
+	}
 	remote := os.Getenv("ZELIOR_TEST_MINIO_ENDPOINT") != ""
 	req("POST", policies+"/verify", map[string]any{}, admin, 400)
 	for _, conn := range []*system.StorageConnection{nil, {}, {Bucket: "example"}} {
@@ -181,7 +192,10 @@ func TestAttachmentLibrary(t *testing.T) {
 	req("POST", groups, map[string]string{"name": "图片"}, admin, 200)
 	req("POST", policies, map[string]string{"name": "archive", "provider": "local", "prefix": "../invalid"}, admin, 400)
 	req("POST", policies, map[string]string{"name": "archive", "provider": "local", "prefix": "archive/2026"}, admin, 200)
-	req("PUT", policies+"/3", map[string]any{"name": "归档", "version": 1}, admin, 200)
+	req("PUT", policies+"/3", map[string]any{"name": "本地存储", "version": 1}, admin, 200)
+	if list("").Policies[2].Builtin {
+		t.Fatal("custom local policy must not be protected by name")
+	}
 	req("DELETE", policies+"/3", map[string]int{"version": 2}, admin, 200)
 	req("POST", policies+"/verify", map[string]any{}, member, 403)
 	req("POST", policies, map[string]any{"name": "限制", "provider": "local", "prefix": "limit", "options": system.PolicyOptions{Hidden: true, Priority: 4}}, admin, 200)
@@ -312,7 +326,7 @@ func TestAttachmentLibrary(t *testing.T) {
 	if got := list("?group=1&type=other&q=测试&sort=largest"); got.Total != 2 || len(got.Files) != 2 || got.Groups[0].Count != 2 {
 		t.Fatalf("library %+v", got)
 	}
-	req("DELETE", policies+"/1", map[string]int{"version": 1}, admin, 409)
+	req("DELETE", policies+"/1", map[string]int{"version": 2}, admin, 409)
 	edit := system.FileChange{Items: []system.FileSelection{{ID: items[0].ID, Version: 1}}, Name: "updated.html"}
 	req("POST", base+"/move", edit, admin, 204)
 	req("GET", items[0].PublicPath, nil, "", 200)
@@ -363,6 +377,36 @@ func TestAttachmentLibrary(t *testing.T) {
 	req("DELETE", groups+"/2", map[string]int{"version": 1}, member, 200)
 	if list("").Total != 0 {
 		t.Fatal("delete failed")
+	}
+}
+
+func TestExistingAttachmentOnAccountPage(t *testing.T) {
+	f, admin := newAdminFixture(t)
+	file := f.uploadFile(t, admin, "/api/v1/attachments?policy_id=1", "old.png", []byte("historical"), 200)
+	router := gin.New()
+	if err := registerFrontend(router, fstest.MapFS{"index.html": {Data: []byte("page")}}, system.Content{DB: f.db, Storage: f.storage}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/console", "/console/users", "/uc", "/uc/messages"} {
+		if err := f.db.Exec("UPDATE site_attachment SET public_path=? WHERE id=?", path, file.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ method, accept, suffix, want string }{
+			{"GET", "*/*", "", "historical"}, {"GET", "image/png", "", "historical"}, {"HEAD", "*/*", "", ""},
+			{"GET", "text/html", "?attachment=1", "historical"}, {"GET", "text/html", "?id=1", "page"},
+		} {
+			r := httptest.NewRequest(tc.method, path+tc.suffix, nil)
+			r.Header.Set("Accept", tc.accept)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			if w.Code != 200 || w.Body.String() != tc.want || w.Header().Get("Vary") != "Accept" || (tc.method == "HEAD" && w.Header().Get("Content-Length") != "10") {
+				t.Fatalf("%s %+v: %d %q %v", path, tc, w.Code, w.Body.String(), w.Header())
+			}
+		}
+		res := f.requester(t)("GET", fmt.Sprintf("/api/v1/attachments/public-links?id=%d", file.ID), nil, admin, 200)
+		if !strings.Contains(res.Body.String(), path+"?attachment=1") {
+			t.Fatalf("ambiguous share: %s", res.Body)
+		}
 	}
 }
 

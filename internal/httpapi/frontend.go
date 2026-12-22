@@ -30,8 +30,15 @@ func registerFrontend(router *gin.Engine, files fs.FS, content system.Content) e
 		}
 		// Explicit API and protocol routes have already taken precedence. Only
 		// look up valid public URLs, never open paths taken from the request.
-		if content.DB != nil {
-			if public := system.PublicAttachmentPath(request.URL.Path); public != "" && serveAttachment(c, content, public, true) {
+		// Existing extensionless files can share an address with a new page.
+		// HTML navigations get the SPA, subresources and explicit downloads get the file.
+		shared := system.AccountPage(request.URL.Path)
+		if shared {
+			c.Writer.Header().Add("Vary", "Accept")
+		}
+		download := shared && c.Query("attachment") == "1"
+		if content.DB != nil && (!shared || download || !strings.Contains(request.Header.Get("Accept"), "text/html")) {
+			if public := system.ExistingAttachmentPath(request.URL.Path); public != "" && serveAttachment(c, content, public, !download) {
 				return
 			}
 		}
@@ -72,7 +79,7 @@ func registerFrontend(router *gin.Engine, files fs.FS, content system.Content) e
 			http.Error(c.Writer, "Frontend temporarily unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		c.Header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' https: http:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
+		c.Header("Content-Security-Policy", "default-src 'self'; img-src 'self' https: http: data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' https: http:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
 		http.ServeContent(c.Writer, request, "index.html", time.Time{}, bytes.NewReader(index))
 	})
 	return nil

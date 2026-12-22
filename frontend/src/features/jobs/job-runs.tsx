@@ -48,7 +48,7 @@ export function JobRuns({
   return (
     <AdminList
       headerActions={[
-        { label: "返回任务管理", icon: <ArrowLeft />, href: "/jobs" },
+        { label: "返回任务管理", icon: <ArrowLeft />, href: "/console/jobs" },
       ]}
       title="任务执行日志"
       description={`${name ?? "任务 #" + id} · UTC+08:00`}

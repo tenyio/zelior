@@ -1,12 +1,12 @@
 export const widgetInfo = {
-  users: { label: "用户总数", href: "/users", category: "统计" },
-  roles: { label: "角色总数", href: "/roles", category: "统计" },
-  attachments: { label: "附件总数", href: "/attachments", category: "统计" },
-  logs: { label: "操作记录", href: "/operation-logs", category: "统计" },
+  users: { label: "用户总数", href: "/console/users", category: "统计" },
+  roles: { label: "角色总数", href: "/console/roles", category: "统计" },
+  attachments: { label: "附件总数", href: "/console/attachments", category: "统计" },
+  logs: { label: "操作记录", href: "/console/operation-logs", category: "统计" },
   shortcuts: { label: "快捷访问", href: "", category: "常用" },
   // Keep the persisted widget ID so device layouts retain position and limit.
   activity: { label: "消息通知", href: "", category: "常用" },
-  monitor: { label: "服务状态", href: "/monitor", category: "常用" },
+  monitor: { label: "服务状态", href: "/console/monitor", category: "常用" },
 } as const
 
 export type WidgetID = keyof typeof widgetInfo
@@ -170,6 +170,21 @@ export function moveWidget(rows: Widget[], id: WidgetID, to: WidgetID) {
   const next = [...rows]
   next.splice(target, 0, ...next.splice(from, 1))
   return next
+}
+
+// Only the automatic shortcuts/messages row should absorb spare viewport height.
+export function workspaceGridRows(visible: Widget[], device: Device) {
+  if (
+    device === "mobile" ||
+    visible.some((item) => item.height || item.span) ||
+    visible.at(-2)?.id !== "shortcuts" ||
+    visible.at(-1)?.id !== "activity" ||
+    visible.slice(0, -2).some(({ id }) => widgetInfo[id].category !== "统计")
+  )
+    return
+  const stats = visible.length - 2
+  const rows = device === "tablet" ? Math.ceil(stats / 2) : Math.min(stats, 1)
+  return "auto ".repeat(rows) + "1fr"
 }
 
 export function widgetSpan(item: Widget, visible: Widget[], device: Device) {

@@ -9,6 +9,9 @@ import {
   Rocket,
   UserRound,
 } from "lucide-react"
+import { BrandImage } from "@/components/shared/brand-icon"
+import { siteLogos, type SiteInfo } from "@/lib/brand"
+import { useTheme } from "@/providers/theme-provider"
 import { LinkIcon } from "@/components/shared/link-icon"
 import { NameAvatar } from "@/components/shared/name-avatar"
 import { PageLink } from "@/components/shared/page-link"
@@ -285,13 +288,40 @@ function PersonalLinks({ urls, icons }: { urls: string[]; icons?: string[] }) {
   )
 }
 
+function SiteHeading({ info }: { info: SiteInfo }) {
+  const { theme, systemMode } = useTheme()
+  const dark = (theme === "system" ? systemMode : theme) === "dark"
+  return (
+    <div
+      className="mr-auto flex min-w-0 items-center gap-2 pr-3"
+      title={info.title}
+    >
+      <BrandImage
+        sources={siteLogos(info, dark)}
+        className="max-h-10 max-w-[min(30cqw,8rem)] shrink-0 object-contain"
+        alt={info.title}
+      >
+        {null}
+      </BrandImage>
+      <div className="min-w-0">
+        <div className="truncate text-sm font-semibold">{info.title}</div>
+        {info.subtitle && (
+          <div className="truncate text-xs text-slate-600">{info.subtitle}</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function HomePage({
+  info,
   account,
   canEnter = false,
   preview,
   theme,
   site,
 }: {
+  info?: SiteInfo
   account?: Account
   canEnter?: boolean
   preview: boolean
@@ -305,15 +335,11 @@ export default function HomePage({
   )
   const extension = theme.extension
   const name = account?.display_name || account?.username || ""
-  const destination = !account
-    ? "/login"
-    : canEnter
-      ? "/workspace"
-      : "/settings"
+  const destination = !account ? "/login" : canEnter ? "/console" : "/uc"
   const action = !account
     ? "前去登录"
     : canEnter
-      ? "进入工作台"
+      ? "进入仪表盘"
       : "进入个人中心"
   return (
     <div
@@ -339,9 +365,10 @@ export default function HomePage({
           }
         />
       )}
-      {theme.navigation && (
-        <header className="absolute inset-x-0 top-0 z-20 flex justify-end px-5 py-4 @min-[640px]/landing:px-10 @min-[640px]/landing:py-6 @min-[1024px]/landing:justify-center">
-          <SiteNavigation {...site} />
+      {(theme.navigation || info) && (
+        <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-end px-5 py-4 @min-[640px]/landing:px-10 @min-[640px]/landing:py-6 @min-[1024px]/landing:justify-center">
+          {info && <SiteHeading info={info} />}
+          {theme.navigation && <SiteNavigation {...site} />}
         </header>
       )}
       <main
@@ -426,20 +453,12 @@ export default function HomePage({
           {account && (
             <>
               {theme.profile && canEnter && (
-                <PageLink
-                  href="/settings"
-                  title="个人中心"
-                  aria-label="个人中心"
-                >
+                <PageLink href="/uc" title="个人中心" aria-label="个人中心">
                   <UserRound />
                 </PageLink>
               )}
               {theme.messages && (
-                <PageLink
-                  href="/settings/messages"
-                  title="消息"
-                  aria-label="消息"
-                >
+                <PageLink href="/uc/messages" title="消息" aria-label="消息">
                   <Bell />
                 </PageLink>
               )}

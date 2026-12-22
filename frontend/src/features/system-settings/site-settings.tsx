@@ -6,9 +6,8 @@ import {
   Mail,
   MessageSquare,
   ArrowLeft,
-  Eye,
-  EyeOff,
 } from "lucide-react"
+import { SecretField } from "@/components/shared/secret-field"
 import { PageHeader, HeaderButton } from "@/components/shared/page-header"
 import { PageLink } from "@/components/shared/page-link"
 import { RecordDialog, RecordForm } from "@/components/shared/record-dialog"
@@ -450,43 +449,6 @@ function Toggle({
     </label>
   )
 }
-function SecretField({
-  label,
-  value,
-  set,
-  stored,
-}: {
-  label: string
-  value: string
-  set: (s: string) => void
-  stored: boolean
-}) {
-  const [shown, show] = useState(false)
-  return (
-    <div className="relative min-w-0">
-      <Field label={label}>
-        <Input
-          autoComplete="new-password"
-          className="pr-10"
-          type={shown ? "text" : "password"}
-          value={value}
-          placeholder={stored ? "已配置，留空保留" : ""}
-          onChange={(e) => set(e.target.value)}
-        />
-      </Field>
-      <Button
-        type="button"
-        aria-label={(shown ? "隐藏" : "显示") + label}
-        size="icon"
-        variant="ghost"
-        className="absolute right-0 bottom-0"
-        onClick={() => show(!shown)}
-      >
-        {shown ? <EyeOff /> : <Eye />}
-      </Button>
-    </div>
-  )
-}
 export function ChannelPage({
   channel,
   ...props
@@ -819,9 +781,13 @@ export function ChannelPage({
                             ? "Secret ID"
                             : "AccessKey ID"
                         }
-                        stored={n.has_secret && !n.secret_unavailable}
+                        placeholder={
+                          n.has_secret && !n.secret_unavailable
+                            ? "已配置，留空保留"
+                            : ""
+                        }
                         value={n.access_id ?? ""}
-                        set={(access_id) => update({ access_id })}
+                        onChange={(e) => update({ access_id: e.target.value })}
                       />
                     )}
                     <SecretField
@@ -832,9 +798,13 @@ export function ChannelPage({
                             ? "Secret Key"
                             : "AccessKey Secret"
                       }
-                      stored={n.has_secret && !n.secret_unavailable}
+                      placeholder={
+                        n.has_secret && !n.secret_unavailable
+                          ? "已配置，留空保留"
+                          : ""
+                      }
                       value={n.secret ?? ""}
-                      set={(secret) => update({ secret })}
+                      onChange={(e) => update({ secret: e.target.value })}
                     />
                   </div>
                 )}

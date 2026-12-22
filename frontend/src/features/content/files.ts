@@ -1,3 +1,5 @@
+import { accountPage } from "../../lib/account-page.ts"
+
 export type Provider = "local" | "minio"
 export type StorageConnection = {
   endpoint: string
@@ -20,6 +22,7 @@ export type PolicyOptions = {
   thumbnail: string
 }
 export type Folder = {
+  builtin?: boolean
   options: PolicyOptions
   configured: boolean
   custom?: StorageConnection
@@ -62,7 +65,11 @@ export type Library = {
   uploaders: string[]
 }
 export function publicURL(file: Attachment) {
-  return location.origin + file.public_path
+  return (
+    location.origin +
+    file.public_path +
+    (accountPage.test(file.public_path) ? "?attachment=1" : "")
+  )
 }
 export function fileSize(size: number) {
   return size < 1024
@@ -76,15 +83,14 @@ export function shareURL(file: Attachment, policies: Folder[], width?: number) {
   const base = options?.domain
     ? options.domain.replace(/\/+$/, "") + file.public_path
     : publicURL(file)
-  if (width && options?.thumbnail && file.media_type.startsWith("image/"))
-    return base + options.thumbnail.replaceAll("{width}", String(width))
   const ext = file.public_path.split(".").pop()?.toLowerCase() ?? ""
-  return (
-    base +
-    (options?.suffixes?.find((rule) =>
-      rule.extensions.toLowerCase().split(",").includes(ext)
-    )?.query ?? "")
-  )
+  const query =
+    width && options?.thumbnail && file.media_type.startsWith("image/")
+      ? options.thumbnail.replaceAll("{width}", String(width))
+      : (options?.suffixes?.find((rule) =>
+          rule.extensions.toLowerCase().split(",").includes(ext)
+        )?.query ?? "")
+  return base + (base.includes("?") ? query.replace(/^\?/, "&") : query)
 }
 export function markup(
   file: Attachment,

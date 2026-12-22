@@ -138,7 +138,7 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	parameterStore := system.NewParameters(t.Context(), db, backend)
 	dictionaryStore := system.NewDictionaries(t.Context(), db, backend)
 	cacheJobs := &monitor.CacheJobs{}
-	jobsStore := system.Jobs{DB: db, LoginRetentionDays: 90, OperationRetentionDays: 180}
+	jobsStore := system.Jobs{DB: db, Stats: backend, LoginRetentionDays: 90, OperationRetentionDays: 180}
 
 	store := system.NewObjectStore(t.TempDir())
 	if err := store.ConfigureCredentials(service.Key); err != nil {
@@ -157,7 +157,7 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 		Auth:         service,
 		LoginLimiter: auth.LoginLimiter{Redis: client, Prefix: prefix, Window: 15 * time.Minute, AccountLimit: 1, IPLimit: 30},
 		Storage:      store,
-		Users:        system.Users{Development: true, SMSDelivery: func(_ context.Context, number, code string) error { f.smsCode = code; return nil }, DB: db, Mail: &f.mailbox, Codes: verification.Service{Redis: client, Secret: service.Key, Prefix: prefix}},
+		Users:        system.Users{Stats: backend, Development: true, SMSDelivery: func(_ context.Context, number, code string) error { f.smsCode = code; return nil }, DB: db, Mail: &f.mailbox, Codes: verification.Service{Redis: client, Secret: service.Key, Prefix: prefix}},
 		Roles:        system.Roles{DB: db},
 
 		Settings:      f.settings,

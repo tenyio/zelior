@@ -1,3 +1,9 @@
+import {
+  BrandSection,
+  SiteSection,
+  useBrandEditor,
+  useSiteEditor,
+} from "./brand-settings"
 import { UploadSettings, NotificationRows, ChannelPage } from "./site-settings"
 import { requestPageLeave, usePageSearch } from "@/lib/page-location"
 import { useEffect, useRef, useState } from "react"
@@ -5,6 +11,9 @@ import {
   ChevronRight,
   Bell,
   Folder,
+  Route,
+  Paintbrush,
+  Globe,
   LayoutPanelTop,
   MailCheck,
   Palette,
@@ -21,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import ThemeSettingsPage from "@/features/themes/theme-settings"
 import { api, ApiError, mutationFailure, type BuiltinSetting } from "@/lib/api"
+import { homeSnapshot, homeThemeUpdate } from "@/lib/home-theme"
 import { pageSizeOptions } from "@/lib/list-query"
 import { cn } from "@/lib/utils"
 import {
@@ -35,7 +45,10 @@ import { UnsavedChanges } from "@/components/shared/unsaved-changes"
 import type { SettingsProps } from "./types"
 
 const icons: Record<string, LucideIcon> = {
+  site: Globe,
   basic: LayoutPanelTop,
+  brand: Paintbrush,
+  homepage: Route,
   registration: UserPlus,
   verification: MailCheck,
   notifications: Bell,
@@ -64,7 +77,9 @@ async function readParameters(token: string, signal: AbortSignal) {
 function SettingsIndex(props: Props) {
   const { token, onExpired, can, tab } = props
   const [query, setQuery] = useState("")
-  const [active, setActive] = useState("basic")
+  const site = useSiteEditor(props)
+  const brand = useBrandEditor(props)
+  const [active, setActive] = useState("site")
   const selectedScroll = useRef<number | null>(null)
   const focusNotifications = useRef(
     new URLSearchParams(window.location.search).get("section") ===
@@ -77,6 +92,9 @@ function SettingsIndex(props: Props) {
   const [entry, setEntry] = useState<Entry>()
   const [notice, setNotice] = useState("")
   const [drafts, setDrafts] = useState(new Map<string, Entry>())
+  const [home, setHome] = useState<ReturnType<typeof homeSnapshot>>()
+  const [homeError, setHomeError] = useState(false)
+  const [homeDraft, setHomeDraft] = useState<boolean>()
   const gate = "sys.user.register.open"
   const registrationOpen =
     (drafts.get(gate)?.value ?? rows?.get(gate)?.value) === "true"
@@ -94,14 +112,16 @@ function SettingsIndex(props: Props) {
       .filter((group) => group.fields.some((field) => drafts.has(field.key)))
       .map((group) => group.id)
   )
+  if (site.dirty) dirty.add("site")
+  if (brand.dirty) dirty.add("brand")
   if (upload.dirty) dirty.add("attachments")
   if (theme.dirty) dirty.add("themes")
+  if (homeDraft !== undefined) dirty.add("homepage")
   const sections = filterSettings(query).map((group) =>
     dirty.has(group.id)
       ? (settingsGroups.find((original) => original.id === group.id) ?? group)
       : group
   )
-  const hasTheme = sections.some((section) => section.id === "themes")
   function stage(item: Entry) {
     setDrafts((previous) => {
       const next = new Map(previous)
@@ -117,6 +137,23 @@ function SettingsIndex(props: Props) {
     setNotice("")
     const pending = pendingSettings(id, drafts)
     try {
+      if (id === "homepage") {
+        if (!home || homeDraft === undefined) return
+        const update = homeThemeUpdate(
+          { ...home.theme, enabled: homeDraft },
+          home.version,
+          home.configured ? home.theme : undefined
+        )
+        const result =
+          "enabled" in update
+            ? await api.setHomeEnabled(token, update)
+            : await api.saveThemeConfig(token, "home", update)
+        setHome(homeSnapshot(result))
+        setHomeDraft(undefined)
+        props.onAccessChange()
+        setNotice(id)
+        return
+      }
       const { data } = await api.saveSettingsParameters(
         token,
         pending.map(({ row, value }) => settingUpdate(row, value))
@@ -143,6 +180,7 @@ function SettingsIndex(props: Props) {
 
   function reload() {
     if (failure?.stale) {
+      if (failure.id === "homepage") setHomeDraft(undefined)
       setDrafts((current) => {
         const next = new Map(current)
         for (const item of pendingSettings(failure.id, current))
@@ -153,6 +191,8 @@ function SettingsIndex(props: Props) {
     setFailure(undefined)
     props.onAccessChange()
     setRows(undefined)
+    setHome(undefined)
+    setHomeError(false)
     setEntry(undefined)
     setError("")
     setNotice("")
@@ -161,6 +201,18 @@ function SettingsIndex(props: Props) {
 
   useEffect(() => {
     const controller = new AbortController()
+    api
+      .themeConfig<object>(token, "home", controller.signal)
+      .then(homeSnapshot)
+      .then((result) => {
+        if (!controller.signal.aborted) setHome(result)
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return
+        if (reason instanceof ApiError && reason.status === 401)
+          onExpired(token)
+        else setHomeError(true)
+      })
     readParameters(token, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setRows(result)
@@ -226,10 +278,16 @@ function SettingsIndex(props: Props) {
 
   return (
     <section className="@container/settings grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4">
-      {(drafts.size > 0 || theme.dirty || upload.dirty) && (
+      {dirty.size > 0 && (
         <UnsavedChanges
           settings
-          saving={!!saving || theme.saving || upload.saving}
+          saving={
+            !!saving ||
+            theme.saving ||
+            upload.saving ||
+            brand.saving ||
+            site.saving
+          }
         />
       )}
       <PageHeader
@@ -328,187 +386,249 @@ function SettingsIndex(props: Props) {
                 </Button>
               </div>
             )}
-            {sections
-              .filter((section) => section.fields.length > 0)
-              .map(({ id, title, fields }) => {
-                const Icon = icons[id]
+            {settingsGroups.map(({ id }) => {
+              const section = sections.find((group) => group.id === id)
+              // Keep editors with local drafts mounted while filtering.
+              if (id === "notifications")
                 return (
-                  <section
+                  <NotificationRows key={id} {...props} hidden={!section} />
+                )
+              if (id === "attachments")
+                return (
+                  <UploadSettings
                     key={id}
-                    id={"setting-" + id}
-                    data-setting={id}
-                    aria-label={title}
-                    className="surface min-w-0 scroll-mt-20 overflow-hidden"
+                    {...props}
+                    hidden={!section}
+                    onState={setUpload}
+                  />
+                )
+              if (id === "themes")
+                return (
+                  <div
+                    key={id}
+                    hidden={!section}
+                    id="setting-themes"
+                    data-setting="themes"
+                    className="min-w-0 scroll-mt-20"
                   >
-                    <div className="flex min-h-[49px] items-center gap-2 border-b px-4 py-2.5 sm:px-5">
-                      <h2 className="flex items-center gap-2 text-base font-semibold">
-                        <Icon className="size-4 text-muted-foreground" />
-                        {title}
-                      </h2>
-                      {notice === id && (
-                        <span
-                          role="status"
-                          className="text-xs text-muted-foreground"
-                        >
-                          已保存
-                        </span>
-                      )}
-                      {dirty.has(id) && (
+                    <ThemeSettingsPage
+                      {...props}
+                      library={false}
+                      onDraftChange={(dirty, saving) =>
+                        setTheme({ dirty, saving })
+                      }
+                      onReady={() => {
+                        if (focusTheme.current) {
+                          focusTheme.current = false
+                          showSection("themes")
+                        }
+                      }}
+                    />
+                  </div>
+                )
+              if (!section) return null
+              const { title, fields } = section
+              if (id === "site")
+                return <SiteSection key={id} editor={site} access={props} />
+              if (id === "brand")
+                return <BrandSection key={id} editor={brand} access={props} />
+              const Icon = icons[id]
+              return (
+                <section
+                  key={id}
+                  id={"setting-" + id}
+                  data-setting={id}
+                  aria-label={title}
+                  className="surface min-w-0 scroll-mt-20 overflow-hidden"
+                >
+                  <div className="flex min-h-[49px] items-center gap-2 border-b px-4 py-2.5 sm:px-5">
+                    <h2 className="flex items-center gap-2 text-base font-semibold">
+                      <Icon className="size-4 text-muted-foreground" />
+                      {title}
+                    </h2>
+                    {notice === id && (
+                      <span
+                        role="status"
+                        className="text-xs text-muted-foreground"
+                      >
+                        已保存
+                      </span>
+                    )}
+                    {dirty.has(id) && (
+                      <Button
+                        size="sm"
+                        className="ml-auto"
+                        aria-label={"保存" + title}
+                        disabled={
+                          !!saving ||
+                          !!failure?.stale ||
+                          (id === "homepage" ? !home || homeError : !rows)
+                        }
+                        onClick={() => void saveGroup(id)}
+                      >
+                        {saving === id ? "正在保存…" : "保存"}
+                      </Button>
+                    )}
+                  </div>
+                  {failure?.id === id && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 border-b p-3 text-sm text-destructive"
+                    >
+                      {failure.message}
+                      {failure.stale && (
                         <Button
+                          variant="outline"
                           size="sm"
-                          className="ml-auto"
-                          aria-label={"保存" + title}
-                          disabled={!!saving || !!failure?.stale || !rows}
-                          onClick={() => void saveGroup(id)}
+                          onClick={() => requestPageLeave(reload)}
                         >
-                          {saving === id ? "正在保存…" : "保存"}
+                          重新加载
                         </Button>
                       )}
                     </div>
-                    {failure?.id === id && (
-                      <div
-                        role="alert"
-                        className="flex items-center justify-between gap-2 border-b p-3 text-sm text-destructive"
-                      >
-                        {failure.message}
-                        {failure.stale && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => requestPageLeave(reload)}
-                          >
-                            重新加载
+                  )}
+                  <div className="divide-y">
+                    {id === "homepage" &&
+                      (homeError ? (
+                        <div
+                          role="alert"
+                          className="flex items-center justify-between px-5 py-3 text-sm text-destructive"
+                        >
+                          无法读取主题路由。
+                          <Button size="sm" variant="outline" onClick={reload}>
+                            重试
                           </Button>
-                        )}
-                      </div>
-                    )}
-                    <div className="divide-y">
-                      {fields.map((field) => {
-                        const row = rows?.get(field.key)
-                        const editable = !!row && can("system:settings:update")
-                        if (field.key === gate && row)
-                          return (
-                            <label
-                              key={field.key}
-                              className="flex items-center justify-between gap-4 px-3 py-3 text-sm sm:px-5"
-                            >
-                              <span>
-                                {field.label}
-                                <span className="mt-1 block text-xs text-muted-foreground">
-                                  {field.hint}
-                                </span>
-                              </span>
-                              <input
-                                aria-label={field.label}
-                                type="checkbox"
-                                className="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default"
-                                checked={registrationOpen}
-                                disabled={
-                                  !editable || !!saving || failure?.stale
-                                }
-                                onChange={(event) => {
-                                  setNotice("")
-                                  stage({
-                                    row,
-                                    field,
-                                    value: String(event.target.checked),
-                                  })
-                                }}
-                              />
-                            </label>
-                          )
-                        if (
-                          !registrationOpen &&
-                          field.key !== gate &&
-                          field.key.startsWith("sys.user.register.")
-                        )
-                          return null
-                        return (
-                          <button
-                            type="button"
-                            key={field.key}
-                            disabled={
-                              !editable ||
-                              !!saving ||
-                              (failure?.stale && failure.id === id)
-                            }
-                            onClick={() => {
-                              if (row) {
-                                setNotice("")
-                                setEntry(
-                                  drafts.get(field.key) ?? {
-                                    row,
-                                    field,
-                                    value: row.value,
-                                  }
-                                )
-                              }
-                            }}
-                            className="flex min-h-12 w-full items-center justify-between gap-2 px-3 py-3 text-left text-sm outline-offset-[-3px] enabled:cursor-pointer enabled:hover:bg-muted/60 sm:gap-3 sm:px-5"
-                          >
-                            <span className="shrink-0">{field.label}</span>
-                            <span className="flex min-w-0 items-center gap-1 text-right text-xs text-muted-foreground @sm/settings:gap-2 @sm/settings:text-sm">
-                              <span
-                                className={
-                                  field.key === "sys.user.register.reserved"
-                                    ? "truncate"
-                                    : "wrap-anywhere"
-                                }
-                              >
-                                {row
-                                  ? displaySetting(
-                                      field,
-                                      drafts.get(field.key)?.value ?? row.value
-                                    )
-                                  : error
-                                    ? "读取失败"
-                                    : rows
-                                      ? "未配置"
-                                      : "加载中…"}
-                              </span>
-                              {editable && (
-                                <ChevronRight className="size-4 shrink-0" />
-                              )}
+                        </div>
+                      ) : (
+                        <label className="flex items-center justify-between gap-4 px-3 py-3 text-sm sm:px-5">
+                          <span>
+                            开启首页
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              开启后，访客可以访问首页，管理员可在「外观 →
+                              主题」编辑首页。关闭后访问 /
+                              将跳转到仪表盘，已保存的主题会保留。
                             </span>
-                          </button>
+                          </span>
+                          <input
+                            aria-label="开启首页"
+                            type="checkbox"
+                            className="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default"
+                            checked={homeDraft ?? home?.theme.enabled ?? false}
+                            disabled={
+                              !home ||
+                              !can("system:settings:update") ||
+                              !!saving ||
+                              failure?.stale
+                            }
+                            onChange={(event) => {
+                              setNotice("")
+                              const enabled = event.target.checked
+                              setHomeDraft(
+                                enabled === home?.theme.enabled
+                                  ? undefined
+                                  : enabled
+                              )
+                            }}
+                          />
+                        </label>
+                      ))}
+                    {fields.map((field) => {
+                      const row = rows?.get(field.key)
+                      const editable = !!row && can("system:settings:update")
+                      if (field.key === gate && row)
+                        return (
+                          <label
+                            key={field.key}
+                            className="flex items-center justify-between gap-4 px-3 py-3 text-sm sm:px-5"
+                          >
+                            <span>
+                              {field.label}
+                              <span className="mt-1 block text-xs text-muted-foreground">
+                                {field.hint}
+                              </span>
+                            </span>
+                            <input
+                              aria-label={field.label}
+                              type="checkbox"
+                              className="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-default"
+                              checked={registrationOpen}
+                              disabled={!editable || !!saving || failure?.stale}
+                              onChange={(event) => {
+                                setNotice("")
+                                stage({
+                                  row,
+                                  field,
+                                  value: String(event.target.checked),
+                                })
+                              }}
+                            />
+                          </label>
                         )
-                      })}
-                      {id === "registration" &&
-                        registrationOpen &&
-                        fields.some((field) => field.key === gate) && (
-                          <RegistrationDomains token={token} />
-                        )}
-                    </div>
-                  </section>
-                )
-              })}
-            <NotificationRows
-              {...props}
-              hidden={!sections.some((s) => s.id === "notifications")}
-            />
-            <UploadSettings
-              {...props}
-              hidden={!sections.some((s) => s.id === "attachments")}
-              onState={setUpload}
-            />
-            <div
-              hidden={!hasTheme}
-              id="setting-themes"
-              data-setting="themes"
-              className="min-w-0 scroll-mt-20"
-            >
-              <ThemeSettingsPage
-                {...props}
-                library={false}
-                onDraftChange={(dirty, saving) => setTheme({ dirty, saving })}
-                onReady={() => {
-                  if (focusTheme.current) {
-                    focusTheme.current = false
-                    showSection("themes")
-                  }
-                }}
-              />
-            </div>
+                      if (
+                        !registrationOpen &&
+                        field.key !== gate &&
+                        field.key.startsWith("sys.user.register.")
+                      )
+                        return null
+                      return (
+                        <button
+                          type="button"
+                          key={field.key}
+                          disabled={
+                            !editable ||
+                            !!saving ||
+                            (failure?.stale && failure.id === id)
+                          }
+                          onClick={() => {
+                            if (row) {
+                              setNotice("")
+                              setEntry(
+                                drafts.get(field.key) ?? {
+                                  row,
+                                  field,
+                                  value: row.value,
+                                }
+                              )
+                            }
+                          }}
+                          className="flex min-h-12 w-full items-center justify-between gap-2 px-3 py-3 text-left text-sm outline-offset-[-3px] enabled:cursor-pointer enabled:hover:bg-muted/60 sm:gap-3 sm:px-5"
+                        >
+                          <span className="shrink-0">{field.label}</span>
+                          <span className="flex min-w-0 items-center gap-1 text-right text-xs text-muted-foreground @sm/settings:gap-2 @sm/settings:text-sm">
+                            <span
+                              className={
+                                field.key === "sys.user.register.reserved"
+                                  ? "truncate"
+                                  : "wrap-anywhere"
+                              }
+                            >
+                              {row
+                                ? displaySetting(
+                                    field,
+                                    drafts.get(field.key)?.value ?? row.value
+                                  )
+                                : error
+                                  ? "读取失败"
+                                  : rows
+                                    ? "未配置"
+                                    : "加载中…"}
+                            </span>
+                            {editable && (
+                              <ChevronRight className="size-4 shrink-0" />
+                            )}
+                          </span>
+                        </button>
+                      )
+                    })}
+                    {id === "registration" &&
+                      registrationOpen &&
+                      fields.some((field) => field.key === gate) && (
+                        <RegistrationDomains token={token} />
+                      )}
+                  </div>
+                </section>
+              )
+            })}
           </div>
         </div>
       </div>

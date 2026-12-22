@@ -71,7 +71,9 @@ func TestS3Associations(t *testing.T) {
 	req("POST", detach, change(a, local), admin, 409)
 	read(files, member, 3)
 	f.grantCreator(t, system.AttachmentDetach)
+	f.checkAttachmentCount(t, member, 3)
 	operation := req("POST", detach, change(a, b), member, 204)
+	f.checkAttachmentCount(t, member, 1)
 	req("POST", detach, change(a, b), member, 409)
 	if visible := read(files, member, 1); visible.Files[0].ID != local.ID || visible.Groups[0].Count != 0 || visible.Policies[1].Count != 0 {
 		t.Fatal(visible)
@@ -106,6 +108,7 @@ func TestS3Associations(t *testing.T) {
 	req("POST", restore, change(detached, b), member, 409)
 	read(associations+"?state=detached", member, 2)
 	req("POST", restore, change(detached), member, 204)
+	f.checkAttachmentCount(t, member, 2)
 	restored := read(files+"?group=1", member, 1).Files[0]
 	if restored.ID != a.ID || restored.PublicPath != a.PublicPath || restored.Version != a.Version+2 || restored.S3Detached {
 		t.Fatal(restored)

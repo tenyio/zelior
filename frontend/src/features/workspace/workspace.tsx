@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import {
   ArrowRight,
+  BellCheck,
   RefreshCw,
   Settings2,
   Server,
@@ -21,7 +22,6 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { operationLogsHref as logHref } from "@/features/audit/operation-log-location"
 import { api, ApiError, type Account, type MonitorSnapshot } from "@/lib/api"
-import { request } from "@/lib/http"
 import type { NavigationLink } from "@/lib/menu-navigation"
 import { cn } from "@/lib/utils"
 
@@ -30,6 +30,7 @@ import { useUnsavedChanges } from "@/components/shared/unsaved-changes"
 import { WorkspaceToolbar, EditableWidget } from "./workspace-editor"
 import {
   availableWidgets,
+  workspaceGridRows,
   workspacePatch,
   widgetInfo,
   widgetSpan,
@@ -39,69 +40,22 @@ import {
 } from "./workspace-layout"
 import { useWorkspacePreferences } from "./use-workspace-preferences"
 
-type Summary = { total: number }
-type Stat = {
-  load: (token: string, signal: AbortSignal) => Promise<Summary>
-}
-
-const stats: Record<string, Stat> = {
-  "/users": {
-    load: async (token, signal) => {
-      const { total } = await api.users(
-        token,
-        new URLSearchParams({ page_size: "1" }),
-        signal
-      )
-      return { total }
-    },
-  },
-  "/roles": {
-    load: async (token, signal) => {
-      const { total } = await api.roles(
-        token,
-        new URLSearchParams({ page_size: "1" }),
-        signal
-      )
-      return { total }
-    },
-  },
-  "/attachments": {
-    load: async (token, signal) => {
-      const { data } = await request<{ data: Summary }>(
-        "/attachments?page_size=1",
-        { token, signal }
-      )
-      return { total: data.total }
-    },
-  },
-  [logHref]: {
-    load: async (token, signal) => {
-      const { total } = await api.operationLogs(
-        token,
-        new URLSearchParams({ page_size: "1" }),
-        signal
-      )
-      return { total }
-    },
-  },
-}
-
 const shortcutDescriptions: Record<string, string> = {
-  "/attachments": "文件、分组与存储策略",
-  "/s3-associations": "按月查看与恢复附件关联",
-  "/theme": "首页主题与外观预览",
-  "/icons": "查找站点菜单图标",
-  "/site-menus": "站点导航与层级",
-  "/open-applications": "应用与客户端配置",
-  "/jobs": "执行计划与运行记录",
-  "/users": "账号与角色分配",
-  "/roles": "角色与权限分配",
+  "/console/attachments": "文件、分组与存储策略",
+  "/console/s3-associations": "按月查看与恢复附件关联",
+  "/console/theme": "首页主题与外观预览",
+  "/console/icons": "查找站点菜单图标",
+  "/console/site-menus": "站点导航与层级",
+  "/console/open-applications": "应用与客户端配置",
+  "/console/jobs": "执行计划与运行记录",
+  "/console/users": "账号与角色分配",
+  "/console/roles": "角色与权限分配",
   [logHref]: "管理操作与执行结果",
-  "/login-logs": "登录来源与失败原因",
-  "/monitor": "运行状态与资源使用",
-  "/system-settings": "站点、注册与通知设置",
-  "/parameters": "自定义业务参数",
-  "/dict-types": "字典类型与选项",
+  "/console/login-logs": "登录来源与失败原因",
+  "/console/monitor": "运行状态与资源使用",
+  "/console/system-settings": "站点、注册与通知设置",
+  "/console/parameters": "自定义业务参数",
+  "/console/dict-types": "字典类型与选项",
 }
 
 const panelClass = "surface min-w-0 min-h-full p-3 @md/workspace:p-4"
@@ -140,7 +94,7 @@ export function Workspace({
   const stale = conflict || permissionsChanged
   const notice =
     draft && permissionsChanged
-      ? "工作台权限已变更，请重新加载最新布局后再编辑。"
+      ? "仪表盘权限已变更，请重新加载最新布局后再编辑。"
       : message
   const { confirmLeave, prompt } = useUnsavedChanges(dirty, saving, true)
   const device = mobile
@@ -153,6 +107,7 @@ export function Workspace({
   const rows = draft?.[device] ?? saved?.[device].widgets ?? []
   const allowed = availableWidgets(modules.map((m) => m.href))
   const visible = rows.filter(({ id }) => allowed.includes(id))
+  const gridRows = !draft ? workspaceGridRows(visible, device) : undefined
   function startEditing() {
     if (!saved) return
     setMessage("")
@@ -178,7 +133,7 @@ export function Workspace({
       const latest = await api.saveWorkspace(token, patch)
       setSaved(latest)
       setDraft(undefined)
-      setMessage("工作台布局已保存。")
+      setMessage("仪表盘布局已保存。")
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onExpired(token)
       else {
@@ -196,15 +151,14 @@ export function Workspace({
   const [revision, setRevision] = useState(0)
   const [response, setResponse] = useState<{
     key: string
-    summaries: Record<string, Summary | null>
+    summaries: Record<string, number>
   }>()
   const showMonitor = visible.some((row) => row.id === "monitor")
-  const requested = new Set(
-    visible
-      .map((row) => widgetInfo[row.id].href)
-      .filter((href) => Object.hasOwn(stats, href))
-  )
-  const moduleKey = [...requested].sort().join(",")
+  const moduleKey = visible
+    .filter(({ id }) => widgetInfo[id].category === "统计")
+    .map(({ id }) => id)
+    .sort()
+    .join(",")
   const requestKey = JSON.stringify([token, moduleKey, revision])
   const summaries =
     response?.key === requestKey ? response.summaries : undefined
@@ -215,32 +169,17 @@ export function Workspace({
   useEffect(() => {
     if (!moduleKey) return
     const controller = new AbortController()
-    const hrefs = moduleKey.split(",")
-    void Promise.allSettled(
-      hrefs.map((href) => stats[href].load(token, controller.signal))
-    ).then((results) => {
-      if (controller.signal.aborted) return
-      if (
-        results.some(
-          (item) =>
-            item.status === "rejected" &&
-            item.reason instanceof ApiError &&
-            item.reason.status === 401
-        )
-      ) {
-        onExpired(token)
-        return
+    void api.workspaceStats(token, moduleKey, controller.signal).then(
+      (summaries) => {
+        if (!controller.signal.aborted)
+          setResponse({ key: requestKey, summaries })
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) onExpired(token)
+        else setResponse({ key: requestKey, summaries: {} })
       }
-      setResponse({
-        key: requestKey,
-        summaries: Object.fromEntries(
-          results.map((item, index) => [
-            hrefs[index],
-            item.status === "fulfilled" ? item.value : null,
-          ])
-        ),
-      })
-    })
+    )
     return () => controller.abort()
   }, [moduleKey, onExpired, requestKey, token])
 
@@ -258,14 +197,18 @@ export function Workspace({
     if (item.id === "shortcuts") {
       const shortcuts = modules.filter((m) => !item.hidden?.includes(m.id))
       return (
-        <section className={cn(panelClass, "@container/shortcuts")}>
+        <section
+          className={cn(panelClass, "@container/shortcuts flex flex-col")}
+        >
           <div className={panelHeader}>
             <h2 className="font-semibold">快捷访问</h2>
           </div>
           {shortcuts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">暂无快捷访问项。</p>
+            <p className="m-auto text-sm text-muted-foreground">
+              暂无快捷访问项。
+            </p>
           ) : (
-            <div className="grid grid-cols-2 gap-1 @min-[15rem]/shortcuts:grid-cols-3 @min-[21rem]/shortcuts:grid-cols-4 @min-[36rem]/shortcuts:grid-cols-6">
+            <div className="grid grow grid-cols-2 content-evenly gap-1 @min-[15rem]/shortcuts:grid-cols-3 @min-[21rem]/shortcuts:grid-cols-4 @min-[33rem]/shortcuts:grid-cols-5">
               {shortcuts.map(({ href, label, icon: Icon }) => (
                 <PageLink
                   key={href}
@@ -273,8 +216,11 @@ export function Workspace({
                   title={shortcutDescriptions[href]}
                   className="group flex min-w-0 flex-col items-center gap-1.5 rounded-lg py-2 transition-colors hover:bg-muted/65 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  <span className="grid size-9 place-items-center rounded-lg bg-muted text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary">
-                    <Icon className="size-4" aria-hidden="true" />
+                  <span className="grid size-9 place-items-center rounded-lg bg-primary/7 text-primary group-hover:bg-primary/15 @min-[28rem]/shortcuts:size-11">
+                    <Icon
+                      className="size-4 @min-[28rem]/shortcuts:size-5"
+                      aria-hidden="true"
+                    />
                   </span>
                   <span className="max-w-full truncate text-sm">{label}</span>
                 </PageLink>
@@ -286,7 +232,7 @@ export function Workspace({
     }
     const { href, label } = widgetInfo[item.id]
     const Icon = modules.find((m) => m.href === href)?.icon
-    const summary = summaries?.[href]
+    const summary = summaries?.[item.id]
     return (
       <PageLink
         href={href}
@@ -301,9 +247,9 @@ export function Workspace({
           <h2 className="text-sm text-muted-foreground">{label}</h2>
           {busy ? (
             <Skeleton className="h-7 w-14" />
-          ) : summary ? (
+          ) : summary !== undefined ? (
             <span className="text-xl font-semibold wrap-anywhere tabular-nums @2xl/workspace:text-2xl">
-              {summary.total.toLocaleString()}
+              {summary.toLocaleString()}
             </span>
           ) : (
             <span className="text-sm text-destructive">读取失败</span>
@@ -316,7 +262,10 @@ export function Workspace({
     <section
       aria-busy={saving}
       inert={saving}
-      className="@container/workspace grid min-w-0 grid-cols-1 gap-5"
+      className={cn(
+        "@container/workspace flex min-w-0 flex-col gap-5",
+        gridRows && "grow"
+      )}
     >
       {draft ? (
         <WorkspaceToolbar
@@ -332,7 +281,7 @@ export function Workspace({
         />
       ) : (
         <PageHeader
-          title="工作台"
+          title="仪表盘"
           description={
             "欢迎回来，" + (account.display_name || account.username)
           }
@@ -400,9 +349,11 @@ export function Workspace({
       <div
         className={cn(
           "grid w-full min-w-0 grid-cols-12 gap-2.5",
+          gridRows && "grow",
           draft && device === "mobile" && "mx-auto max-w-[26rem]",
           draft && device === "tablet" && "mx-auto max-w-[51rem]"
         )}
+        style={{ gridTemplateRows: gridRows }}
       >
         {!saved && !error && <Skeleton className="col-span-full h-24" />}
         {saved && !visible.length && (
@@ -470,7 +421,7 @@ function RecentMessages({
   )
   return (
     <section
-      className={cn(panelClass, "@container/activity")}
+      className={cn(panelClass, "@container/activity flex flex-col")}
       aria-busy={!data && !error}
     >
       <div className={cn(panelHeader, "mb-0")}>
@@ -498,7 +449,10 @@ function RecentMessages({
       ) : !data ? (
         <Skeleton className="mt-3 h-12" />
       ) : !data.items.length ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">
+        <p className="flex grow flex-col items-center justify-center gap-3 py-8 text-sm text-muted-foreground">
+          <span className="grid size-14 place-items-center rounded-full bg-primary/7 text-primary">
+            <BellCheck className="size-6" aria-hidden="true" />
+          </span>
           暂无未读消息
         </p>
       ) : (
@@ -615,7 +569,7 @@ function ServiceSummary({
       )}
       <PageLink
         className="ml-auto flex items-center gap-1 font-medium text-primary hover:underline"
-        href="/monitor"
+        href="/console/monitor"
       >
         服务监控 <ArrowRight className="size-4" aria-hidden="true" />
       </PageLink>

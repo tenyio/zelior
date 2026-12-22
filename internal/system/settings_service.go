@@ -42,7 +42,7 @@ func (p SettingsService) Warm(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, scope := range []string{"home", "console"} {
+	for _, scope := range []string{"home", "console", "brand", "site"} {
 		if _, err := p.themes.Get(ctx, scope); err != nil && !errors.Is(err, ErrSettingNotFound) {
 			return err
 		}

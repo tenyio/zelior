@@ -45,10 +45,10 @@ pnpm --dir frontend dev
 
 ## Docker 部署
 
-镜像 `tenyon/zelior:0.0.2` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
+镜像 `tenyon/zelior:0.0.3` 在 `8090` 提供前端和同源 API，启动时自动执行迁移。生产环境使用现有 PostgreSQL 和 Redis，并关闭 Swagger。
 
 ```sh
-docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.2 -t tenyon/zelior:0.0.2 .
+docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.3 -t tenyon/zelior:0.0.3 .
 cp -n deploy/.env.example deploy/.env
 # 编辑 deploy/.env 后准备日志目录并启动。
 sudo install -d -m 0750 -o 65532 -g 65532 deploy/logs

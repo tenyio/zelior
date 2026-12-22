@@ -1,16 +1,16 @@
 import { Bell, BellRing, Monitor, UserRound } from "lucide-react"
 
 export const settingsSections = [
-  { id: "profile", href: "/settings", label: "个人资料", icon: UserRound },
+  { id: "profile", href: "/uc", label: "个人资料", icon: UserRound },
   {
     id: "notifications",
-    href: "/settings/notifications",
+    href: "/uc/notifications",
     label: "通知配置",
     icon: BellRing,
   },
   {
     id: "devices",
-    href: "/settings/devices",
+    href: "/uc/devices",
     label: "登录设备",
     icon: Monitor,
   },
@@ -18,7 +18,7 @@ export const settingsSections = [
 
 export const messagePage = {
   id: "messages",
-  href: "/settings/messages",
+  href: "/uc/messages",
   label: "消息",
   icon: Bell,
 } as const

@@ -27,7 +27,11 @@ const (
 	AttachmentGroupManage  = "content:attachment:group"
 	AttachmentPolicyManage = "content:attachment:policy"
 	MaxAttachmentSize      = 128 << 20
+	// The baseline seeds this identity before any custom policies can be added.
+	builtinLocalPolicyID = 1
 )
+
+var ErrBuiltinPolicy = errors.New("built-in storage policy cannot be deleted")
 
 type Attachment struct {
 	S3New      bool      `json:"s3_new,omitempty" gorm:"column:s3_new"`
@@ -48,6 +52,7 @@ type Attachment struct {
 	Version    int64     `json:"version"`
 }
 type AttachmentFolder struct {
+	Builtin    bool               `gorm:"-" json:"builtin,omitempty"`
 	Options    PolicyOptions      `gorm:"serializer:json" json:"options"`
 	Connection string             `json:"-"`
 	Custom     *StorageConnection `gorm:"-" json:"custom,omitempty"`
@@ -105,6 +110,7 @@ func (m Content) Library(ctx context.Context, actor auth.Account, f FileFilter) 
 		}
 		for i := range out.Policies {
 			p := &out.Policies[i]
+			p.Builtin = p.ID == builtinLocalPolicyID
 			p.Configured = p.Provider == "local"
 			if p.Connection != "" {
 				c, err := m.Storage.decode(p.Connection)
@@ -223,6 +229,9 @@ func (m Content) Folder(ctx context.Context, a auth.Account, req, op string, id 
 		}
 		if err := affected(tx.Raw("SELECT id FROM "+table+" WHERE id=? AND version=? FOR UPDATE", id, in.Version).Scan(new(int64))); err != nil {
 			return 0, err
+		}
+		if policy && id == builtinLocalPolicyID {
+			return 0, ErrBuiltinPolicy
 		}
 		if err := checkDefault(tx, policy, id); err != nil {
 			return 0, err

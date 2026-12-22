@@ -278,7 +278,7 @@ export function ThemeLibrary({
                   className="grid gap-3 rounded-lg border bg-canvas p-4 text-foreground"
                 >
                   <div className="flex items-center justify-between">
-                    <strong>工作台</strong>
+                    <strong>仪表盘</strong>
                     <span className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground">
                       新建
                     </span>

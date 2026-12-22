@@ -78,7 +78,7 @@ func validFooterIcon(icon string) bool {
 		return true
 	}
 	raw, err := url.PathUnescape(icon)
-	return err == nil && PublicAttachmentPath(raw) == icon
+	return err == nil && ExistingAttachmentPath(raw) == icon
 }
 
 func parseHomeTheme(value string) *HomeTheme {

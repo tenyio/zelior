@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ func TestSettingsAndCustomParameterIsolation(t *testing.T) {
 	backend := cache.Backend{Redis: f.client, Prefix: f.prefix}
 	peer := system.NewSettingsService(ctx, f.db, backend)
 	const path = "/api/v1/settings/parameters"
-	for _, endpoint := range []string{"parameters", "themes/home", "themes/console", "attachments", "notifications"} {
+	for _, endpoint := range []string{"parameters", "themes/home", "themes/console", "themes/brand", "attachments", "notifications"} {
 		req("GET", "/api/v1/settings/"+endpoint, nil, user, 403)
 	}
 	var response struct{ Data []system.BuiltinSetting }
@@ -146,4 +147,119 @@ func TestSettingsChannelSnapshot(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSiteBrand(t *testing.T) {
+	f, admin := newAdminFixture(t)
+	member := f.loginOperator(t)
+	req := f.requester(t)
+	const path = "/api/v1/settings/themes/brand"
+	peer := system.NewSettingsService(t.Context(), f.db, cache.Backend{Redis: f.client, Prefix: f.prefix})
+	if peer.Brand(t.Context()) != nil {
+		t.Fatal("unexpected brand settings")
+	}
+	var brand = system.BrandSettings{LoginLogo: "/files/logo.png", ConsoleLogo: "https://example.com/logo.svg", ConsoleDark: "/files/dark.png", CompactLogo: "/files/small.png", CompactDark: "/files/night.png", LogoSize: 88, ShowFooter: true, Footer: "<span>控制台页脚</span>"}
+	save := func(user string, version int, value system.BrandSettings, status int) {
+		t.Helper()
+		req("PUT", path, map[string]any{"version": version, "value": value}, user, status)
+	}
+	check := func(want system.BrandSettings, version int) {
+		t.Helper()
+		var result struct {
+			Data struct {
+				Version int
+				Value   system.BrandSettings
+			}
+		}
+		if err := json.Unmarshal(req("GET", path, nil, admin, 200).Body.Bytes(), &result); err != nil || result.Data.Version != version || result.Data.Value != want {
+			t.Fatalf("read brand: %+v", result)
+		}
+		var permissions struct{ Data accountAccess }
+		if err := json.Unmarshal(req("GET", "/api/v1/me/permissions", nil, member, 200).Body.Bytes(), &permissions); err != nil || permissions.Data.UISettings.Brand == nil || *permissions.Data.UISettings.Brand != want {
+			t.Fatal("console branding not refreshed")
+		}
+		public := req("GET", "/api/v1/setup/status", nil, "", 200).Body
+		var state struct{ Data setupState }
+		if err := json.Unmarshal(public.Bytes(), &state); err != nil || state.Data.LoginLogo != want.LoginLogo || strings.Contains(public.String(), "console_logo") || strings.Contains(public.String(), "footer") {
+			t.Fatalf("public projection: %s", public)
+		}
+		if got := peer.Brand(t.Context()); got == nil || *got != want {
+			t.Fatal("stale peer cache")
+		}
+	}
+	save(member, 0, brand, 403)
+	for _, url := range []string{"//example.org/logo", "javascript:bad", "data:image/png,stuff", "https://user@example.com/a", "#link"} {
+		bad := brand
+		bad.LoginLogo = url
+		save(admin, 0, bad, 400)
+	}
+	bad := brand
+	bad.LogoSize = 101
+	save(admin, 0, bad, 400)
+	bad = brand
+	bad.Footer = strings.Repeat("x", 4097)
+	save(admin, 0, bad, 400)
+	save(admin, 0, brand, 200)
+	check(brand, 1)
+	save(admin, 0, brand, 409)
+	save(admin, 1, brand, 200)
+	check(brand, 1)
+	var count int64
+	if err := f.db.Raw("SELECT count(*) FROM sys_config c JOIN sys_operation_log l ON c.id=l.target_id WHERE c.type='site' AND c.key='brand' AND l.target_type='CONFIG' AND l.result='SUCCESS'").Row().Scan(&count); err != nil || count != 1 {
+		t.Fatalf("brand audit count %d", count)
+	}
+	cleared := system.BrandSettings{LogoSize: 100}
+	save(admin, 1, cleared, 200)
+	check(cleared, 2)
+}
+
+func TestPublicSiteInfo(t *testing.T) {
+	f, admin := newAdminFixture(t)
+	member := f.loginOperator(t)
+	req := f.requester(t)
+	const path = "/api/v1/settings/themes/site"
+	peer := system.NewSettingsService(t.Context(), f.db, cache.Backend{Redis: f.client, Prefix: f.prefix})
+	info := system.SiteInfo{Title: "我的站点", Subtitle: "开发者主页", Logo: "/files/day.png", DarkLogo: "https://example.org/night.png", Favicon: "/files/favicon.ico"}
+	save := func(token string, version int, value any, status int) {
+		t.Helper()
+		req("PUT", path, map[string]any{"version": version, "value": value}, token, status)
+	}
+	check := func(want system.SiteInfo, version int) {
+		t.Helper()
+		var result struct {
+			Data struct {
+				Version int
+				Value   system.SiteInfo
+			}
+		}
+		if err := json.Unmarshal(req("GET", path, nil, admin, 200).Body.Bytes(), &result); err != nil || result.Data.Version != version || result.Data.Value != want {
+			t.Fatalf("bad site config: %+v", result)
+		}
+		var public struct{ Data setupState }
+		var access struct{ Data accountAccess }
+		if err := json.Unmarshal(req("GET", "/api/v1/setup/status", nil, "", 200).Body.Bytes(), &public); err != nil || public.Data.Site == nil || *public.Data.Site != want {
+			t.Fatal("stale public site")
+		}
+		if err := json.Unmarshal(req("GET", "/api/v1/me/permissions", nil, member, 200).Body.Bytes(), &access); err != nil || access.Data.UISettings.Site == nil || *access.Data.UISettings.Site != want {
+			t.Fatal("stale account site")
+		}
+		if got := peer.SiteInfo(t.Context()); got == nil || *got != want || peer.Brand(t.Context()) != nil {
+			t.Fatal("site cache or scope mismatch")
+		}
+	}
+	if peer.SiteInfo(t.Context()) != nil {
+		t.Fatal("unexpected defaults")
+	}
+	req("GET", path, nil, member, 403)
+	save(member, 0, info, 403)
+	for _, bad := range []any{system.SiteInfo{Title: "  "}, system.SiteInfo{Title: strings.Repeat("测", 81)}, system.SiteInfo{Title: "a", Subtitle: strings.Repeat("x", 161)}, system.SiteInfo{Title: "a", Logo: "//example.com"}, system.SiteInfo{Title: "a", DarkLogo: "javascript:bad"}, system.SiteInfo{Title: "a", Favicon: "data:image/png,foo"}, map[string]any{"title": "a", "footer": "x"}} {
+		save(admin, 0, bad, 400)
+	}
+	save(admin, 0, info, 200)
+	save(admin, 0, info, 409)
+	save(admin, 1, info, 200)
+	check(info, 1)
+	cleared := system.SiteInfo{Title: "新标题"}
+	save(admin, 1, cleared, 200)
+	check(cleared, 2)
 }

@@ -7,11 +7,12 @@ import { authMethods } from "./auth-methods"
 import { SMSFields, AuthMethod } from "./sms-fields"
 import { EmailFields } from "./email-fields"
 
-import { BrandIcon } from "@/components/shared/brand-icon"
+import { BrandIcon, BrandImage } from "@/components/shared/brand-icon"
 import { Button } from "@/components/ui/button"
 import { AuthField } from "./auth-field"
 
 type AuthPageProps = {
+  loginLogo?: string
   kind:
     | "loading"
     | "setup"
@@ -39,6 +40,7 @@ const titles = {
 }
 
 export function AuthPage({
+  loginLogo,
   kind,
   busy,
   error,
@@ -116,7 +118,13 @@ export function AuthPage({
       </div>
       <section aria-labelledby="title" className="w-full max-w-[26rem] min-w-0">
         <div className="mb-6 flex items-center justify-center gap-2.5 text-2xl font-semibold tracking-tight">
-          <BrandIcon /> Zelior
+          <BrandImage
+            sources={loginLogo ? [loginLogo] : []}
+            className="max-h-24 w-72 max-w-full object-contain"
+            alt="站点标志"
+          >
+            <BrandIcon /> Zelior
+          </BrandImage>
         </div>
         <div className="surface rounded-2xl p-6 shadow-lg shadow-primary/5 sm:p-8">
           <header className="mb-6">

@@ -28,23 +28,9 @@ export const settingsGroups: {
   group: string
   fields: SettingField[]
 }[] = [
-  {
-    id: "basic",
-    title: "基本设置",
-    group: "系统",
-    fields: [
-      {
-        key: "ui.app_name",
-        label: "后台名称",
-        hint: "登录后显示在侧栏顶部，最多 40 个字符。",
-      },
-      {
-        key: "ui.default_page_size",
-        label: "默认每页条数",
-        hint: "打开管理列表时显示的记录数。",
-      },
-    ],
-  },
+  { id: "site", title: "基本设置", group: "站点", fields: [] },
+  { id: "brand", title: "品牌信息", group: "站点", fields: [] },
+  { id: "homepage", title: "主题路由", group: "站点", fields: [] },
   {
     id: "registration",
     title: "登录与注册",
@@ -108,7 +94,24 @@ export const settingsGroups: {
   },
   { id: "notifications", title: "通知设置", group: "用户", fields: [] },
   { id: "attachments", title: "附件设置", group: "内容", fields: [] },
-  { id: "themes", title: "控制台主题", group: "外观", fields: [] },
+  {
+    id: "basic",
+    title: "控制台设置",
+    group: "控制台",
+    fields: [
+      {
+        key: "ui.app_name",
+        label: "后台名称",
+        hint: "登录后显示在侧栏顶部，最多 40 个字符。",
+      },
+      {
+        key: "ui.default_page_size",
+        label: "默认每页条数",
+        hint: "打开管理列表时显示的记录数。",
+      },
+    ],
+  },
+  { id: "themes", title: "控制台主题", group: "控制台", fields: [] },
 ]
 
 export function filterSettings(input: string) {
@@ -116,6 +119,25 @@ export function filterSettings(input: string) {
   const category = settingsGroups.filter((section) => section.group === query)
   if (category.length) return category
   return settingsGroups.flatMap((section) => {
+    if (
+      section.id === "site" &&
+      "站点标题 站点副标题 浅色主题 logo 深色主题 logo favicon 浏览器图标 网站图标".includes(
+        query
+      )
+    )
+      return [section]
+    if (
+      section.id === "brand" &&
+      "登录页 logo 控制台 logo 大小 深色 小尺寸 折叠 显示控制台页脚信息 自定义页脚信息".includes(
+        query
+      )
+    )
+      return [section]
+    if (
+      section.id === "homepage" &&
+      "开启首页 公开首页 首页设置 首页主题 仪表盘 home_enabled".includes(query)
+    )
+      return [section]
     const aliases =
       section.id === "registration"
         ? "允许注册的邮箱域名列表 邮箱后缀 sys_email_domain 注册设置 短信注册 短信登录 手机号找回密码 短信验证码找回密码 密码重置"

@@ -5,6 +5,7 @@ export type NavigationLink = {
   href: string
   label: string
   searchLabel?: string
+  tabs?: NavigationLink[]
   icon?: LucideIcon
 }
 
@@ -14,6 +15,7 @@ export type NavigationNode =
       id: string
       label: string
       icon?: LucideIcon
+      landing?: NavigationLink
       children: NavigationNode[]
     }
 
@@ -26,7 +28,8 @@ export type NavigationSearchGroup = {
 export function containsPage(node: NavigationNode, href: string): boolean {
   return "href" in node
     ? node.href === href
-    : node.children.some((child) => containsPage(child, href))
+    : node.landing?.href === href ||
+        node.children.some((child) => containsPage(child, href))
 }
 
 export function navigationSearchGroups(nodes: NavigationNode[]) {
@@ -36,7 +39,7 @@ export function navigationSearchGroups(nodes: NavigationNode[]) {
     for (const item of items) {
       if ("children" in item) {
         visit(
-          item.children,
+          item.landing ? [item.landing, ...item.children] : item.children,
           item.id,
           label ? `${label} / ${item.label}` : item.label
         )
@@ -45,7 +48,7 @@ export function navigationSearchGroups(nodes: NavigationNode[]) {
           group = { id, label, items: [] }
           groups.push(group)
         }
-        group.items.push(item)
+        group.items.push(...(item.tabs ?? [item]))
       }
     }
   }

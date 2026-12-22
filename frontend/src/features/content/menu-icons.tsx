@@ -110,7 +110,7 @@ export const menuIcons = [
   },
   {
     id: "layout-dashboard",
-    label: "工作台",
+    label: "仪表盘",
     group: "常用",
     Icon: LayoutDashboard,
     keywords: "仪表盘",

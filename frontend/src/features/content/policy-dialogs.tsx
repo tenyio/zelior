@@ -17,6 +17,7 @@ import {
   DropdownMenuItem as Action,
 } from "@/components/ui/dropdown-menu"
 import { RecordDialog, RecordForm } from "@/components/shared/record-dialog"
+import { SecretField } from "@/components/shared/secret-field"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { request, ApiError } from "@/lib/http"
@@ -119,16 +120,18 @@ export function PolicyList({
                     <Pencil />
                     重命名
                   </Action>
-                  <Action
-                    disabled={row.count > 0}
-                    variant="destructive"
-                    onSelect={() =>
-                      open({ mode: "remove-folder", policy: true, row })
-                    }
-                  >
-                    <Trash2 />
-                    {row.count ? "含有附件，无法删除" : "删除"}
-                  </Action>
+                  {!row.builtin && (
+                    <Action
+                      disabled={row.count > 0}
+                      variant="destructive"
+                      onSelect={() =>
+                        open({ mode: "remove-folder", policy: true, row })
+                      }
+                    >
+                      <Trash2 />
+                      {row.count ? "含有附件，无法删除" : "删除"}
+                    </Action>
+                  )}
                 </More>
               </div>
             )
@@ -405,23 +408,18 @@ export function PolicyEditor({
                   </p>
                 )}
                 {(["access_key", "secret_key"] as const).map((k) => (
-                  <Field
+                  <SecretField
                     key={k}
                     label={
                       k === "access_key" ? "Access Key ID" : "Access Key Secret"
                     }
-                  >
-                    <Input
-                      name={k}
-                      type="password"
-                      required={needsKeys}
-                      autoComplete="new-password"
-                      maxLength={k === "access_key" ? 256 : 512}
-                      placeholder={
-                        needsKeys ? "请输入" : "两项均留空则保留原密钥"
-                      }
-                    />
-                  </Field>
+                    name={k}
+                    required={needsKeys}
+                    maxLength={k === "access_key" ? 256 : 512}
+                    placeholder={
+                      needsKeys ? "请输入" : "两项均留空则保留原密钥"
+                    }
+                  />
                 ))}
                 <div className="grid min-w-0 gap-4 sm:grid-cols-2">
                   <Field label="Region">

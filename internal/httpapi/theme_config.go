@@ -24,7 +24,7 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 	// @Tags 系统设置
 	// @Security BearerAuth
 	// @Produce json
-	// @Param scope path string true "主题范围" Enums(home,console)
+	// @Param scope path string true "主题范围" Enums(home,console,brand,site)
 	// @Success 200 {object} swaggerData{data=system.ThemeConfig} "未配置时 value 为 null"
 	// @Failure 400 {object} apiErrorResponse "配置无效"
 	// @Failure 401 {object} apiErrorResponse "会话失效"
@@ -43,7 +43,7 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 	// @Security BearerAuth
 	// @Produce json
 	// @Accept json
-	// @Param scope path string true "主题范围" Enums(home,console)
+	// @Param scope path string true "主题范围" Enums(home,console,brand,site)
 	// @Param body body themeConfigRequest true "当前版本与完整主题"
 	// @Success 200 {object} swaggerData{data=system.ThemeConfig} "保存成功"
 	// @Failure 400 {object} apiErrorResponse "配置无效"
@@ -62,6 +62,9 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 		}
 		data, err := s.Settings.SaveThemeConfig(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), c.Param("scope"), *input.Version, input.Value)
 		if !settingsError(c, err) {
+			if c.Param("scope") == "home" {
+				s.Auth.NotifyAccessChanges(c.Request.Context())
+			}
 			c.JSON(200, gin.H{"data": data})
 		}
 	}))
@@ -88,6 +91,7 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 		}
 		data, err := s.Settings.SetHomeEnabled(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), input.Version, *input.Enabled)
 		if !settingsError(c, err) {
+			s.Auth.NotifyAccessChanges(c.Request.Context())
 			c.JSON(200, gin.H{"data": data})
 		}
 	}))

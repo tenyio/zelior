@@ -95,6 +95,7 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 		return err
 	}
 	services.Users.Codes = verification.Service{Redis: client, Prefix: cfg.Redis.Prefix, Secret: services.Auth.Key}
+	jobs.Stats = services.Users.Stats
 	services.Jobs = jobs
 	services.OpenRegistry = openplatform.Registry{DB: db, Development: cfg.IsDevelopment()}
 	if cfg.OpenPlatform.Issuer != "" {

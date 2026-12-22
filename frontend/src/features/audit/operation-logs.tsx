@@ -1,4 +1,5 @@
 import { AdminList, ListSearch } from "@/components/shared/admin-list"
+import { LogNavigation } from "./log-navigation"
 import { AuditResult } from "./audit-result"
 import { RecordDetails } from "@/components/shared/record-dialog"
 import { useAuditList } from "./use-audit-list"
@@ -65,7 +66,8 @@ export function OperationLogs({
 
   return (
     <AdminList
-      title="操作日志"
+      title="日志管理"
+      navigation={<LogNavigation active="operation-logs" can={can} />}
       entity="操作日志"
       {...list}
       empty="没有符合条件的操作日志。"

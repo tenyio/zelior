@@ -1,17 +1,8 @@
 import { useSyncExternalStore } from "react"
-import { legacySettingsLink } from "./console-menu"
-
-function currentPage() {
-  const url = new URL(window.location.href)
-  const target = legacySettingsLink(url)
-  if (!target) return url
-  window.history.replaceState(window.history.state, "", target)
-  return target
-}
 
 // Only publish accepted navigation events. A blocked history traversal may
 // change the browser URL before the original entry has been restored.
-let page = currentPage()
+let page = new URL(window.location.href)
 
 let index = history.state?.pageIndex ?? 0
 let pendingStep = 0
@@ -48,7 +39,7 @@ function sync(event: Event) {
     }
   }
   pendingStep = acceptedStep = 0
-  page = currentPage()
+  page = new URL(window.location.href)
   index = next
   listeners.forEach((notify) => notify())
 }

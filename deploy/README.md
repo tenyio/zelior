@@ -1,6 +1,6 @@
 # Zelior Docker 生产部署
 
-当前发布镜像为 `tenyon/zelior:0.0.2`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
+当前发布镜像为 `tenyon/zelior:0.0.3`。它包含 Go 服务、前端静态资源和 PostgreSQL 迁移。启动时先在 PostgreSQL 迁移锁下应用待执行的迁移，再由同一个容器在 `8090` 提供首页、同源 API 和健康探针。PostgreSQL 和 Redis 使用现有实例。
 
 ## 配置
 
@@ -8,7 +8,7 @@
 
 | 变量 | 用途 |
 | --- | --- |
-| `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:0.0.2`，也可填写带仓库地址的完整镜像标签 |
+| `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:0.0.3`，也可填写带仓库地址的完整镜像标签 |
 | `ZELIOR_DATA_NETWORK` | PostgreSQL 和 Redis 所在的外部 Docker 网络 |
 | `ZELIOR_DATABASE_URL` | PostgreSQL 连接串 |
 | `ZELIOR_JWT_SECRET` | 至少 32 字节的随机签名密钥，同时用于派生凭据加密密钥，各实例保持一致并单独备份 |
@@ -51,21 +51,21 @@
 
 ## 构建与启动
 
-在构建机的仓库根目录执行以下命令。示例使用 `0.0.2`，自行构建其他版本时请同时修改镜像标签和 `ZELIOR_VERSION` 构建参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
+在构建机的仓库根目录执行以下命令。示例使用 `0.0.3`，自行构建其他版本时请同时修改镜像标签和 `ZELIOR_VERSION` 构建参数。构建目标架构需要与服务器匹配。运行镜像使用 `scratch`，Docker 健康检查通过 `zelior healthcheck` 请求本机 `/health/ready`。
 
 Go 和 Node 构建阶段固定了基础镜像摘要，已有相同内容时可复用本地缓存。升级构建环境时同步核对版本与镜像摘要。发布前对实际目标平台运行 `govulncheck ./cmd/zelior`、`pnpm --dir frontend audit` 和下方镜像扫描。扫描失败或无法连接漏洞库时先核实原因。
 
 ```sh
-docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.2 -t tenyon/zelior:0.0.2 .
+docker build -f deploy/Dockerfile --build-arg ZELIOR_VERSION=0.0.3 -t tenyon/zelior:0.0.3 .
 mkdir -p deploy/artifacts
-docker scout cves local://tenyon/zelior:0.0.2 --exit-code
-docker save --output deploy/artifacts/tenyon-zelior-0.0.2-linux-amd64.tar tenyon/zelior:0.0.2
+docker scout cves local://tenyon/zelior:0.0.3 --exit-code
+docker save --output deploy/artifacts/tenyon-zelior-0.0.3-linux-amd64.tar tenyon/zelior:0.0.3
 ```
 
 将镜像归档、`deploy/compose.yaml` 和填好的 `deploy/.env` 放到服务器对应位置。升级时，将已有 `.env` 的 `ZELIOR_IMAGE` 更新为新镜像标签。如需改用其他配置文件，调整 `--env-file` 参数。在 Linux 服务器上先创建日志目录，并让容器的 UID 65532 拥有写权限。
 
 ```sh
-docker load --input tenyon-zelior-0.0.2-linux-amd64.tar
+docker load --input tenyon-zelior-0.0.3-linux-amd64.tar
 sudo install -d -m 0750 -o 65532 -g 65532 deploy/logs
 docker compose --env-file deploy/.env -f deploy/compose.yaml up --wait --wait-timeout 120
 docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
@@ -75,14 +75,18 @@ docker compose --env-file deploy/.env --file deploy/compose.yaml ps -a
 
 升级前核对[迁移历史与备份要求](../migrations/README.md)。Compose 使用只读根文件系统、移除所有 Linux capabilities 并禁止提权。`/app/logs` 必须单独挂载可写目录，部署前检查 UID 65532 的写权限。已有 `.env` 指定的镜像优先于默认标签。
 
-Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷新、`/api/v1/setup/status` 和 `/health/ready`。访问 `/swagger/index.html` 与 `/swagger/doc.json` 均应返回 `404`。
+Zelior 容器应处于 `healthy`。通过域名验证首页、`/console` 和 `/uc/messages` 刷新、`/api/v1/setup/status` 和 `/health/ready`。访问 `/swagger/index.html` 与 `/swagger/doc.json` 均应返回 `404`。
 
 生产镜像默认使用 `ZELIOR_ACTIVE=prod`，标准 Go 构建排除了 Swagger。前端页面回退也保留 `/swagger/` 的 `404` 行为。本地接口联调使用带 `devdocs` 标签的宿主机开发进程，并设置 `active = "local"` 或 `active = "dev"`。
+
+### 0.0.3 页面地址变更
+
+控制台使用 `/console`，个人中心使用 `/uc`。旧页面地址不再跳转，请更新收藏夹、站点菜单、快捷导航和底部链接。升级前核对 `site_attachment.public_path` 中与新页面同名的无扩展名附件。图片和下载请求仍能按原路径读取。在浏览器地址栏直接访问同名地址会进入页面，需重新复制附件分享链接或在站内附件地址加上 `?attachment=1`。新上传不能占用这些页面地址。
 
 ### 00065 系统设置与自定义参数升级及回退
 
 1. 停止所有旧版实例的写入，备份 PostgreSQL（例如 `pg_dump -Fc`）、附件和配置密钥。保留旧镜像与备份，在隔离空库中试恢复并核对设置。新旧版本的配置和凭据存储不同，不能混跑。所有实例沿用原 `ZELIOR_JWT_SECRET`。使用过独立存储密钥的部署请先按[凭据升级说明](../docs/email.md)处理旧密文，再移除旧环境变量 `ZELIOR_STORAGE_KEY` 和 TOML 的 `attachments.storage_key`。遗留的 TOML 字段会导致配置校验失败。
-2. 启动新版执行迁移。核对 `sys_config` 中的 `site/home_enabled`、`theme` 和 `console` 各组，以及访客首页、登录页和主题编辑器。未保存过的主题沿用内置默认值。检查 `attachment/upload`、`notification`、`user/registration`、`auth` 和 `console/basic` 的设置，验证上传、注册、通知渠道的密钥状态以及设置保存后的缓存更新。确认 `/parameters` 只显示自定义参数，普通参数管理员无法访问 `/system-settings`。依赖旧参数接口读取内置项的客户端需改用超级管理员设置接口。
+2. 启动新版执行迁移。核对 `sys_config` 中的 `site/home_enabled`、`theme` 和 `console` 各组，以及访客首页、登录页和主题编辑器。未保存过的主题沿用内置默认值。检查 `attachment/upload`、`notification`、`user/registration`、`auth` 和 `console/basic` 的设置，验证上传、注册、通知渠道的密钥状态以及设置保存后的缓存更新。确认 `/console/parameters` 只显示自定义参数，普通参数管理员无法访问 `/console/system-settings`。依赖旧参数接口读取内置项的客户端需改用超级管理员设置接口。
 3. 如需回退，停新版，另存升级后的数据。将升级前备份用 `pg_restore --exit-on-error` 恢复到另一个空库，配套原附件、密钥和干净的独立 Redis，再用旧镜像指向恢复库。检查登录、角色、主题和附件后切换流量。恢复点之后的写入需另行核对和补录。禁止直接将旧镜像接到 00065 库或修改 Goose 版本号。
 
 ### 仅限 00062 同基线的 0.0.2 与 0.0.3 Beta 版首页兼容性

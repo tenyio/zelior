@@ -68,6 +68,9 @@ func (m Content) AttachmentLinks(ctx context.Context, actor auth.Account, ids []
 	links := make(map[int64]string, len(rows))
 	for _, row := range rows {
 		links[row.ID] = row.Domain + row.PublicPath
+		if row.Domain == "" && AccountPage(row.PublicPath) {
+			links[row.ID] += "?attachment=1"
+		}
 	}
 	return links, nil
 }

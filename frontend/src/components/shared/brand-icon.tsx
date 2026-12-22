@@ -1,3 +1,50 @@
+import { useState, type ReactNode, type CSSProperties } from "react"
+
+export function BrandImage({
+  sources,
+  alt,
+  className,
+  style,
+  children,
+}: {
+  sources: string[]
+  alt: string
+  className: string
+  style?: CSSProperties
+  children: ReactNode
+}) {
+  return (
+    <ImageFallback
+      key={JSON.stringify(sources)}
+      sources={sources}
+      alt={alt}
+      className={className}
+      style={style}
+    >
+      {children}
+    </ImageFallback>
+  )
+}
+
+function ImageFallback({
+  sources,
+  children,
+  ...props
+}: Parameters<typeof BrandImage>[0]) {
+  const [index, setIndex] = useState(0)
+  const src = sources[index]
+  if (!src) return children
+  return (
+    <img
+      {...props}
+      key={src}
+      src={src}
+      referrerPolicy="no-referrer"
+      onError={() => setIndex(index + 1)}
+    />
+  )
+}
+
 export function BrandIcon() {
   return (
     <span
