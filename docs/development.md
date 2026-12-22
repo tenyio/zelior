@@ -1,6 +1,12 @@
 # 开发验证
 
-每次推送到 `dev` 或 `main`，[Verify](https://github.com/tenyio/zelior/actions/workflows/verify.yml) 都会在独立运行器上启动临时 PostgreSQL、Redis 和 MinIO，执行下方的 `release` 验证。镜像仅在运行器内构建。正式版和 Beta 版由[发布工作流](../deploy/README.md#github-发布)单独推送到 Docker Hub，Beta 版不更新 `latest`。
+[Verify](https://github.com/tenyio/zelior/actions/workflows/verify.yml) 在 `dev` 和 `main` 上并行执行以下检查，最后由 `verify` 汇总所需任务的结果。分支验证不推送镜像。
+
+- `backend` 运行 `node scripts/verify.mjs backend`。每次新建隔离的 PostgreSQL、Redis 和 MinIO，执行 Go 构建、vet、全部测试、迁移及 devdocs 路由契约。保留发布级必测用例和零跳过要求。
+- `frontend` 运行 `node scripts/verify.mjs frontend`。执行工作流复用测试、前端行为测试、类型检查回归、lint 和生产构建，包含类型检查与分包大小检查。
+- `main` 还并行调用 [Build](../.github/workflows/docker.yml) 构建 Linux amd64 镜像并检查非 root 用户。BuildKit 通过 GitHub Actions 缓存复用构建层。正式版、Beta 版和手动检查继续执行[发布流程](../deploy/README.md#github-发布)的镜像扫描。
+
+两个分支推送相同提交时，按提交和任务串行核对前后端结果。仅当另一个分支的 Verify 推送记录具有相同 SHA 且对应任务和实际检查步骤均成功，才复用该结果。复用记录链接到原始任务，不再作为下一次复用依据。查询失败时本地执行该任务。手动重跑会重新执行所选任务。镜像构建独立于测试结果复用。
 
 在仓库根目录运行。先按 [README](../README.md) 安装 Go、Node.js、pnpm 和前端依赖。历史对照见[验证基线](verification-baseline.md)。
 
@@ -36,7 +42,7 @@ pnpm --dir frontend build
 
 ## 隔离发布验证
 
-release 需要临时 PostgreSQL、Redis 和 MinIO，MinIO 仅用于附件集成测试。测试 Compose 默认使用阿里云上的 `tenyon/minio`，可用 `ZELIOR_TEST_MINIO_IMAGE` 覆盖。按下方示例设置测试地址、桶名与临时凭据。按需配置 `ZELIOR_TEST_REDIS_PASSWORD`。仅使用可丢弃的隔离服务，脚本无法自动判断地址所属环境。
+release 和 backend 需要临时 PostgreSQL、Redis 和 MinIO，MinIO 仅用于附件集成测试。测试 Compose 默认使用阿里云上的 `tenyon/minio`，可用 `ZELIOR_TEST_MINIO_IMAGE` 覆盖。按下方示例设置测试地址、桶名与临时凭据。按需配置 `ZELIOR_TEST_REDIS_PASSWORD`。仅使用可丢弃的隔离服务，脚本无法自动判断地址所属环境。
 
 也可使用以下 PowerShell 示例。需要 Docker 引擎、Compose 和镜像访问权限。每次创建随机项目、临时存储和本机随机端口。请在新的 PowerShell 窗口执行，结束后关闭窗口。
 

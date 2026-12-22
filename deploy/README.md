@@ -34,14 +34,16 @@
 
 ## GitHub 发布
 
-在 `tenyio/zelior` 的 Actions Secrets 中配置 `DOCKERHUB_TOKEN`，使用 Docker Hub 账号 `tenyon` 的专用读写令牌。在 GitHub Releases 从已验证的 main 提交发布正式版或 Beta 版。
+在 `tenyio/zelior` 的 Actions Secrets 中配置 `DOCKERHUB_TOKEN`，使用 Docker Hub 账号 `tenyon` 的专用读写令牌。在 GitHub Releases 从已验证的 main 提交发布正式版或 Beta 版。标题只填版本号，Git 标签保留前缀 `v`。例如标题 `0.0.3` 对应标签 `v0.0.3`，标题 `0.0.3-beta.2` 对应标签 `v0.0.3-beta.2`。
 
-[Build](https://github.com/tenyio/zelior/actions/workflows/docker.yml) 构建 Linux amd64 镜像，检查非 root 用户并用 Trivy 扫描。发现高危、严重漏洞或扫描失败时停止发布。
+[Build](https://github.com/tenyio/zelior/actions/workflows/docker.yml) 在发布和手动检查时构建 Linux amd64 镜像，检查非 root 用户并用 Trivy 扫描。发现高危、严重漏洞或扫描失败时停止发布。
 
 | GitHub Release | Docker Hub 标签 | 更新 `latest` |
 | --- | --- | --- |
 | 正式版 `vX.Y.Z` | `tenyon/zelior:X.Y.Z` | 仅 GitHub 最新正式版 |
 | 标记为预发布的 `vX.Y.Z-beta.N` | `tenyon/zelior:X.Y.Z-beta.N` | 否 |
+
+`main` 的 Verify 也会调用同一工作流，只构建并检查镜像运行用户，不登录 Docker Hub。镜像构建共用 BuildKit 的 GitHub Actions 层缓存。
 
 其他预发布版跳过。测试 Beta 时请显式指定版本，例如 `docker pull tenyon/zelior:0.0.3-beta.1`。Compose 部署可设置 `ZELIOR_IMAGE=tenyon/zelior:0.0.3-beta.1`，默认仍使用稳定版。
 

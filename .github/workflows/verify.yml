@@ -6,9 +6,13 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  verify:
+  backend:
+    concurrency:
+      group: verify-backend-${{ github.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -17,17 +21,21 @@ jobs:
           persist-credentials: false
           # Upgrade tests read the immutable pre-baseline SQL from Git.
           fetch-depth: 0
+      - name: Check matching backend result
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/reuse-check.mjs
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: steps.previous.outputs.reuse != 'true'
         with:
           go-version-file: go.mod
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.previous.outputs.reuse != 'true'
         with:
           node-version: 24.24.0
-      - name: Install frontend dependencies
-        run: |
-          npm install --global pnpm@11.29.1
-          pnpm --dir frontend install --frozen-lockfile
-      - name: Test with isolated PostgreSQL, Redis and MinIO and build image
+      - name: Run backend checks
+        if: steps.previous.outputs.reuse != 'true'
         run: |
           export ZELIOR_TEST_PG_PASSWORD="$(openssl rand -hex 24)"
           export ZELIOR_TEST_MINIO_ACCESS_KEY=zelior-test
@@ -41,4 +49,56 @@ jobs:
           export ZELIOR_TEST_DATABASE_URL="postgres://postgres:$ZELIOR_TEST_PG_PASSWORD@$pg/zelior_test?sslmode=disable"
           export ZELIOR_TEST_REDIS_ADDR="$redis"
           export ZELIOR_TEST_MINIO_ENDPOINT="http://$("${compose[@]}" port minio 9000)"
-          node scripts/verify.mjs release
+          node scripts/verify.mjs backend
+
+  frontend:
+    concurrency:
+      group: verify-frontend-${{ github.sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check matching frontend result
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/reuse-check.mjs
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.previous.outputs.reuse != 'true'
+        with:
+          node-version: 24.24.0
+      - name: Install frontend dependencies
+        if: steps.previous.outputs.reuse != 'true'
+        run: |
+          npm install --global pnpm@11.29.1
+          pnpm --dir frontend install --frozen-lockfile
+      - name: Run frontend checks
+        if: steps.previous.outputs.reuse != 'true'
+        run: node scripts/verify.mjs frontend
+
+  image:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/docker.yml
+
+  # Keep the original required check and fail if any required job was skipped.
+  verify:
+    if: always()
+    needs: [backend, frontend, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all branch checks
+        env:
+          BACKEND: ${{ needs.backend.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          IMAGE: ${{ needs.image.result }}
+        run: |
+          [[ "$BACKEND" == success && "$FRONTEND" == success ]]
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            [[ "$IMAGE" == success ]]
+          else
+            [[ "$IMAGE" == skipped ]]
+          fi

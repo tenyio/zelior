@@ -2,19 +2,19 @@ import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
 const profile = process.argv[2]
-if (!["quick", "standard", "release"].includes(profile) || process.argv.length !== 3) {
-  console.error("Usage: node scripts/verify.mjs quick|standard|release")
+if (!["quick", "standard", "release", "backend", "frontend"].includes(profile) || process.argv.length !== 3) {
+  console.error("Usage: node scripts/verify.mjs quick|standard|release|backend|frontend")
   process.exit(2)
 }
 
 const root = fileURLToPath(new URL("../", import.meta.url))
-const release = profile === "release"
+const isolated = profile === "release" || profile === "backend"
 const env = { ...process.env }
-if (release) {
+if (isolated) {
   for (const key of ["ZELIOR_TEST_DATABASE_URL", "ZELIOR_TEST_REDIS_ADDR", "ZELIOR_TEST_MINIO_ENDPOINT",
     "ZELIOR_TEST_MINIO_ACCESS_KEY", "ZELIOR_TEST_MINIO_SECRET_KEY", "ZELIOR_TEST_MINIO_BUCKET"]) {
     if (!env[key]?.trim()) {
-      console.error("FAIL release requires " + key + " for isolated PostgreSQL, Redis and MinIO. See docs/development.md")
+      console.error("FAIL " + profile + " requires " + key + " for isolated PostgreSQL, Redis and MinIO. See docs/development.md")
       process.exit(1)
     }
   }
@@ -64,18 +64,18 @@ function goTests(args, required) {
   for (const id of required) {
     if (!passed.has(id)) throw Error("Required test did not pass: " + id)
   }
-  if (release && skipped.length) throw Error("Skipped tests in release profile")
+  if (isolated && skipped.length) throw Error("Skipped tests in " + profile + " profile")
 }
 
 const frontend = script => run("pnpm", ["--dir", "frontend", "run", script])
-try {
-  if (release) run("docker", ["version", "--format", "{{.Server.Version}}"])
+function checkBackend() {
+  if (isolated) run("docker", ["version", "--format", "{{.Server.Version}}"])
   if (profile !== "quick") {
     run("go", ["build", "./..."])
     run("go", ["vet", "./..."])
   }
   const required = ["zelior/internal/httpapi.TestSwaggerExcludedFromReleaseBuild"]
-  if (release) {
+  if (isolated) {
     for (const test of ["TestS3Associations", "TestBusinessCacheAcrossInstances", "TestSiteMenus", "TestAttachmentLibrary", "TestSiteSettings", "TestSMSAccounts", "TestSMSAccountPolicies", "TestSMSRecovery", "TestSMSRecoveryEligibility", "TestUploadSettingsMatrix", "TestDefaultPolicyEdits", "TestNotificationSettingsMatrix", "TestSMTPOverride", "TestMigrationUpgrade", "TestEmailActivation", "TestEmailAccounts", "TestVerificationConsumption", "TestAuthenticationFlow", "TestOpenApplicationCascade",
       "TestOpenAuthorizationCodeRedis", "TestParameters", "TestTypedParameters", "TestDictionaries", "TestMonitorAndJobs"]) {
       required.push("zelior/internal/httpapi." + test)
@@ -84,20 +84,31 @@ try {
       "zelior/internal/core/cache.TestSharedContract", "zelior/internal/core/cache.TestConcurrentContract")
   }
   goTests(["./..."], required)
+  if (profile !== "quick") {
+    // Only run the tagged contract once. The integration suite needs a fresh database.
+    goTests(["-tags=devdocs", "-run", "^TestSwaggerRouteCoverage$", "./internal/httpapi"],
+      ["zelior/internal/httpapi.TestSwaggerRouteCoverage"])
+  }
+}
+
+function checkFrontend() {
+  run("node", ["--test", "scripts/reuse-check.test.mjs"])
   frontend("test")
   if (profile === "quick") {
     frontend("typecheck")
   } else {
-    // Only run the tagged contract once. The integration suite needs a fresh database.
-    goTests(["-tags=devdocs", "-run", "^TestSwaggerRouteCoverage$", "./internal/httpapi"],
-      ["zelior/internal/httpapi.TestSwaggerRouteCoverage"])
     frontend("test:typecheck")
     frontend("lint")
     frontend("build")
   }
-  if (release) run("docker", ["build", "-f", "deploy/Dockerfile", "."])
+}
+
+try {
+  if (profile !== "frontend") checkBackend()
+  if (profile !== "backend") checkFrontend()
+  if (profile === "release") run("docker", ["build", "-f", "deploy/Dockerfile", "."])
   console.log("PASS", profile)
-  if (!release) console.log("Release readiness not verified.")
+  if (profile !== "release") console.log("Release readiness not verified.")
 } catch (error) {
   console.error("FAIL", profile, error.message)
   process.exitCode = 1
