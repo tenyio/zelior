@@ -136,6 +136,15 @@ func TestSiteSettings(t *testing.T) {
 }
 
 // An in-process loopback SMTP sink exercises the live override without delivering mail.
+func (f *integrationFixture) checkNotifierAudit(t *testing.T, rec *httptest.ResponseRecorder, want string) {
+	t.Helper()
+	var results []string
+	err := f.db.Raw("SELECT result FROM sys_operation_log WHERE request_id=? AND target_type='NOTIFIER_TEST_REQUEST' ORDER BY id", rec.Header().Get("X-Request-ID")).Scan(&results).Error
+	if err != nil || len(results) != 1 || results[0] != want {
+		t.Fatalf("notification test audit: got %v, want only %s, error %v", results, want, err)
+	}
+}
+
 func TestSMTPOverride(t *testing.T) {
 	f, admin := newAdminFixture(t)
 	req := f.requester(t)
@@ -174,7 +183,7 @@ func TestSMTPOverride(t *testing.T) {
 	settings := map[string]any{"version": 1, "enabled": true, "mode": "local", "host": "127.0.0.1", "port": listener.Addr().(*net.TCPAddr).Port, "from": "test@example.test", "name": "Example"}
 	req("PUT", url, settings, admin, 204)
 	test := map[string]any{"version": 2}
-	req("POST", url+"/test", test, admin, 204)
+	f.checkNotifierAudit(t, req("POST", url+"/test", test, admin, 204), "SUCCESS")
 	select {
 	case msg := <-body:
 		if !strings.Contains(msg, "Example") || !strings.Contains(msg, "To: test@example.test\n") || !strings.Contains(msg, "测试邮件") {
@@ -186,7 +195,7 @@ func TestSMTPOverride(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req("POST", url+"/test", test, admin, 503)
+	f.checkNotifierAudit(t, req("POST", url+"/test", test, admin, 503), "FAILURE")
 	req("PUT", url, map[string]any{"version": 2, "server_default": true}, admin, 204)
 	req("POST", url+"/test", test, admin, 409)
 	test["version"] = 3
@@ -462,7 +471,9 @@ func TestNotificationSettingsMatrix(t *testing.T) {
 	req("POST", sms+"/test", map[string]int{"version": 2}, admin, 400)
 	req("POST", sms+"/test", destination, admin, 409)
 	destination["version"] = 2
-	req("POST", sms+"/test", destination, admin, 204)
+	f.checkNotifierAudit(t, req("POST", sms+"/test", map[string]any{"version": 2, "destination": "bad"}, admin, 400), "FAILURE")
+	f.checkNotifierAudit(t, req("POST", sms+"/test", destination, admin, 204), "SUCCESS")
+	f.checkNotifierAudit(t, req("POST", sms+"/test", destination, admin, 429), "FAILURE")
 	if len(f.smsCode) != 4 {
 		t.Fatal("test message length")
 	}

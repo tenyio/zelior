@@ -56,6 +56,7 @@ type integrationFixture struct {
 	service               *auth.Service
 	router                http.Handler
 	parameters            system.Parameters
+	settings              system.SettingsService
 	dictionaries          system.Dictionaries
 	jobs                  system.Jobs
 	cacheJobs             *monitor.CacheJobs
@@ -133,13 +134,14 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 	prefix := "zelior-test-" + strings.ToLower(rand.Text())
 	service := &auth.Service{DB: db, Redis: client, Key: []byte(rand.Text() + rand.Text()), Prefix: prefix, Idle: 30 * time.Minute, Lifetime: 8 * time.Hour}
 	backend := cache.Backend{Redis: client, Prefix: prefix}
-	parameterStore := system.NewParameters(t.Context(), db, backend)
+	f.settings = system.NewSettingsService(t.Context(), db, backend)
+	parameterStore := system.NewParameters(t.Context(), f.settings, backend)
 	dictionaryStore := system.NewDictionaries(t.Context(), db, backend)
 	cacheJobs := &monitor.CacheJobs{}
 	jobsStore := system.Jobs{DB: db, LoginRetentionDays: 90, OperationRetentionDays: 180}
 
 	store := system.NewObjectStore(t.TempDir())
-	if err := store.ConfigurePolicies("", service.Key); err != nil {
+	if err := store.ConfigureCredentials(service.Key); err != nil {
 		t.Fatal(err)
 	}
 	f.storage = store
@@ -158,6 +160,7 @@ func newIntegrationFixture(t testing.TB) *integrationFixture {
 		Users:        system.Users{Development: true, SMSDelivery: func(_ context.Context, number, code string) error { f.smsCode = code; return nil }, DB: db, Mail: &f.mailbox, Codes: verification.Service{Redis: client, Secret: service.Key, Prefix: prefix}},
 		Roles:        system.Roles{DB: db},
 
+		Settings:      f.settings,
 		Parameters:    parameterStore,
 		Dictionaries:  dictionaryStore,
 		OperationLogs: system.OperationLogs{DB: db},

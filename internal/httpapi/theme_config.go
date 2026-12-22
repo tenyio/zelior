@@ -33,7 +33,7 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 	// @Router /api/v1/settings/themes/{scope} [get]
 	router.GET(path, protect(s.Auth, func(c *gin.Context, a auth.Account, _ string) {
 		c.Header("Cache-Control", "no-store")
-		data, err := s.Parameters.ThemeConfig(c.Request.Context(), a, c.Param("scope"))
+		data, err := s.Settings.ThemeConfig(c.Request.Context(), a, c.Param("scope"))
 		if !parameterError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
@@ -60,7 +60,7 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 		if !bindJSONLimit(c, origin, &input, 128*1024) {
 			return
 		}
-		data, err := s.Parameters.SaveThemeConfig(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), c.Param("scope"), *input.Version, input.Value)
+		data, err := s.Settings.SaveThemeConfig(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), c.Param("scope"), *input.Version, input.Value)
 		if !parameterError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
@@ -86,7 +86,7 @@ func registerThemeConfig(router *gin.Engine, s Services, origin string) {
 		if !bindJSON(c, origin, &input) {
 			return
 		}
-		data, err := s.Parameters.SetHomeEnabled(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), input.Version, *input.Enabled)
+		data, err := s.Settings.SetHomeEnabled(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), input.Version, *input.Enabled)
 		if !parameterError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}

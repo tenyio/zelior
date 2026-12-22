@@ -101,7 +101,7 @@ func registerEmail(router *gin.Engine, s Services, origin string) {
 		c.JSON(200, gin.H{"data": out})
 	})
 	send := func(c *gin.Context, purpose, email string, actor auth.Account) {
-		interval, err := u.SendCode(c.Request.Context(), s.Parameters, purpose, email, c.ClientIP(), actor)
+		interval, err := u.SendCode(c.Request.Context(), s.Settings, purpose, email, c.ClientIP(), actor)
 		if err != nil {
 			if !emailError(c, err) {
 				unavailable(c)

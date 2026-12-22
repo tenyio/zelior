@@ -339,7 +339,7 @@ func TestHomeThemeSwitchAtBodyLimit(t *testing.T) {
 		if enabled {
 			req("PATCH", path, map[string]any{"version": 3, "enabled": true}, admin, 200)
 		}
-		theme := f.parameters.HomeTheme(t.Context())
+		theme := f.settings.HomeTheme(t.Context())
 		if theme == nil || theme.Enabled != enabled || theme.Extension == nil || theme.Extension.CSS != css {
 			t.Fatal("switch lost theme data")
 		}

@@ -23,7 +23,7 @@ func registerBuiltinSettings(router *gin.Engine, s Services, origin string) {
 	// @Router /api/v1/settings/parameters [get]
 	router.GET(path, protect(s.Auth, func(c *gin.Context, a auth.Account, _ string) {
 		c.Header("Cache-Control", "no-store")
-		data, err := s.Parameters.Settings(c.Request.Context(), a)
+		data, err := s.Settings.Builtins(c.Request.Context(), a)
 		if !parameterError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}
@@ -50,7 +50,7 @@ func registerBuiltinSettings(router *gin.Engine, s Services, origin string) {
 		if !bindJSONLimit(c, origin, &input, parameterBodyLimit) {
 			return
 		}
-		data, err := s.Parameters.SaveSettings(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), input.Changes)
+		data, err := s.Settings.SaveBuiltins(c.Request.Context(), a, c.Writer.Header().Get("X-Request-ID"), input.Changes)
 		if !parameterError(c, err) {
 			c.JSON(200, gin.H{"data": data})
 		}

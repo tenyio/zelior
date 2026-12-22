@@ -23,7 +23,8 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 	client := redis.NewClient(f.client.Options())
 	defer client.Close()
 	backend := cache.Backend{Redis: client, Prefix: f.prefix}
-	params := system.NewParameters(ctx, f.db, backend)
+	settings := system.NewSettingsService(ctx, f.db, backend)
+	params := system.NewParameters(ctx, settings, backend)
 	dicts := system.NewDictionaries(ctx, f.db, backend)
 	entry := func(key string, marker bool) string {
 		t.Helper()
@@ -70,12 +71,12 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 	const homePath = "/api/v1/settings/themes/home"
 	const homeKey = "theme-config:home"
 	const theme = `{"palette":"mint","portrait":"medium","navigation":true,"motion":true,"username":true,"bio":true,"links":true,"profile":true,"messages":true}`
-	if params.HomeTheme(ctx) != nil || params.ThemeCacheStats().Loads != 0 {
+	if settings.HomeTheme(ctx) != nil || settings.ThemeCacheStats().Loads != 0 {
 		t.Fatal("missing home theme should be shared after warmup")
 	}
 	req("PUT", homePath, map[string]any{"version": 1, "value": json.RawMessage(theme)}, admin, 200)
 	entry(homeKey, true)
-	if home := params.HomeTheme(ctx); home == nil || home.Enabled || home.Palette != "mint" {
+	if home := settings.HomeTheme(ctx); home == nil || home.Enabled || home.Palette != "mint" {
 		t.Fatalf("unexpected theme after first save: %+v", home)
 	}
 	previousTheme := entry(homeKey, false)
@@ -85,7 +86,7 @@ func TestBusinessCacheAcrossInstances(t *testing.T) {
 	}
 	req("PATCH", homePath, map[string]any{"version": 2, "enabled": true}, admin, 200)
 	entry(homeKey, true)
-	if home := params.HomeTheme(ctx); home == nil || !home.Enabled || home.Palette != "mint" {
+	if home := settings.HomeTheme(ctx); home == nil || !home.Enabled || home.Palette != "mint" {
 		t.Fatalf("second instance missed switch change: %+v", home)
 	}
 	var count int64

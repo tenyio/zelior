@@ -81,9 +81,8 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 	defer stopServices()
 	services := newServices(serviceContext, log, cfg, db, client, status)
 	log.Info("business cache initialized", "backend", cfg.Cache.Backend)
-	storage := cfg.Attachments
-	services.Storage = system.NewObjectStore(storage.Dir)
-	if err = services.Storage.ConfigurePolicies(storage.StorageKey, services.Auth.Key); err != nil {
+	services.Storage = system.NewObjectStore(cfg.Attachments.Dir)
+	if err = services.Storage.ConfigureCredentials(services.Auth.Key); err != nil {
 		return err
 	}
 	services.Users.Development = cfg.IsDevelopment()
@@ -123,7 +122,7 @@ func runServer(ctx context.Context, log *slog.Logger, cfg config.Config, version
 	go services.Auth.ListenAccessChanges(serviceContext)
 	go monitor.LogCacheStats(serviceContext, log, map[string]func() cache.Stats{
 		"dict": services.Dictionaries.CacheStats, "parameter": services.Parameters.CacheStats,
-		"theme-config": services.Parameters.ThemeCacheStats, "settings": services.Parameters.SettingsCacheStats,
+		"theme-config": services.Settings.ThemeCacheStats, "settings": services.Settings.SettingsCacheStats,
 	})
 	stopWarmup := startCacheWarmup(ctx, log, services.Parameters, services.Dictionaries, checkMigrations, cacheJobs)
 	defer stopWarmup()

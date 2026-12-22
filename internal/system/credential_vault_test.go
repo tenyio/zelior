@@ -2,7 +2,6 @@ package system
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -10,9 +9,11 @@ import (
 
 func TestNotifierCredentialKeys(t *testing.T) {
 	app := bytes.Repeat([]byte{1}, 32)
-	dedicated := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
 	var u Users
-	if err := u.Storage.ConfigurePolicies("", app); err != nil {
+	if err := u.Storage.ConfigureCredentials(app[:31]); !errors.Is(err, ErrStorageKey) || u.Storage.notifications.available() || u.Storage.policies.available() {
+		t.Fatal("accepted short application secret")
+	}
+	if err := u.Storage.ConfigureCredentials(app); err != nil {
 		t.Fatal(err)
 	}
 	want := channelKeys{"test-id", "test-secret"}
@@ -27,28 +28,22 @@ func TestNotifierCredentialKeys(t *testing.T) {
 	if err = u.Storage.policies.open(aad, raw, &channelKeys{}); !errors.Is(err, ErrStorageKey) {
 		t.Fatal("derived S3 key opened a notification")
 	}
-	if err = u.Storage.ConfigurePolicies(dedicated, app); err != nil {
+	var restarted Users
+	if err = restarted.Storage.ConfigureCredentials(app); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := u.openCredentials("sms", raw); err != nil || got != want {
-		t.Fatal("could not read derived record with dedicated key configured")
+	if got, err := restarted.openCredentials("sms", raw); err != nil || got != want {
+		t.Fatal("could not read saved credentials after restart")
 	}
-	legacy, err := u.Storage.notifications.seal(aad, want)
-	if err != nil || strings.HasPrefix(legacy, derivedPrefix) {
-		t.Fatal("expected dedicated key")
-	}
-	if err = u.Storage.ConfigurePolicies(dedicated, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := u.openCredentials("sms", legacy); err != nil || got != want {
-		t.Fatal("dedicated record requires application secret")
-	}
-	if err = u.Storage.ConfigurePolicies("", bytes.Repeat([]byte{2}, 32)); err != nil {
-		t.Fatal(err)
-	}
-	for _, record := range []string{raw, legacy, derivedPrefix + "invalid"} {
-		if _, err := u.openCredentials("sms", record); !errors.Is(err, ErrStorageKey) {
-			t.Fatal("unreadable record did not fail closed")
+	for _, record := range []string{strings.TrimPrefix(raw, derivedPrefix), derivedPrefix + "invalid"} {
+		if _, err := restarted.openCredentials("sms", record); !errors.Is(err, ErrStorageKey) {
+			t.Fatal("accepted unversioned or malformed credentials")
 		}
+	}
+	if err = restarted.Storage.ConfigureCredentials(bytes.Repeat([]byte{2}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restarted.openCredentials("sms", raw); !errors.Is(err, ErrStorageKey) {
+		t.Fatal("accepted credentials encrypted with a different application secret")
 	}
 }

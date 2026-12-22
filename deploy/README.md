@@ -11,12 +11,11 @@
 | `ZELIOR_IMAGE` | 可选，默认 `tenyon/zelior:0.0.2`，也可填写带仓库地址的完整镜像标签 |
 | `ZELIOR_DATA_NETWORK` | PostgreSQL 和 Redis 所在的外部 Docker 网络 |
 | `ZELIOR_DATABASE_URL` | PostgreSQL 连接串 |
-| `ZELIOR_JWT_SECRET` | 至少 32 字节的随机签名密钥，默认也用于派生凭据加密密钥，各实例保持一致并单独备份 |
+| `ZELIOR_JWT_SECRET` | 至少 32 字节的随机签名密钥，同时用于派生凭据加密密钥，各实例保持一致并单独备份 |
 | `ZELIOR_REDIS_ADDR` | Redis 地址，例如 `redis:6379` |
 | `ZELIOR_REDIS_DB` | Redis 逻辑库编号，默认 `0`，须在目标 Redis 实例配置的范围内 |
 | `ZELIOR_REDIS_PASSWORD` | Redis 密码，按实例配置填写 |
 | `ZELIOR_CACHE_BACKEND` | 系统参数和字典的缓存后端，默认 `redis`，单实例可选 `memory` |
-| `ZELIOR_STORAGE_KEY` | 可选，32 字节随机值的 Base64。配置后优先用于 S3、邮件和短信凭据，已有密钥须保留。更换密钥或回退前见[通知设置](../docs/email.md) |
 | `ZELIOR_PUBLIC_ORIGIN` | 浏览器实际访问的完整源，例如 `https://admin.example.com` |
 | `ZELIOR_HTTP_BIND`、`ZELIOR_HTTP_PORT` | 宿主机映射地址和端口，默认 `0.0.0.0:8090` |
 | `ZELIOR_TRUSTED_PROXIES` | 可选。Go 服务实际看到的可信反代地址或网段，多个值用逗号分隔 |
@@ -82,7 +81,7 @@ Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷�
 
 ### 00064 配置与凭据升级及回退
 
-1. 停止所有旧版实例的写入，备份 PostgreSQL（例如 `pg_dump -Fc`）、附件和配置密钥。保留旧镜像与备份，在隔离空库中试恢复并核对设置。新旧版本的配置和凭据存储不同，不能混跑。所有实例沿用原 `ZELIOR_JWT_SECRET` 及已配置的 `ZELIOR_STORAGE_KEY`。
+1. 停止所有旧版实例的写入，备份 PostgreSQL（例如 `pg_dump -Fc`）、附件和配置密钥。保留旧镜像与备份，在隔离空库中试恢复并核对设置。新旧版本的配置和凭据存储不同，不能混跑。所有实例沿用原 `ZELIOR_JWT_SECRET`。使用过独立存储密钥的部署请先按[凭据升级说明](../docs/email.md)处理旧密文，再移除旧环境变量 `ZELIOR_STORAGE_KEY` 和 TOML 的 `attachments.storage_key`。遗留的 TOML 字段会导致配置校验失败。
 2. 启动新版执行迁移。核对 `sys_config` 中的 `site/home_enabled`、`theme` 和 `console` 各组，以及访客首页、登录页和主题编辑器。未保存过的主题沿用内置默认值。检查 `attachment/upload`、`notification`、`user/registration`、`auth` 和 `console/basic` 的设置，验证上传、注册、通知渠道的密钥状态以及设置保存后的缓存更新。旧参数接口通过视图读取内置项。
 3. 如需回退，停新版，另存升级后的数据。将升级前备份用 `pg_restore --exit-on-error` 恢复到另一个空库，配套原附件、密钥和干净的独立 Redis，再用旧镜像指向恢复库。检查登录、角色、主题和附件后切换流量。恢复点之后的写入需另行核对和补录。禁止直接将旧镜像接到 00064 库或修改 Goose 版本号。
 
@@ -107,4 +106,4 @@ Zelior 容器应处于 `healthy`。通过域名验证首页、`/workspace` 刷�
 生产 Compose 只启动 Zelior，使用已有 PostgreSQL 和 Redis。本地附件无需对象存储。需要 S3 时在「附件库 → 存储策略」配置，需要发邮件时在「设置 → 通知设置」配置外部 SMTP。旧部署如果沿用服务器邮件配置，应在切换 Compose 前将发信设置保存至控制台并测试，否则新容器将无法发信。
 
 
-Compose 将本地附件持久化到 attachments 卷，并为大文件上传提供临时空间。S3 策略必须在控制台配置连接。无需预先登记 Endpoint，已有的存储加密密钥应保留并备份，详见[存储配置](../docs/content.md)。所有附件均可公开下载，桶保持私有。备份数据库时同步备份本地卷和桶内对象。详见[附件与站点菜单](../docs/content.md)。
+Compose 将本地附件持久化到 attachments 卷，并为大文件上传提供临时空间。S3 策略必须在控制台配置连接。无需预先登记 Endpoint，请单独备份用于派生凭据密钥的 `ZELIOR_JWT_SECRET`，详见[存储配置](../docs/content.md)。所有附件均可公开下载，桶保持私有。备份数据库时同步备份本地卷和桶内对象。详见[附件与站点菜单](../docs/content.md)。

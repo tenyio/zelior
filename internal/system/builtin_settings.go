@@ -2,7 +2,6 @@ package system
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -10,75 +9,25 @@ import (
 	"gorm.io/gorm"
 	"zelior/internal/auth"
 	"zelior/internal/core/cache"
+	"zelior/internal/settings"
 )
 
-const (
-	basicGroup        = "basic"
-	verificationGroup = "email_verification"
-)
-
-func settingSection(key string) string {
-	switch key {
-	case UIAppNameKey, UIDefaultPageSizeKey:
-		return basicGroup
-	case CodeTTL, CodeInterval:
-		return verificationGroup
-	case RegistrationOpen, ReservedNames, RegisterEnabled, RegisterRole, SMSRegisterEnabled, SMSLoginEnabled, SMSRecoverEnabled:
-		return "registration"
-	}
-	return ""
-}
-
-// Only presentation and verification timings may use the shared cache.
-// Admission, role grants and short-lived challenges read the locked rows.
-type runtimeConfig struct {
-	AppName  string `json:"app_name,omitempty"`
-	PageSize int    `json:"default_page_size,omitempty"`
-	TTL      int64  `json:"ttl,omitempty"`
-	Interval int64  `json:"interval,omitempty"`
-}
-
-func newSettingsCache(ctx context.Context, db *gorm.DB, backend cache.Backend) *cache.Cache[string, runtimeConfig] {
-	return cache.MustNew(ctx, backend, cache.Config[string, runtimeConfig]{
+func newSettingsCache(ctx context.Context, db *gorm.DB, backend cache.Backend) *cache.Cache[string, settings.Runtime] {
+	return cache.MustNew(ctx, backend, cache.Config[string, settings.Runtime]{
 		Namespace: "settings", Key: func(key string) string { return key }, Immutable: true, Jitter: businessCacheJitter,
-		Load: func(ctx context.Context, key string) (runtimeConfig, error) {
-			var value runtimeConfig
-			var kind string
-			switch key {
-			case basicGroup:
-				kind = "console"
-				value = runtimeConfig{AppName: "Zelior", PageSize: 10}
-			case verificationGroup:
-				kind = "auth"
-				value = runtimeConfig{TTL: 300, Interval: 60}
-			default:
-				return value, ErrParameterFields
-			}
-			var raw []byte
-			if err := db.WithContext(ctx).Raw("SELECT value FROM sys_config WHERE type=? AND key=?", kind, key).Row().Scan(&raw); err != nil {
-				return value, err
-			}
-			err := json.Unmarshal(raw, &value)
-			return value, err
+		Load: func(ctx context.Context, key string) (settings.Runtime, error) {
+			return settings.In(db.WithContext(ctx)).Runtime(key)
 		},
-		Validate: func(key string, v runtimeConfig) bool {
+		Validate: func(key string, v settings.Runtime) bool {
 			switch key {
-			case basicGroup:
+			case settings.Basic:
 				return validateParameter(UIAppNameKey, "STRING", v.AppName) == nil && validateParameter(UIDefaultPageSizeKey, "INTEGER", strconv.Itoa(v.PageSize)) == nil
-			case verificationGroup:
+			case settings.Verification:
 				return validateParameter(CodeTTL, "INTEGER", strconv.FormatInt(v.TTL, 10)) == nil && validateParameter(CodeInterval, "INTEGER", strconv.FormatInt(v.Interval, 10)) == nil
 			}
 			return false
 		},
 	})
-}
-
-func (p Parameters) SettingsCacheStats() cache.Stats { return p.settings.Stats() }
-
-func (p Parameters) invalidateSettings(ctx context.Context, section string) {
-	if section == basicGroup || section == verificationGroup {
-		_ = p.settings.Invalidate(ctx, section)
-	}
 }
 
 type SettingChange struct {
@@ -87,13 +36,13 @@ type SettingChange struct {
 	Version int64   `json:"version" binding:"required,min=1"`
 }
 
-func (p Parameters) Settings(ctx context.Context, a auth.Account) ([]Parameter, error) {
+func (p SettingsService) Builtins(ctx context.Context, a auth.Account) ([]Parameter, error) {
 	var rows []Parameter
-	err := readAuthorized(p.DB, ctx, a, ParameterList, func(tx *gorm.DB) error {
+	err := readAuthorized(p.db, ctx, a, ParameterList, func(tx *gorm.DB) error {
 		if err := protectAdministrator(tx, a.ID, a.ID, false); err != nil {
 			return err
 		}
-		return tx.Table("parameter_catalog").Where("key IN (SELECT jsonb_object_keys(parameter_meta) FROM sys_config)").Order("id").Find(&rows).Error
+		return settings.In(tx).Builtins(nil, &rows)
 	})
 	return rows, err
 }
@@ -122,31 +71,15 @@ func writeBuiltin(tx *gorm.DB, row Parameter, patch ParameterPatch) error {
 	if patch.Description != nil {
 		row.Description = *patch.Description
 	}
-	data, err := json.Marshal(typed)
-	if err != nil {
-		return err
-	}
-	result := tx.Exec(`UPDATE sys_config SET
-        value=jsonb_set(value,ARRAY[parameter_meta->?::text->>'field'],?::jsonb),
-        parameter_meta=jsonb_set(parameter_meta,ARRAY[?::text],(parameter_meta->?::text) ||
-            jsonb_build_object('description',?::text,'version',?::bigint,'updated_at',now())),
-        version=version+1,updated_at=now()
-        WHERE (parameter_meta->?::text->>'id')::bigint=? AND (parameter_meta->?::text->>'version')::bigint=?`,
-		row.Key, string(data), row.Key, row.Key, row.Description, row.Version+1, row.Key, row.ID, row.Key, row.Version)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected != 1 {
-		return ErrParameterVersion
-	}
-	return nil
+	return settings.In(tx).SaveField(row.Key, row.ID, row.Version, row.Description, typed)
 }
 
-func (p Parameters) SaveSettings(ctx context.Context, a auth.Account, req string, changes []SettingChange) ([]Parameter, error) {
+func (p SettingsService) SaveBuiltins(ctx context.Context, a auth.Account, req string, changes []SettingChange) ([]Parameter, error) {
 	start := time.Now()
 	var rows []Parameter
 	var section string
-	err := p.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	changed := false
+	err := p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockPolicyShared(tx); err != nil {
 			return err
 		}
@@ -159,7 +92,7 @@ func (p Parameters) SaveSettings(ctx context.Context, a auth.Account, req string
 		pending := make(map[string]SettingChange, len(changes))
 		keys := make([]string, 0, len(changes))
 		for _, change := range changes {
-			group := settingSection(change.Key)
+			group := settings.Section(change.Key)
 			if _, duplicate := pending[change.Key]; duplicate || group == "" || change.Value == nil || section != "" && group != section {
 				return ErrParameterFields
 			}
@@ -171,12 +104,11 @@ func (p Parameters) SaveSettings(ctx context.Context, a auth.Account, req string
 			return ErrParameterFields
 		}
 		// Match SMSOptions lock order: auth/sms_login, auth/sms_recovery, user/registration.
-		if err := tx.Exec(`SELECT id FROM sys_config WHERE EXISTS
-            (SELECT FROM jsonb_object_keys(parameter_meta) k WHERE k IN ?) ORDER BY type,key FOR UPDATE`, keys).Error; err != nil {
+		if err := settings.In(tx).LockFields(keys); err != nil {
 			return err
 		}
 		read := func() error {
-			return tx.Table("parameter_catalog").Where("key IN ?", keys).Order("id").Find(&rows).Error
+			return settings.In(tx).Builtins(keys, &rows)
 		}
 		if err := read(); err != nil {
 			return err
@@ -195,14 +127,44 @@ func (p Parameters) SaveSettings(ctx context.Context, a auth.Account, req string
 			if err := writeBuiltin(tx, row, ParameterPatch{Value: change.Value}); err != nil {
 				return err
 			}
+			changed = true
 			if err := auditWrite(tx, req, a.ID, ParameterUpdate, "PARAMETER", row.ID, start); err != nil {
 				return err
 			}
 		}
+		if !changed {
+			return nil
+		}
 		return read()
 	})
-	if err == nil {
+	if err == nil && changed {
 		p.invalidateSettings(ctx, section)
 	}
 	return rows, err
+}
+
+// builtinValue projects typed settings for legacy scalar readers. Registration
+// and authentication switches must never use the custom parameter cache.
+func (p SettingsService) builtinValue(ctx context.Context, section, key string) (string, string, error) {
+	switch section {
+	case settings.Basic, settings.Verification:
+		v, err := p.runtime.Get(ctx, section)
+		if err != nil {
+			return "", "", err
+		}
+		switch key {
+		case UIAppNameKey:
+			return v.AppName, "STRING", nil
+		case UIDefaultPageSizeKey:
+			return strconv.Itoa(v.PageSize), "INTEGER", nil
+		case CodeTTL:
+			return strconv.FormatInt(v.TTL, 10), "INTEGER", nil
+		case CodeInterval:
+			return strconv.FormatInt(v.Interval, 10), "INTEGER", nil
+		}
+	case "registration":
+		result, err := readParameterValue(p.db.WithContext(ctx), key)
+		return result.Value, result.Type, err
+	}
+	return "", "", ErrParameterFields
 }

@@ -2,7 +2,6 @@ package system
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"regexp"
 	"strings"
@@ -89,7 +88,7 @@ func TestPolicyOnlyEndpoint(t *testing.T) {
 	}
 	secret := bytes.Repeat([]byte{1}, 32)
 	var store ObjectStore
-	if err := store.ConfigurePolicies("", secret); err != nil {
+	if err := store.ConfigureCredentials(secret); err != nil {
 		t.Fatal(err)
 	}
 	conn := StorageConnection{Endpoint: "https://storage.example.com", Bucket: "files", Style: "path", AccessKey: "access", SecretKey: "secret"}
@@ -97,9 +96,8 @@ func TestPolicyOnlyEndpoint(t *testing.T) {
 	if err != nil || !strings.HasPrefix(raw, derivedPrefix) {
 		t.Fatal("automatic storage key", err)
 	}
-	dedicated := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
 	var next ObjectStore
-	if err := next.ConfigurePolicies(dedicated, secret); err != nil {
+	if err := next.ConfigureCredentials(secret); err != nil {
 		t.Fatal(err)
 	}
 	recovered, err := next.decode(raw)
@@ -110,15 +108,14 @@ func TestPolicyOnlyEndpoint(t *testing.T) {
 	if _, err := next.connection(&changed, raw, false); !errors.Is(err, ErrContentInput) {
 		t.Fatal("reused credentials for a different endpoint")
 	}
-	migrated, err := next.connection(&conn, raw, false)
-	if err != nil || strings.HasPrefix(migrated, derivedPrefix) {
-		t.Fatal("dedicated key should take precedence", err)
+	if _, err = next.decode(strings.TrimPrefix(raw, derivedPrefix)); !errors.Is(err, ErrStorageKey) {
+		t.Fatal("accepted unversioned credentials")
 	}
-	if err = next.ConfigurePolicies(dedicated, nil); err != nil {
+	if err = next.ConfigureCredentials(bytes.Repeat([]byte{2}, 32)); err != nil {
 		t.Fatal(err)
 	}
-	if recovered, err = next.decode(migrated); err != nil || recovered != conn {
-		t.Fatal("cannot read existing dedicated connection")
+	if _, err = next.decode(raw); !errors.Is(err, ErrStorageKey) {
+		t.Fatal("accepted policy encrypted with a different application secret")
 	}
 }
 

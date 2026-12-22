@@ -1,11 +1,40 @@
-package system
+// Package settings owns the configuration documents and encrypted secret references.
+// A Store always uses the caller's database snapshot. It never opens a separate
+// connection, commits a transaction or caches security decisions.
+package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 
 	"gorm.io/gorm"
 )
+
+type Store struct{ tx *gorm.DB }
+
+func In(tx *gorm.DB) Store { return Store{tx: tx} }
+
+var ErrVersion = errors.New("content version conflict")
+
+func affected(result *gorm.DB) error {
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrVersion
+	}
+	return nil
+}
+
+func (s Store) SavePolicySecret(id int64, ciphertext string) (string, error) {
+	ref := policySecret(id)
+	return ref, putSecret(s.tx, ref, ciphertext)
+}
+
+func (s Store) DeletePolicySecret(id int64) error {
+	return dropSecret(s.tx, policySecret(id))
+}
 
 // Store only ciphertext produced by the channel or S3 vault. Callers hold
 // the owner lock and change its reference in the same transaction.
@@ -27,7 +56,8 @@ func policySecret(id int64) string { return "storage.policy." + strconv.FormatIn
 
 // The version check, secret replacement and success audit share the caller's
 // transaction. Unset references never create an empty secret.
-func saveConfig(tx *gorm.DB, kind, key string, version int64, value any, secret string) error {
+func (s Store) save(kind, key string, version int64, value any, secret string) error {
+	tx := s.tx
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err

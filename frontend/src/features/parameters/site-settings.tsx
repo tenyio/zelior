@@ -803,9 +803,10 @@ export function ChannelPage({
                 )}
                 {n.secret_unavailable && !n.clear_secret && (
                   <p role="alert" className="text-sm text-destructive">
-                    原凭据无法读取，其他设置已保留。请重新填写
-                    {email ? "邮箱授权码或密码" : "短信服务的两项密钥"}
-                    并保存，或恢复原加密密钥。
+                    {email
+                      ? "原邮箱授权码无法读取，其他设置已保留。请在下方重新填写密码或授权码并保存。"
+                      : "原短信凭据无法读取，其他设置已保留。请在下方重新填写两项服务商凭据并保存。"}
+                    无需另配服务器密钥。
                   </p>
                 )}
                 {data.can_store_keys && !n.clear_secret && (

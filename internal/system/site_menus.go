@@ -13,6 +13,7 @@ import (
 
 	"gorm.io/gorm"
 	"zelior/internal/auth"
+	"zelior/internal/settings"
 )
 
 const (
@@ -25,7 +26,7 @@ const (
 
 var (
 	ErrContentInput   = errors.New("invalid site content")
-	ErrContentVersion = errors.New("content version conflict")
+	ErrContentVersion = settings.ErrVersion
 	ErrContentUsed    = errors.New("storage in use")
 	ErrStorage        = errors.New("storage unavailable")
 	ErrContentMissing = errors.New("content not found")

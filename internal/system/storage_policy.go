@@ -15,6 +15,7 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"gorm.io/gorm"
 	"zelior/internal/auth"
+	"zelior/internal/settings"
 )
 
 var (
@@ -345,8 +346,8 @@ func (m Content) savePolicy(tx *gorm.DB, id int64, in FolderInput, recovery *pol
 	if err != nil || encoded == "" {
 		return id, err
 	}
-	ref := policySecret(id)
-	if err := putSecret(tx, ref, encoded); err != nil {
+	ref, err := settings.In(tx).SavePolicySecret(id, encoded)
+	if err != nil {
 		return 0, err
 	}
 	return id, tx.Exec("UPDATE site_storage_policy SET secret_ref=? WHERE id=? AND secret_ref IS DISTINCT FROM ?", ref, id, ref).Error

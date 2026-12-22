@@ -38,7 +38,6 @@ type Config struct {
 		LegacyBucket    string `toml:"minio_bucket"`
 		LegacyAccessKey string `toml:"minio_access_key"`
 		LegacySecretKey string `toml:"minio_secret_key"`
-		StorageKey      string `toml:"storage_key"`
 		LegacyEndpoints string `toml:"minio_allowed_endpoints"`
 	} `toml:"attachments"`
 	Cache struct {
@@ -173,7 +172,6 @@ func (c *Config) loadServer(env lookupEnv) error {
 	if c.Active != "prod" && !c.IsDevelopment() {
 		return errors.New("active (ZELIOR_ACTIVE) must be dev, local or prod")
 	}
-	override(env, "ZELIOR_STORAGE_KEY", &c.Attachments.StorageKey)
 	override(env, "ZELIOR_ATTACHMENT_DIR", &c.Attachments.Dir)
 	override(env, "ZELIOR_REDIS_PASSWORD", &c.Redis.Password)
 	override(env, "ZELIOR_JWT_SECRET", &c.Auth.JWTSecret)

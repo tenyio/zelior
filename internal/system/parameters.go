@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 	"zelior/internal/auth"
 	"zelior/internal/core/cache"
+	"zelior/internal/settings"
 )
 
 const (
@@ -27,7 +28,7 @@ const (
 var (
 	ErrParameterNotFound = errors.New("parameter not found")
 	ErrParameterKey      = errors.New("parameter key already exists")
-	ErrParameterVersion  = errors.New("parameter version conflict")
+	ErrParameterVersion  = settings.ErrFieldVersion
 	ErrParameterRequired = errors.New("required parameter cannot be deleted")
 	ErrParameterValue    = errors.New("parameter value does not match its type")
 	ErrParameterFields   = errors.New("invalid parameter fields")
@@ -35,14 +36,14 @@ var (
 )
 
 type Parameters struct {
-	DB       *gorm.DB
-	cache    *cache.Cache[string, parameterValue]
-	themes   *cache.Cache[string, string]
-	settings *cache.Cache[string, runtimeConfig]
+	DB     *gorm.DB
+	cache  *cache.Cache[string, parameterValue]
+	config SettingsService
 }
 
-func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Parameters {
-	return Parameters{DB: db, themes: newThemeCache(ctx, db, backend), settings: newSettingsCache(ctx, db, backend), cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
+func NewParameters(ctx context.Context, config SettingsService, backend cache.Backend) Parameters {
+	db := config.db
+	return Parameters{DB: db, config: config, cache: cache.MustNew(ctx, backend, cache.Config[string, parameterValue]{
 		Namespace: "parameter", Key: func(key string) string { return key }, Immutable: true, NotFound: ErrParameterNotFound,
 		// Optional system settings may not exist on a fresh installation.
 		// Create, update and delete all invalidate this key after commit.
@@ -56,8 +57,7 @@ func NewParameters(ctx context.Context, db *gorm.DB, backend cache.Backend) Para
 	})}
 }
 
-func (p Parameters) CacheStats() cache.Stats      { return p.cache.Stats() }
-func (p Parameters) ThemeCacheStats() cache.Stats { return p.themes.Stats() }
+func (p Parameters) CacheStats() cache.Stats { return p.cache.Stats() }
 
 type Parameter struct {
 	ID          int64     `json:"id,string"`
@@ -91,7 +91,7 @@ func readParameterValue(tx *gorm.DB, key string) (parameterValue, error) {
 	var row Parameter
 	// Custom cache misses use the unique key index without expanding the settings view.
 	table := "sys_parameter"
-	if settingSection(key) != "" {
+	if settings.Section(key) != "" {
 		table = "parameter_catalog"
 	}
 	result := tx.Table(table).Select("value", "value_type").Where("key = ?", key).Limit(1).Find(&row)
@@ -161,40 +161,16 @@ func (p Parameters) Value(ctx context.Context, key string) (value, valueType str
 	if key == HomeThemeKey || key == UIThemeKey || len(key) > 100 || !parameterKeyPattern.MatchString(key) {
 		return "", "", ErrParameterFields
 	}
-	switch section := settingSection(key); section {
-	case basicGroup, verificationGroup:
-		v, err := p.settings.Get(ctx, section)
-		if err != nil {
-			return "", "", err
-		}
-		switch key {
-		case UIAppNameKey:
-			return v.AppName, "STRING", nil
-		case UIDefaultPageSizeKey:
-			return strconv.Itoa(v.PageSize), "INTEGER", nil
-		case CodeTTL:
-			return strconv.FormatInt(v.TTL, 10), "INTEGER", nil
-		case CodeInterval:
-			return strconv.FormatInt(v.Interval, 10), "INTEGER", nil
-		}
-	case "registration":
-		result, err := readParameterValue(p.DB.WithContext(ctx), key)
-		return result.Value, result.Type, err
+	if section := settings.Section(key); section != "" {
+		return p.config.builtinValue(ctx, section, key)
 	}
 	result, err := p.cache.Get(ctx, key)
 	return result.Value, result.Type, err
 }
 
 func (p Parameters) Warm(ctx context.Context) error {
-	for _, section := range []string{basicGroup, verificationGroup} {
-		if _, err := p.settings.Get(ctx, section); err != nil {
-			return err
-		}
-	}
-	for _, scope := range []string{"home", "console"} {
-		if _, err := p.themes.Get(ctx, scope); err != nil && !errors.Is(err, ErrParameterNotFound) {
-			return err
-		}
+	if err := p.config.warmSettings(ctx); err != nil {
+		return err
 	}
 	return warmBusinessCache(ctx, p.DB.Table("sys_parameter").Select("id, key"), ErrParameterNotFound, func(ctx context.Context, key string) error {
 		_, _, err := p.Value(ctx, key)
@@ -203,11 +179,7 @@ func (p Parameters) Warm(ctx context.Context) error {
 }
 
 func adminOnlyParameter(key string) bool {
-	switch key {
-	case RegistrationOpen, ReservedNames, UIThemeKey, HomeThemeKey, SMSLoginEnabled, SMSRegisterEnabled, SMSRecoverEnabled, RegisterEnabled, RegisterRole, CodeTTL, CodeInterval:
-		return true
-	}
-	return false
+	return key == UIThemeKey || key == HomeThemeKey || settings.AdminOnly(key)
 }
 
 func (p Parameters) Create(ctx context.Context, account auth.Account, requestID string, input Parameter) (Parameter, error) {
@@ -229,7 +201,7 @@ func (p Parameters) Create(ctx context.Context, account auth.Account, requestID 
 			!validParameterText(input.Description, 300) {
 			return ErrParameterFields
 		}
-		if settingSection(input.Key) != "" {
+		if settings.Section(input.Key) != "" {
 			return ErrParameterKey
 		}
 		if err := validateParameter(input.Key, input.ValueType, input.Value); err != nil {
@@ -279,7 +251,7 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		}
 		changes["version"] = gorm.Expr("version + 1")
 		changes["updated_at"] = gorm.Expr("now()")
-		if settingSection(row.Key) != "" {
+		if settings.Section(row.Key) != "" {
 			if err := writeBuiltin(tx, row, patch); err != nil {
 				return err
 			}
@@ -292,8 +264,8 @@ func (p Parameters) Update(ctx context.Context, account auth.Account, requestID 
 		return auditWrite(tx, requestID, account.ID, ParameterUpdate, "PARAMETER", id, start)
 	})
 	if err == nil && valueChanged {
-		if section := settingSection(row.Key); section != "" {
-			p.invalidateSettings(ctx, section)
+		if section := settings.Section(row.Key); section != "" {
+			p.config.invalidateSettings(ctx, section)
 		} else {
 			_ = p.cache.Invalidate(ctx, row.Key)
 		}
@@ -340,12 +312,11 @@ func lockParameter(tx *gorm.DB, account auth.Account, operation string, id, vers
 
 func lockParameterRow(tx *gorm.DB, account auth.Account, id, version int64, row *Parameter) error {
 	// The compatibility view is a UNION. Lock its owning document or custom row before checking versions.
-	result := tx.Exec(`SELECT id FROM sys_config WHERE EXISTS
-          (SELECT FROM jsonb_each(parameter_meta) m WHERE (m.value->>'id')::bigint=?) FOR UPDATE`, id)
-	if result.Error != nil {
-		return result.Error
+	builtin, err := settings.In(tx).LockField(id)
+	if err != nil {
+		return err
 	}
-	if result.RowsAffected == 0 {
+	if !builtin {
 		err := tx.Table("sys_parameter").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", id).Take(row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrParameterNotFound

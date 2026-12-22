@@ -10,15 +10,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
-
 	"zelior/internal/auth"
+	"zelior/internal/settings"
 	"zelior/internal/verification"
 )
 
 const (
-	SMSRecoverEnabled  = "sys.user.recover.sms.enabled"
-	SMSLoginEnabled    = "sys.user.login.sms.enabled"
-	SMSRegisterEnabled = "sys.user.register.sms.enabled"
+	SMSRecoverEnabled  = settings.SMSRecoverEnabled
+	SMSLoginEnabled    = settings.SMSLoginEnabled
+	SMSRegisterEnabled = settings.SMSRegisterEnabled
 	SMSRecover         = "recover"
 	SMSLogin           = "login"
 	SMSRegister        = "register"
@@ -48,27 +48,7 @@ type SMSOptions struct {
 
 // Keep the notifier stable through the verification and account write.
 func (u Users) smsChannel(tx *gorm.DB) (Notifier, string, error) {
-	if err := tx.Exec("SELECT 1 FROM sys_config WHERE type='notification' AND key='sms' FOR SHARE").Error; err != nil {
-		return Notifier{}, "", err
-	}
-	return u.channel(tx, "sms", false)
-}
-
-func smsSwitch(tx *gorm.DB, key string) (int64, error) {
-	var version int64
-	kind, section, field := "auth", "sms_login", "enabled"
-	switch key {
-	case SMSLoginEnabled:
-	case SMSRecoverEnabled:
-		section = "sms_recovery"
-	case SMSRegisterEnabled:
-		kind, section, field = "user", "registration", "sms_enabled"
-	default:
-		return 0, ErrSMSClosed
-	}
-	err := tx.Raw(`SELECT (parameter_meta->?::text->>'version')::bigint FROM sys_config
-        WHERE type=? AND key=? AND value->?::text='true'::jsonb FOR SHARE`, key, kind, section, field).Scan(&version).Error
-	return version, err
+	return u.channel(tx, "sms", settings.Shared)
 }
 
 func (u Users) SMSOptions(ctx context.Context) (SMSOptions, error) {
@@ -85,17 +65,21 @@ func (u Users) SMSOptions(ctx context.Context) (SMSOptions, error) {
 		if err != nil || !n.validSMS(creds) {
 			return nil
 		}
-		version, err := smsSwitch(tx, SMSLoginEnabled)
+		version, err := settings.In(tx).SMSVersion(SMSLoginEnabled)
 		if err != nil {
 			return err
 		}
 		out.Login = version > 0
-		version, err = smsSwitch(tx, SMSRecoverEnabled)
+		version, err = settings.In(tx).SMSVersion(SMSRecoverEnabled)
 		if err != nil {
 			return err
 		}
 		out.Recovery = version > 0
-		_, err = registrationRoleFor(tx, SMSRegisterEnabled)
+		policy, err := settings.In(tx).Registration()
+		if err != nil {
+			return err
+		}
+		_, err = registrationRole(tx, policy, policy.SMSEnabled)
 		if err != nil && !errors.Is(err, ErrRegistrationClosed) {
 			return err
 		}
@@ -112,11 +96,12 @@ func (u Users) SMSOptions(ctx context.Context) (SMSOptions, error) {
 // The challenge includes policy generations. A disabled and re-enabled channel
 // or switch must not revive previously issued verification codes.
 type smsFlow struct {
-	channel     Notifier
-	credentials channelKeys
-	challenge   verification.Challenge
-	account     auth.Account
-	roleID      int64
+	channel      Notifier
+	credentials  channelKeys
+	challenge    verification.Challenge
+	registration settings.Registration
+	account      auth.Account
+	roleID       int64
 }
 
 func (u Users) smsFlow(tx *gorm.DB, purpose, raw string) (smsFlow, error) {
@@ -142,7 +127,15 @@ func (u Users) smsFlow(tx *gorm.DB, purpose, raw string) (smsFlow, error) {
 	if !n.Enabled {
 		return flow, ErrSMSClosed
 	}
-	version, err := smsSwitch(tx, key)
+	var version int64
+	if purpose == SMSRegister {
+		flow.registration, err = settings.In(tx).Registration()
+		if flow.registration.SMSEnabled {
+			version = flow.registration.SMSVersion
+		}
+	} else {
+		version, err = settings.In(tx).SMSVersion(key)
+	}
 	if err != nil {
 		return flow, err
 	}
@@ -160,7 +153,7 @@ func (u Users) smsFlow(tx *gorm.DB, purpose, raw string) (smsFlow, error) {
 	flow.channel = n
 	flow.credentials = creds
 	if purpose == SMSRegister {
-		flow.roleID, err = registrationRoleFor(tx, key)
+		flow.roleID, err = registrationRole(tx, flow.registration, flow.registration.SMSEnabled)
 	} else {
 		lock := " FOR SHARE"
 		if purpose == SMSRecover {
@@ -237,7 +230,7 @@ func (u Users) RegisterPhone(ctx context.Context, requestID, username, phone, co
 		if verified.challenge != current.challenge {
 			return verification.ErrInvalid
 		}
-		if err = checkReservedName(tx, username); err != nil {
+		if err = validateReservedName(current.registration, username); err != nil {
 			return err
 		}
 		var id int64

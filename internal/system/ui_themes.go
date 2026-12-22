@@ -142,7 +142,7 @@ func parseHomeTheme(value string) *HomeTheme {
 	return &theme.HomeTheme
 }
 
-func (p Parameters) HomeTheme(ctx context.Context) *HomeTheme {
+func (p SettingsService) HomeTheme(ctx context.Context) *HomeTheme {
 	if p.themes == nil {
 		return nil
 	}
@@ -225,7 +225,7 @@ type AuthPalette struct {
 	Color string `json:"color,omitempty"`
 }
 
-func (p Parameters) themeSettings(ctx context.Context) *ThemeSettings {
+func (p SettingsService) themeSettings(ctx context.Context) *ThemeSettings {
 	if p.themes == nil {
 		return nil
 	}
@@ -236,7 +236,7 @@ func (p Parameters) themeSettings(ctx context.Context) *ThemeSettings {
 	return parseThemeSettings(value)
 }
 
-func (p Parameters) AuthTheme(ctx context.Context) *AuthTheme {
+func (p SettingsService) AuthTheme(ctx context.Context) *AuthTheme {
 	settings := p.themeSettings(ctx)
 	if settings == nil {
 		return nil

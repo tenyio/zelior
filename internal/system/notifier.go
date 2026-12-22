@@ -2,7 +2,6 @@ package system
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"strconv"
@@ -11,35 +10,17 @@ import (
 	"gorm.io/gorm"
 	"zelior/internal/auth"
 	"zelior/internal/mail"
+	"zelior/internal/settings"
 )
 
 var (
-	ErrNotification = errors.New("invalid notification configuration")
-	ErrDelivery     = errors.New("notification delivery failed")
+	ErrNotification  = errors.New("invalid notification configuration")
+	ErrNotifierAudit = errors.New("test notification accepted but audit unavailable")
+	ErrDelivery      = errors.New("notification delivery failed")
 )
 
-type Notifier struct {
-	Version         int64  `json:"version"`
-	Enabled         bool   `json:"enabled"`
-	ServerDefault   bool   `json:"server_default"`
-	Host            string `json:"host"`
-	Port            int    `json:"port"`
-	Mode            string `json:"mode"`
-	From            string `json:"from"`
-	Name            string `json:"name"`
-	Username        string `json:"username"`
-	Provider        string `json:"provider"`
-	Region          string `json:"region"`
-	AppID           string `json:"app_id"`
-	Signature       string `json:"signature"`
-	Template        string `json:"template"`
-	International   bool   `json:"international"`
-	GlobalSignature string `json:"global_signature"`
-	GlobalTemplate  string `json:"global_template"`
-	TTL             int64  `json:"ttl"`
-	Length          int    `json:"length"`
-	HasSecret       bool   `json:"has_secret"`
-}
+type Notifier settings.Notification
+
 type NotifierInput struct {
 	Notifier
 	Secret      string `json:"secret"`
@@ -58,39 +39,20 @@ type NotificationSettings struct {
 	Fallback     bool           `json:"fallback"`
 }
 type channelKeys struct{ ID, Secret string }
-type channelRow struct {
-	Settings, Credentials string
-	Version               int64
-}
 
-func (u Users) channel(tx *gorm.DB, channel string, lock bool) (Notifier, string, error) {
-	var row channelRow
-	q := `SELECT c.value AS settings,coalesce(s.ciphertext,'') AS credentials,c.version
-        FROM sys_config c LEFT JOIN sys_secret s ON s.name=c.secret_ref
-        WHERE c.type='notification' AND c.key=?`
-	if lock {
-		q += " FOR UPDATE OF c"
+func (u Users) channel(tx *gorm.DB, channel string, lock settings.Lock) (Notifier, string, error) {
+	config, raw, err := settings.In(tx).Notification(channel, lock)
+	if config.ServerDefault {
+		config.Enabled = u.Mail != nil
 	}
-	if err := affected(tx.Raw(q, channel).Scan(&row)); err != nil {
-		return Notifier{}, "", err
-	}
-	n := Notifier{Port: 465, Mode: "tls", Provider: "aliyun", Region: "cn-hangzhou", TTL: 300, Length: 6, ServerDefault: channel == "email"}
-	if err := json.Unmarshal([]byte(row.Settings), &n); err != nil {
-		return Notifier{}, "", err
-	}
-	if n.ServerDefault {
-		n.Enabled = u.Mail != nil
-	}
-	n.HasSecret = row.Credentials != ""
-	n.Version = row.Version
-	return n, row.Credentials, nil
+	return Notifier(config), raw, err
 }
 
 func (u Users) Notifications(ctx context.Context, a auth.Account) (NotificationSettings, error) {
 	out := NotificationSettings{Local: u.Development, CanStoreKeys: u.Storage.notifications.available(), Fallback: u.Mail != nil}
 	err := readAuthorized(u.DB, ctx, a, SettingsRead, func(tx *gorm.DB) error {
 		for _, channel := range []string{"email", "sms"} {
-			n, raw, err := u.channel(tx, channel, false)
+			n, raw, err := u.channel(tx, channel, settings.Snapshot)
 			if err != nil {
 				return err
 			}
@@ -132,7 +94,7 @@ func (u Users) SaveNotifier(ctx context.Context, a auth.Account, req, channel st
 		if channel != "email" && channel != "sms" {
 			return 0, ErrNotification
 		}
-		old, raw, err := u.channel(tx, channel, true)
+		old, raw, err := u.channel(tx, channel, settings.Update)
 		if err != nil {
 			return 0, err
 		}
@@ -176,16 +138,12 @@ func (u Users) SaveNotifier(ctx context.Context, a auth.Account, req, channel st
 		if channel == "sms" {
 			id = 2
 		}
-		return id, saveConfig(tx, "notification", channel, in.Version, struct {
-			Notifier
-			Version   *int64 `json:"version,omitempty"`
-			HasSecret *bool  `json:"has_secret,omitempty"`
-		}{Notifier: n}, raw)
+		return id, settings.In(tx).SaveNotification(channel, in.Version, settings.Notification(n), raw)
 	})
 }
 
 func (u Users) sender(tx *gorm.DB) mail.Sender {
-	n, raw, err := u.channel(tx, "email", false)
+	n, raw, err := u.channel(tx, "email", settings.Snapshot)
 	if err != nil || !n.Enabled {
 		return nil
 	}

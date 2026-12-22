@@ -18,8 +18,11 @@ type phoneRequest struct {
 
 func settingsError(c *gin.Context, err error) bool {
 	switch {
+	case errors.Is(err, system.ErrNotifierAudit):
+		c.Set(operationAuditFailedKey, true)
+		writeError(c, 503, "NOTIFICATION_AUDIT_FAILED", "测试消息已提交，但审计记录保存失败，请勿重复发送。")
 	case errors.Is(err, system.ErrStorageKey):
-		writeError(c, 503, "STORAGE_KEY", "无法读取通知凭据，请重新填写并保存，或恢复原加密密钥。")
+		writeError(c, 503, "STORAGE_KEY", "无法读取原通知凭据，请在通知设置中重新填写并保存。")
 	case errors.Is(err, system.ErrNotification):
 		writeError(c, 400, "INVALID_NOTIFICATION", "请检查渠道、收件地址和凭据。更换服务器、账号或提供商后需重新填写凭据。")
 	case errors.Is(err, system.ErrDelivery):
@@ -190,8 +193,18 @@ func registerSiteSettings(router *gin.Engine, s Services, origin string) {
 		}
 		ctx := c.Request.Context()
 
-		if !settingsError(c, s.Users.IssuePhone(ctx, a, in.Phone, c.ClientIP())) {
-			c.Status(204)
+		err := s.Users.IssuePhone(ctx, a, in.Phone, c.ClientIP())
+		switch {
+		case errors.Is(err, system.ErrStorageKey):
+			writeError(c, 503, "STORAGE_KEY", "短信服务暂不可用，请稍后重试或联系管理员。")
+		case errors.Is(err, system.ErrDelivery):
+			emailError(c, err)
+		case errors.Is(err, system.ErrNotification):
+			writeError(c, 400, "INVALID_NOTIFICATION", "请检查手机号和区号。")
+		default:
+			if !settingsError(c, err) {
+				c.Status(204)
+			}
 		}
 	}))
 }

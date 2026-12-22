@@ -47,7 +47,8 @@ func BenchmarkBusinessCache(b *testing.B) {
 						// The two UI fields share one document. Every sample must start cold.
 						backend = cache.Backend{Redis: f.client, Prefix: f.prefix + ":" + rand.Text()}
 					}
-					p, d := system.NewParameters(ctx, f.db, backend), system.NewDictionaries(ctx, f.db, backend)
+					settings := system.NewSettingsService(ctx, f.db, backend)
+					p, d := system.NewParameters(ctx, settings, backend), system.NewDictionaries(ctx, f.db, backend)
 					read := func() (any, error) {
 						if mode == "postgres" {
 							return benchmarkDirect(ctx, f.db, key)

@@ -3,17 +3,16 @@ package system
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"zelior/internal/auth"
 	"zelior/internal/core/cache"
+	"zelior/internal/settings"
 )
 
-var ErrThemeConfig = errors.New("invalid theme configuration")
+var ErrThemeConfig = settings.ErrThemeConfig
 
 type ThemeConfig struct {
 	Version int64           `json:"version"`
@@ -62,22 +61,8 @@ func validThemeFields(value any) bool {
 // part in the editor revision or the public response.
 func readThemeConfig(tx *gorm.DB, scope string) (ThemeConfig, error) {
 	var result ThemeConfig
-	// Legacy parameters may contain explicit null optional fields. Treat
-	// those as absent without rewriting migrated rows or their versions.
-	query := tx.Table("sys_config").Select("type, key, jsonb_strip_nulls(value) AS value, version")
-	switch scope {
-	case "home":
-		query = query.Where("(type='site' AND key='home_enabled') OR (type='theme' AND key IN ('appearance','profile','shortcuts','footer','extension'))")
-	case "console":
-		query = query.Where("type='console' AND key IN ('console','personal','custom')")
-	default:
-		return result, ErrThemeConfig
-	}
-	var rows []struct {
-		Type, Key, Value string
-		Version          int64
-	}
-	if err := query.Find(&rows).Error; err != nil {
+	rows, err := settings.In(tx).Theme(scope)
+	if err != nil {
 		return result, err
 	}
 	fields := map[string]json.RawMessage{}
@@ -121,9 +106,9 @@ func newThemeCache(ctx context.Context, db *gorm.DB, backend cache.Backend) *cac
 	})
 }
 
-func (p Parameters) ThemeConfig(ctx context.Context, account auth.Account, scope string) (ThemeConfig, error) {
+func (p SettingsService) ThemeConfig(ctx context.Context, account auth.Account, scope string) (ThemeConfig, error) {
 	var config ThemeConfig
-	err := readAuthorized(p.DB, ctx, account, ParameterList, func(tx *gorm.DB) error {
+	err := readAuthorized(p.db, ctx, account, ParameterList, func(tx *gorm.DB) error {
 		if err := protectAdministrator(tx, account.ID, account.ID, false); err != nil {
 			return err
 		}
@@ -134,18 +119,19 @@ func (p Parameters) ThemeConfig(ctx context.Context, account auth.Account, scope
 	return config, err
 }
 
-func (p Parameters) SaveThemeConfig(ctx context.Context, account auth.Account, requestID, scope string, version int64, value json.RawMessage) (ThemeConfig, error) {
+func (p SettingsService) SaveThemeConfig(ctx context.Context, account auth.Account, requestID, scope string, version int64, value json.RawMessage) (ThemeConfig, error) {
 	return p.writeTheme(ctx, account, requestID, scope, version, value, nil)
 }
 
-func (p Parameters) SetHomeEnabled(ctx context.Context, account auth.Account, requestID string, version int64, enabled bool) (ThemeConfig, error) {
+func (p SettingsService) SetHomeEnabled(ctx context.Context, account auth.Account, requestID string, version int64, enabled bool) (ThemeConfig, error) {
 	return p.writeTheme(ctx, account, requestID, "home", version, nil, &enabled)
 }
 
-func (p Parameters) writeTheme(ctx context.Context, account auth.Account, requestID, scope string, version int64, value json.RawMessage, enabled *bool) (ThemeConfig, error) {
+func (p SettingsService) writeTheme(ctx context.Context, account auth.Account, requestID, scope string, version int64, value json.RawMessage, enabled *bool) (ThemeConfig, error) {
 	var config ThemeConfig
 	start := time.Now()
-	err := p.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	changed := false
+	err := p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockPolicyShared(tx); err != nil {
 			return err
 		}
@@ -160,7 +146,7 @@ func (p Parameters) writeTheme(ctx context.Context, account auth.Account, reques
 		}
 		// Serialize first saves too, when no rows exist to lock. Each changed
 		// group receives the next editor revision, unchanged rows keep theirs.
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "theme-config:"+scope).Error; err != nil {
+		if err := settings.In(tx).LockTheme(scope); err != nil {
 			return err
 		}
 		current, err := readThemeConfig(tx, scope)
@@ -170,28 +156,18 @@ func (p Parameters) writeTheme(ctx context.Context, account auth.Account, reques
 		if current.Version != version {
 			return ErrParameterVersion
 		}
-		var ids []int64
-		if enabled != nil {
-			// First save must supply a presentation, too.
-			if current.Value == nil {
-				return ErrThemeConfig
-			}
-			err = tx.Raw(`UPDATE sys_config SET value=to_jsonb(?::boolean), version=?, updated_at=now()
-				WHERE type='site' AND key='home_enabled' AND value IS DISTINCT FROM to_jsonb(?::boolean)
-				RETURNING id`, *enabled, version+1, *enabled).Scan(&ids).Error
-		} else {
-			err = tx.Raw(`INSERT INTO sys_config(type,key,value,version)
-			SELECT type,key,value,? FROM split_theme_config(?, ?::jsonb)
-			ON CONFLICT(type,key) DO UPDATE SET value=excluded.value, version=excluded.version, updated_at=now()
-			WHERE sys_config.value IS DISTINCT FROM excluded.value RETURNING id`, version+1, scope, string(value)).Scan(&ids).Error
+		if enabled != nil && current.Value == nil {
+			return ErrThemeConfig
 		}
+		ids, err := settings.In(tx).SaveTheme(scope, version, value, enabled)
 		if err != nil {
-			var pg *pgconn.PgError
-			if errors.As(err, &pg) && (pg.Code == "22P05" || pg.Code == "22P02") {
-				return ErrThemeConfig
-			}
 			return err
 		}
+		if len(ids) == 0 {
+			config = current
+			return nil
+		}
+		changed = true
 		config, err = readThemeConfig(tx, scope)
 		if err != nil {
 			return err
@@ -203,7 +179,7 @@ func (p Parameters) writeTheme(ctx context.Context, account auth.Account, reques
 		}
 		return nil
 	})
-	if err == nil {
+	if err == nil && changed {
 		_ = p.themes.Invalidate(ctx, scope)
 	}
 	return config, err

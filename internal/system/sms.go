@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"gorm.io/gorm"
 	"zelior/internal/auth"
 	"zelior/internal/mail"
+	"zelior/internal/settings"
 	"zelior/internal/verification"
 )
 
@@ -145,7 +147,7 @@ func (u Users) verifyPhone(ctx context.Context, tx *gorm.DB, a auth.Account, raw
 	return number, u.Codes.ConsumeDigits(ctx, phoneChallenge(a, number, n.Version), code, n.Length)
 }
 func (u Users) IssuePhone(ctx context.Context, a auth.Account, raw, ip string) error {
-	n, secret, err := u.channel(u.DB.WithContext(ctx), "sms", false)
+	n, secret, err := u.channel(u.DB.WithContext(ctx), "sms", settings.Snapshot)
 	if err != nil {
 		return err
 	}
@@ -182,35 +184,57 @@ func (u Users) issueSMS(ctx context.Context, n Notifier, c channelKeys, ch verif
 	})
 }
 func (u Users) TestNotifier(ctx context.Context, a auth.Account, req, channel, destination, ip string, version int64) error {
+	start := time.Now()
 	var n Notifier
 	var raw string
-	err := (Content{DB: u.DB}).write(ctx, a, req, SettingsUpdate, "NOTIFIER_TEST_REQUEST", func(tx *gorm.DB) (int64, error) {
+	err := u.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockPolicyShared(tx); err != nil {
+			return err
+		}
+		if err := auth.Authorize(tx, a, SettingsUpdate); err != nil {
+			return err
+		}
 		if channel != "email" && channel != "sms" {
-			return 0, ErrNotification
+			return ErrNotification
 		}
 		var err error
-		n, raw, err = u.channel(tx, channel, false)
+		n, raw, err = u.channel(tx, channel, settings.Snapshot)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if n.Version != version {
-			return 0, ErrContentVersion
+			return ErrContentVersion
 		}
 		if !n.Enabled {
-			return 0, ErrNotification
+			return ErrNotification
 		}
-		if channel == "email" {
-			return 1, nil
-		}
-		return 2, nil
-	})
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return err
 	}
+	// Send outside the database transaction. The HTTP write guard audits failed
+	// attempts, so only record success once the provider accepts the message.
+	id := int64(1)
 	if channel == "sms" {
-		return u.sendSMS(ctx, n, raw, a, destination, ip, true)
+		id = 2
+		err = u.sendSMS(ctx, n, raw, a, destination, ip, true)
+	} else {
+		err = u.sendTestEmail(ctx, n, raw, destination)
 	}
-	creds, err := u.openCredentials(channel, raw)
+	if err != nil {
+		return err
+	}
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if err := auditWrite(u.DB.WithContext(auditCtx), req, a.ID, SettingsUpdate, "NOTIFIER_TEST_REQUEST", id, start); err != nil {
+		return ErrNotifierAudit
+	}
+	return nil
+}
+
+func (u Users) sendTestEmail(ctx context.Context, n Notifier, raw, destination string) error {
+	creds, err := u.openCredentials("email", raw)
 	if err != nil {
 		return err
 	}

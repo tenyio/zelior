@@ -61,7 +61,7 @@ func TestS3PolicyRecovery(t *testing.T) {
 		t.Fatal("stale probe", err)
 	}
 	probe.Version--
-	if err := content.Storage.ConfigurePolicies("", bytes.Repeat([]byte{9}, 32)); err != nil {
+	if err := content.Storage.ConfigureCredentials(bytes.Repeat([]byte{9}, 32)); err != nil {
 		t.Fatal(err)
 	}
 	in.Version = 1

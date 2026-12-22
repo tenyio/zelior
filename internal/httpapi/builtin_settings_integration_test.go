@@ -32,10 +32,12 @@ func TestBuiltinSettings(t *testing.T) {
 		t.Helper()
 		req("PUT", path, map[string]any{"changes": changes}, token, status)
 	}
-	peer := system.NewParameters(t.Context(), f.db, cache.Backend{Redis: f.client, Prefix: f.prefix})
+	backend := cache.Backend{Redis: f.client, Prefix: f.prefix}
+	settings := system.NewSettingsService(t.Context(), f.db, backend)
+	peer := system.NewParameters(t.Context(), settings, backend)
 	check := func(name string, size int) {
 		t.Helper()
-		ui := peer.UISettings(t.Context())
+		ui := settings.UISettings(t.Context())
 		if ui.AppName != name || ui.DefaultPageSize != size {
 			t.Fatalf("peer projection %+v", ui)
 		}

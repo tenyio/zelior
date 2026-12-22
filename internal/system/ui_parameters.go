@@ -6,11 +6,13 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"zelior/internal/settings"
 )
 
 const (
-	UIAppNameKey         = "ui.app_name"
-	UIDefaultPageSizeKey = "ui.default_page_size"
+	UIAppNameKey         = settings.UIAppNameKey
+	UIDefaultPageSizeKey = settings.UIDefaultPageSizeKey
 )
 
 var (
@@ -24,16 +26,16 @@ type UISettings struct {
 	DefaultPageSize int            `json:"default_page_size"`
 }
 
-func (p Parameters) UISettings(ctx context.Context) UISettings {
-	settings := UISettings{AppName: "Zelior", DefaultPageSize: 10}
-	if p.settings != nil {
-		if basic, err := p.settings.Get(ctx, basicGroup); err == nil {
-			settings.AppName = basic.AppName
-			settings.DefaultPageSize = basic.PageSize
+func (p SettingsService) UISettings(ctx context.Context) UISettings {
+	out := UISettings{AppName: "Zelior", DefaultPageSize: 10}
+	if p.runtime != nil {
+		if basic, err := p.runtime.Get(ctx, settings.Basic); err == nil {
+			out.AppName = basic.AppName
+			out.DefaultPageSize = basic.PageSize
 		}
 	}
-	settings.Theme = p.themeSettings(ctx)
-	return settings
+	out.Theme = p.themeSettings(ctx)
+	return out
 }
 
 func validateParameter(key, kind, value string) error {

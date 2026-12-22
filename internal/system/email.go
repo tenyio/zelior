@@ -2,7 +2,6 @@ package system
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -14,16 +13,17 @@ import (
 	"gorm.io/gorm"
 	"zelior/internal/auth"
 	delivery "zelior/internal/mail"
+	"zelior/internal/settings"
 	"zelior/internal/verification"
 )
 
 const (
-	RegistrationOpen = "sys.user.register.open"
-	ReservedNames    = "sys.user.register.reserved"
-	RegisterEnabled  = "sys.user.register.enabled"
-	RegisterRole     = "sys.user.register.role"
-	CodeTTL          = "sys.email.code.ttl"
-	CodeInterval     = "sys.email.code.interval"
+	RegistrationOpen = settings.RegistrationOpen
+	ReservedNames    = settings.ReservedNames
+	RegisterEnabled  = settings.RegisterEnabled
+	RegisterRole     = settings.RegisterRole
+	CodeTTL          = settings.CodeTTL
+	CodeInterval     = settings.CodeInterval
 	Register         = "register"
 	Recover          = "recover"
 	Bind             = "bind"
@@ -67,36 +67,48 @@ func checkDomain(tx *gorm.DB, email string) error {
 // Read policy from PostgreSQL even if the display cache has not expired.
 // Registration holds the shared policy lock and configuration row locks until commit.
 func checkReservedName(tx *gorm.DB, name string) error {
-	var raw []byte
-	if err := tx.Raw("SELECT value->'reserved_names' FROM sys_config WHERE type='user' AND key='registration' FOR SHARE").Row().Scan(&raw); err != nil {
+	policy, err := settings.In(tx).Registration()
+	if err != nil {
 		return err
 	}
-	var reserved []string
-	if err := json.Unmarshal(raw, &reserved); err != nil {
-		return err
-	}
-	for _, entry := range reserved {
+	return validateReservedName(policy, name)
+}
+
+func validateReservedName(policy settings.Registration, name string) error {
+	for _, entry := range policy.ReservedNames {
 		if strings.EqualFold(strings.TrimSpace(entry), strings.TrimSpace(name)) {
 			return ErrReservedName
 		}
 	}
 	return nil
 }
-func registrationRole(tx *gorm.DB) (int64, error) {
-	return registrationRoleFor(tx, RegisterEnabled)
+
+// A standalone availability check needs the same policy and role snapshot
+// as the final registration, which already runs inside a transaction.
+func checkEmailRegistration(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := lockPolicyShared(tx); err != nil {
+			return err
+		}
+		policy, err := settings.In(tx).Registration()
+		if err != nil {
+			return err
+		}
+		_, err = registrationRole(tx, policy, policy.EmailEnabled)
+		return err
+	})
 }
-func registrationRoleFor(tx *gorm.DB, key string) (int64, error) {
-	var role int64
-	field := "email_enabled"
-	if key == SMSRegisterEnabled {
-		field = "sms_enabled"
+
+func registrationRole(tx *gorm.DB, policy settings.Registration, channelEnabled bool) (int64, error) {
+	if !policy.Enabled || !channelEnabled {
+		return 0, ErrRegistrationClosed
 	}
-	r := tx.Raw(`SELECT r.id FROM sys_config c JOIN sys_role r ON r.code=c.value->>'default_role'
- WHERE c.type='user' AND c.key='registration' AND c.value->'enabled'='true'::jsonb AND c.value->?::text='true'::jsonb
+	var role int64
+	r := tx.Raw(`SELECT r.id FROM sys_role r WHERE r.code=?
  AND r.code<>'SUPER_ADMIN' AND r.status='ENABLED'
  AND EXISTS(SELECT 1 FROM sys_setup_state WHERE id=1 AND initialized_at IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM sys_role_permission WHERE role_id=r.id)
- FOR SHARE OF c,r`, field).Scan(&role)
+ FOR SHARE OF r`, policy.DefaultRole).Scan(&role)
 	if r.Error != nil {
 		return 0, r.Error
 	}
@@ -110,7 +122,7 @@ func (u Users) RegistrationAvailable(ctx context.Context) (bool, error) {
 	if !u.MailAvailable(ctx) {
 		return false, nil
 	}
-	_, err := registrationRole(u.DB.WithContext(ctx))
+	err := checkEmailRegistration(u.DB.WithContext(ctx))
 	if errors.Is(err, ErrRegistrationClosed) {
 		return false, nil
 	}
@@ -128,7 +140,7 @@ func recoveryUser(tx *gorm.DB, email string) (auth.Account, error) {
 	return user, r.Error
 }
 
-func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip string, actor auth.Account) (int64, error) {
+func (u Users) SendCode(ctx context.Context, p SettingsService, purpose, raw, ip string, actor auth.Account) (int64, error) {
 	if !u.MailAvailable(ctx) {
 		return 0, ErrMailUnavailable
 	}
@@ -140,7 +152,7 @@ func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip stri
 	var action string
 	switch purpose {
 	case Register:
-		if _, err = registrationRole(db); err != nil {
+		if err = checkEmailRegistration(db); err != nil {
 			return 0, err
 		}
 		action = "注册账号"
@@ -168,7 +180,7 @@ func (u Users) SendCode(ctx context.Context, p Parameters, purpose, raw, ip stri
 			return 0, err
 		}
 	}
-	timing, err := p.settings.Get(ctx, verificationGroup)
+	timing, err := p.Verification(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -263,11 +275,15 @@ func (u Users) RegisterAccount(ctx context.Context, requestID, username, raw, co
 		if err := lockPolicyShared(tx); err != nil {
 			return err
 		}
-		role, err := registrationRole(tx)
+		policy, err := settings.In(tx).Registration()
 		if err != nil {
 			return err
 		}
-		if err = checkReservedName(tx, username); err != nil {
+		role, err := registrationRole(tx, policy, policy.EmailEnabled)
+		if err != nil {
+			return err
+		}
+		if err = validateReservedName(policy, username); err != nil {
 			return err
 		}
 		if err = checkDomain(tx, email); err != nil {

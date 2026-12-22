@@ -36,6 +36,7 @@ user_route_limit = 120
 
 [auth]
 # Set jwt_secret in configs/config.local.toml or through ZELIOR_JWT_SECRET.
+# Keep this value stable and backed up. S3 and notification keys are derived from it.
 jwt_secret = ""
 session_idle = "30m"
 session_lifetime = "8h"

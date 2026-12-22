@@ -115,7 +115,7 @@ func (p profileRequest) validateContactDetails() string {
 	return ""
 }
 
-func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginLimiter, parameters system.Parameters, users system.Users, origin string) {
+func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginLimiter, settings system.SettingsService, users system.Users, origin string) {
 	if service != nil && service.AccessEvents == nil {
 		service.AccessEvents = auth.NewAccessEvents()
 	}
@@ -132,7 +132,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 			unavailable(c)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"data": setupState{Initialized: initialized, Theme: parameters.AuthTheme(c.Request.Context())}})
+		c.JSON(http.StatusOK, gin.H{"data": setupState{Initialized: initialized, Theme: settings.AuthTheme(c.Request.Context())}})
 	})
 	// @Summary 初始化超级管理员
 	// @Tags 认证与会话
@@ -392,7 +392,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 	// @Failure 503 {object} apiErrorResponse "服务暂不可用"
 	// @Router /api/v1/me/permissions [get]
 	api.GET("/me/permissions", protect(service, func(c *gin.Context, user auth.Account, _ string) {
-		readAccess(c, service, parameters, user)
+		readAccess(c, service, settings, user)
 	}))
 	// @Summary 退出当前会话
 	// @Tags 认证与会话
@@ -450,7 +450,7 @@ func RegisterAuth(router *gin.Engine, service *auth.Service, limiter auth.LoginL
 	}))
 }
 
-func readAccess(c *gin.Context, service *auth.Service, parameters system.Parameters, user auth.Account) {
+func readAccess(c *gin.Context, service *auth.Service, settings system.SettingsService, user auth.Account) {
 	ctx := c.Request.Context()
 	watch := c.Query("watch")
 	timer := time.NewTimer(8 * time.Second)
@@ -475,7 +475,7 @@ func readAccess(c *gin.Context, service *auth.Service, parameters system.Paramet
 		hash := sha256.Sum256(data)
 		revision := hex.EncodeToString(hash[:])
 		if watch != revision {
-			c.JSON(http.StatusOK, gin.H{"data": accountAccess{Access: access, Revision: revision, UISettings: parameters.UISettings(ctx)}})
+			c.JSON(http.StatusOK, gin.H{"data": accountAccess{Access: access, Revision: revision, UISettings: settings.UISettings(ctx)}})
 			return
 		}
 		select {

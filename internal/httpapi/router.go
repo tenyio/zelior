@@ -13,7 +13,7 @@ import (
 	"zelior/internal/system"
 )
 
-//go:generate go tool swag init -g swagger.go -d .,../auth,../system,../monitor,../openplatform --parseInternal --parseFuncBody -o ../../docs/swagger --outputTypes go
+//go:generate go tool swag init -g swagger.go -d .,../auth,../system,../settings,../monitor,../openplatform --parseInternal --parseFuncBody -o ../../docs/swagger --outputTypes go
 
 // Services holds the application services used by the HTTP routes.
 type Services struct {
@@ -24,6 +24,7 @@ type Services struct {
 	Users        system.Users
 	Roles        system.Roles
 
+	Settings      system.SettingsService
 	Parameters    system.Parameters
 	Dictionaries  system.Dictionaries
 	OperationLogs system.OperationLogs
@@ -53,7 +54,7 @@ func NewRouter(log *slog.Logger, options RouterOptions, services Services) (*gin
 	origin := options.PublicOrigin
 	services.Users.Storage = services.Storage
 	registerSiteSettings(router, services, origin)
-	RegisterAuth(router, services.Auth, services.LoginLimiter, services.Parameters, services.Users, origin)
+	RegisterAuth(router, services.Auth, services.LoginLimiter, services.Settings, services.Users, origin)
 	registerWorkspace(router, services.Auth, services.Users, origin)
 	registerMessages(router, services.Auth, services.Users, origin)
 	registerPersonal(router, services.Auth, services.Users, origin)

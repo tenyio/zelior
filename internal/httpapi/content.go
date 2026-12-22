@@ -46,9 +46,9 @@ func contentError(c *gin.Context, err error) bool {
 	case errors.Is(err, system.ErrPolicyCredentials):
 		writeError(c, 400, "STORAGE_CREDENTIALS", "请同时填写 Access Key ID 和 Access Key Secret")
 	case errors.Is(err, system.ErrPolicyRecovery):
-		writeError(c, 409, "STORAGE_RECOVERY", "无法确认原存储桶或已有附件，未覆盖旧连接。请核对原地址、桶名、访问风格和对象读取权限，或恢复原服务端加密密钥")
+		writeError(c, 409, "STORAGE_RECOVERY", "无法确认原存储桶或已有附件，未覆盖旧连接。请核对原地址、桶名、访问风格和对象读取权限")
 	case errors.Is(err, system.ErrStorageKey):
-		writeError(c, 503, "STORAGE_KEY", "服务端无法加密或读取已保存的凭据。请检查原存储加密密钥")
+		writeError(c, 503, "STORAGE_KEY", "存储凭据不可用，请联系管理员核对存储策略并重新填写连接凭据")
 	case errors.Is(err, system.ErrDuplicateFile):
 		writeError(c, 409, "DUPLICATE_FILE", "此策略下已存在同名附件")
 	case errors.Is(err, system.ErrStorage):
@@ -222,7 +222,7 @@ func registerContent(router *gin.Engine, s Services, origin string) {
 		items, err := m.Navigation(c.Request.Context())
 		c.Header("Cache-Control", "no-cache")
 		if !contentError(c, err) {
-			c.JSON(200, publicNavigation{Data: items, HomeTheme: s.Parameters.HomeTheme(c.Request.Context())})
+			c.JSON(200, publicNavigation{Data: items, HomeTheme: s.Settings.HomeTheme(c.Request.Context())})
 		}
 	})
 	// @Summary 新建附件分组

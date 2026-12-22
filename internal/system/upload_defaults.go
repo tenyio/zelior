@@ -12,6 +12,7 @@ import (
 
 	"gorm.io/gorm"
 	"zelior/internal/auth"
+	"zelior/internal/settings"
 )
 
 const (
@@ -22,14 +23,8 @@ const (
 
 var ErrDefaultInUse = errors.New("upload default in use")
 
-type UploadDefaults struct {
-	AdminPolicy    *int64 `json:"admin_policy,string"`
-	AdminGroup     *int64 `json:"admin_group,string"`
-	PersonalPolicy *int64 `json:"personal_policy,string"`
-	PersonalGroup  *int64 `json:"personal_group,string"`
-	AvatarPolicy   *int64 `json:"avatar_policy,string"`
-	Version        int64  `json:"version"`
-}
+type UploadDefaults = settings.UploadDefaults
+
 type UploadChoice struct {
 	AllowsImages bool   `json:"allows_images"`
 	ID           int64  `json:"id,string"`
@@ -55,7 +50,9 @@ func (m Content) available(p AttachmentFolder) bool {
 func (m Content) UploadSettings(ctx context.Context, a auth.Account) (UploadSettings, error) {
 	out := UploadSettings{Groups: []UploadChoice{}, Policies: []UploadChoice{}}
 	err := readAuthorized(m.DB, ctx, a, SettingsRead, func(tx *gorm.DB) error {
-		if err := tx.Raw("SELECT * FROM upload_config").Scan(&out.Defaults).Error; err != nil {
+		var err error
+		out.Defaults, err = settings.In(tx).Attachment()
+		if err != nil {
 			return err
 		}
 		var rows []AttachmentFolder
@@ -91,24 +88,23 @@ func (m Content) SaveDefaults(ctx context.Context, a auth.Account, req string, d
 				return 0, ErrStorage
 			}
 		}
-		return 1, saveConfig(tx, "attachment", "upload", d.Version, map[string]any{
-			"console":  map[string]any{"policy_id": d.AdminPolicy, "group_id": d.AdminGroup},
-			"personal": map[string]any{"policy_id": d.PersonalPolicy, "group_id": d.PersonalGroup},
-			"avatar":   map[string]any{"policy_id": d.AvatarPolicy},
-		}, "")
+		return 1, settings.In(tx).SaveAttachment(d)
 	})
 }
+
 func checkDefault(tx *gorm.DB, policy bool, id int64) error {
-	predicate := "? IN (admin_group,personal_group)"
-	if policy {
-		predicate = "? IN (admin_policy,personal_policy,avatar_policy)"
-	}
-	var used bool
-	if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM upload_config WHERE "+predicate+")", id).Row().Scan(&used); err != nil {
+	d, err := settings.In(tx).Attachment()
+	if err != nil {
 		return err
 	}
-	if used {
-		return ErrDefaultInUse
+	refs := []*int64{d.AdminGroup, d.PersonalGroup}
+	if policy {
+		refs = []*int64{d.AdminPolicy, d.PersonalPolicy, d.AvatarPolicy}
+	}
+	for _, ref := range refs {
+		if ref != nil && *ref == id {
+			return ErrDefaultInUse
+		}
 	}
 	return nil
 }
@@ -126,9 +122,12 @@ func (m Content) PersonalOptions(ctx context.Context, a auth.Account) (PersonalO
 		if err := auth.CheckAccount(tx, a); err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT avatar_policy IS NOT NULL AS can_avatar,personal_policy IS NOT NULL AS can_upload,
- COALESCE((SELECT f.public_path FROM site_user_avatar v JOIN site_attachment f ON f.id=v.attachment_id WHERE v.user_id=?),'') AS avatar,
- COALESCE((SELECT (value->>'enabled')::boolean FROM sys_config WHERE type='notification' AND key='sms'),false) AS sms FROM upload_config`, a.ID).Scan(&out).Error
+		options, err := settings.In(tx).Personal()
+		if err != nil {
+			return err
+		}
+		out.CanAvatar, out.CanUpload, out.SMS = options.CanAvatar, options.CanUpload, options.SMS
+		return tx.Raw("SELECT f.public_path FROM site_user_avatar v JOIN site_attachment f ON f.id=v.attachment_id WHERE v.user_id=?", a.ID).Scan(&out.Avatar).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	return out, err
 }

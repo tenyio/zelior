@@ -48,6 +48,7 @@ func newServices(ctx context.Context, log *slog.Logger, cfg config.Config, db *g
 	if cfg.Cache.Backend == "redis" {
 		backend = cache.Backend{Redis: client, Prefix: cfg.Redis.Prefix, Log: log}
 	}
+	settings := system.NewSettingsService(ctx, db, backend)
 	return httpapi.Services{
 		Auth: &auth.Service{
 			DB: db, Redis: client, Key: []byte(cfg.Auth.JWTSecret), Prefix: cfg.Redis.Prefix,
@@ -64,7 +65,8 @@ func newServices(ctx context.Context, log *slog.Logger, cfg config.Config, db *g
 		Users: system.Users{DB: db},
 		Roles: system.Roles{DB: db},
 
-		Parameters:    system.NewParameters(ctx, db, backend),
+		Settings:      settings,
+		Parameters:    system.NewParameters(ctx, settings, backend),
 		Dictionaries:  system.NewDictionaries(ctx, db, backend),
 		OperationLogs: system.OperationLogs{DB: db},
 		LoginLogs:     system.LoginLogs{DB: db},

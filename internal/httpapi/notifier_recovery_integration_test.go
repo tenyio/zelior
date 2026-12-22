@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"zelior/internal/system"
+	"zelior/internal/verification"
 )
 
 func TestNotificationCredentialRecovery(t *testing.T) {
@@ -15,9 +17,9 @@ func TestNotificationCredentialRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Populate the same database as an installation with a dedicated key.
+	// Start with credentials encrypted before the application secret changed.
 	old := system.Users{DB: f.db}
-	if err = old.Storage.ConfigurePolicies("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", nil); err != nil {
+	if err = old.Storage.ConfigureCredentials([]byte(strings.Repeat("a", 32))); err != nil {
 		t.Fatal(err)
 	}
 	email := system.NotifierInput{Notifier: system.Notifier{Version: 1, Enabled: true, Host: "smtp.example.test", Port: 465, Mode: "tls", From: "test@example.test", Username: "test"}, Secret: "sample-password"}
@@ -29,7 +31,7 @@ func TestNotificationCredentialRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !old.MailAvailable(ctx) {
-		t.Fatal("dedicated key failed")
+		t.Fatal("initial credential setup failed")
 	}
 
 	const base = "/api/v1/settings/notifications"
@@ -50,7 +52,11 @@ func TestNotificationCredentialRecovery(t *testing.T) {
 	email.Version, sms.Version = 2, 2
 	email.Secret = ""
 	req("PUT", base+"/email", email, admin, 503)
-	req("POST", base+"/email/test", map[string]int{"version": 2}, admin, 503)
+	f.checkNotifierAudit(t, req("POST", base+"/email/test", map[string]int{"version": 2}, admin, 503), "FAILURE")
+	phone := req("POST", "/api/v1/me/phone-code", map[string]string{"phone": "13800000019"}, f.loginOperator(t), 503)
+	if strings.Contains(phone.Body.String(), "密钥") || strings.Contains(phone.Body.String(), "凭据") {
+		t.Fatal("personal phone verification returned administrator instructions")
+	}
 	check(true, true)
 	email.Secret = "sample-new-password"
 	req("PUT", base+"/email", email, admin, 204)
@@ -64,11 +70,23 @@ func TestNotificationCredentialRecovery(t *testing.T) {
 		t.Fatal("derived credentials or config fields", err)
 	}
 	restarted := system.Users{DB: f.db}
-	if err := restarted.Storage.ConfigurePolicies("", f.service.Key); err != nil {
+	if err := restarted.Storage.ConfigureCredentials(f.service.Key); err != nil {
 		t.Fatal(err)
 	}
 	n, err := restarted.Notifications(ctx, actor)
 	if err != nil || !restarted.MailAvailable(ctx) || n.Email.SecretUnavailable || n.SMS.SecretUnavailable || n.Email.Version != 3 || n.SMS.Version != 3 {
 		t.Fatal("restarted notifications", err)
+	}
+	restarted.Codes = verification.Service{Redis: f.client, Secret: f.service.Key, Prefix: f.prefix}
+	var received int
+	restarted.SMSDelivery = func(_ context.Context, number, code string) error {
+		if number != "+8613800000019" || len(code) != sms.Length {
+			t.Fatal("unexpected SMS recipient or code length")
+		}
+		received++
+		return nil
+	}
+	if err := restarted.TestNotifier(ctx, actor, "restart-sms", "sms", "13800000019", "127.0.0.1", n.SMS.Version); err != nil || received != 1 {
+		t.Fatal("restarted SMS test", err)
 	}
 }

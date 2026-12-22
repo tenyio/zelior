@@ -13,6 +13,7 @@ import (
 
 	"gorm.io/gorm"
 	"zelior/internal/auth"
+	"zelior/internal/settings"
 )
 
 const (
@@ -86,8 +87,8 @@ type FileFilter struct {
 func (m Content) Library(ctx context.Context, actor auth.Account, f FileFilter) (Library, error) {
 	out := Library{Files: []Attachment{}, Groups: []AttachmentFolder{}, Policies: []AttachmentFolder{}, Uploaders: []string{}}
 	err := readAuthorized(m.DB, ctx, actor, AttachmentList, func(tx *gorm.DB) error {
-		var d UploadDefaults
-		if err := tx.Raw("SELECT admin_policy,admin_group FROM upload_config").Scan(&d).Error; err != nil {
+		d, err := settings.In(tx).Attachment()
+		if err != nil {
 			return err
 		}
 		out.AdminPolicy = d.AdminPolicy
@@ -267,7 +268,7 @@ func (m Content) Folder(ctx context.Context, a auth.Account, req, op string, id 
 			return 0, err
 		}
 		if policy {
-			return id, dropSecret(tx, policySecret(id))
+			return id, settings.In(tx).DeletePolicySecret(id)
 		}
 		return id, nil
 	})
@@ -327,7 +328,9 @@ func (m Content) upload(ctx context.Context, a auth.Account, req, name string, p
 			return err
 		}
 		if op == PersonalUpload {
-			if err := tx.Raw("SELECT * FROM upload_config").Scan(&defaults).Error; err != nil {
+			var err error
+			defaults, err = settings.In(tx).Attachment()
+			if err != nil {
 				return err
 			}
 			id := defaults.PersonalPolicy
@@ -401,7 +404,7 @@ func (m Content) upload(ctx context.Context, a auth.Account, req, name string, p
 			return 0, err
 		}
 		if op == PersonalUpload {
-			if err := affected(tx.Raw("SELECT version FROM upload_config WHERE version=? FOR SHARE", defaults.Version).Scan(new(int64))); err != nil {
+			if err := settings.In(tx).LockAttachment(defaults.Version); err != nil {
 				return 0, err
 			}
 		}
